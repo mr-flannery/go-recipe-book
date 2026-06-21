@@ -168,27 +168,50 @@ func (h *Handler) APICreateRecipeHandler(w http.ResponseWriter, r *http.Request)
 }
 
 func APIHealthHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		sendJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
+	APIHealthHandlerWithReadiness(nil)(w, r)
+}
+
+type ReadinessChecker interface {
+	IsReady() bool
+}
+
+func APIHealthHandlerWithReadiness(readiness ReadinessChecker) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			sendJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		commit := os.Getenv("COMMIT_HASH")
+		if commit == "" {
+			commit = "dev"
+		}
+
+		ready := true
+		if readiness != nil {
+			ready = readiness.IsReady()
+		}
+
+		status := http.StatusOK
+		message := "API is healthy"
+		if !ready {
+			status = http.StatusServiceUnavailable
+			message = "API is starting: database not ready"
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+
+		response := map[string]any{
+			"success": ready,
+			"message": message,
+			"version": "1.0.0",
+			"commit":  commit,
+			"ready":   ready,
+		}
+
+		json.NewEncoder(w).Encode(response)
 	}
-
-	commit := os.Getenv("COMMIT_HASH")
-	if commit == "" {
-		commit = "dev"
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-
-	response := map[string]any{
-		"success": true,
-		"message": "API is healthy",
-		"version": "1.0.0",
-		"commit":  commit,
-	}
-
-	json.NewEncoder(w).Encode(response)
 }
 
 func (h *Handler) APISearchIngredientsHandler(w http.ResponseWriter, r *http.Request) {

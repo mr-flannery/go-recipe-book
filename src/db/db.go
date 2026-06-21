@@ -52,15 +52,20 @@ func InitPool() (*sql.DB, error) {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
 
-	if err := db.Ping(); err != nil {
-		return nil, fmt.Errorf("failed to ping database: %w", err)
-	}
-
 	db.SetMaxOpenConns(25)
 	db.SetMaxIdleConns(25)
 
 	pool = db
 	return pool, nil
+}
+
+// PingPool verifies the pool can reach the database. Open() does not establish
+// a connection, so callers that need to confirm reachability must call this.
+func PingPool() error {
+	if pool == nil {
+		return fmt.Errorf("pool not initialized")
+	}
+	return pool.Ping()
 }
 
 func GetPool() *sql.DB {
@@ -86,13 +91,13 @@ func RunMigrations() error {
 	for i := 0; i < maxRetries; i++ {
 		db, err = GetConnection()
 		if err != nil {
-			slog.Warn("Failed to connect to database, retrying...", "attempt", i+1, "error", err)
+			slog.Error("Failed to connect to database, retrying...", "attempt", i+1, "max_attempts", maxRetries, "error", err)
 			time.Sleep(time.Second)
 			continue
 		}
 
 		if err = db.Ping(); err != nil {
-			slog.Warn("Database not ready, retrying...", "attempt", i+1, "error", err)
+			slog.Error("Database not ready, retrying...", "attempt", i+1, "max_attempts", maxRetries, "error", err)
 			db.Close()
 			time.Sleep(time.Second)
 			continue
@@ -102,7 +107,7 @@ func RunMigrations() error {
 	}
 
 	if err != nil {
-		slog.Error("Failed to connect to database after retries", "error", err)
+		slog.Error("Failed to connect to database after retries", "error", err, "attempts", maxRetries)
 		return err
 	}
 	defer db.Close()

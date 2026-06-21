@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/honeycombio/otel-config-go/otelconfig"
@@ -52,10 +53,10 @@ func main() {
 	config := config.GetConfig()
 
 	slog.Info("Running migrations...")
-	err = db.RunMigrations()
-	if err != nil {
-		slog.Error("Failed to run migrations", "error", err)
-		panic(err)
+	readiness := middleware.NewReadiness()
+	migrationsOK := db.RunMigrations() == nil
+	if !migrationsOK {
+		slog.Error("Initial migrations failed, server will start in degraded mode and retry every 5 minutes")
 	}
 
 	slog.Info("Initializing database connection pool...")
@@ -67,25 +68,6 @@ func main() {
 	defer db.ClosePool()
 
 	authStore := postgres.NewAuthStore(database)
-
-	slog.Info("Creating seed admin account...")
-	err = auth.CreateSeedAdmin(context.Background(), authStore, config.DB.Admin.Username, config.DB.Admin.Email, config.DB.Admin.Password)
-	if err != nil {
-		slog.Error("Failed to create seed admin", "error", err)
-		panic(err)
-	}
-
-	go func() {
-		for {
-			time.Sleep(1 * time.Hour)
-			if err := auth.CleanupExpiredSessions(context.Background(), authStore); err != nil {
-				slog.Error("Failed to cleanup expired sessions", "error", err)
-			}
-			if err := auth.CleanupExpiredPasswordResetTokens(context.Background(), authStore); err != nil {
-				slog.Error("Failed to cleanup expired password reset tokens", "error", err)
-			}
-		}
-	}()
 
 	recipeStore := postgres.NewRecipeStore(database)
 	tagStore := postgres.NewTagStore(database)
@@ -128,19 +110,53 @@ func main() {
 
 	h := handlers.NewHandler(database, recipeStore, tagStore, userTagStore, commentStore, userStore, authStore, ingredientStore, userPreferencesStore, apiKeyStore, extractionJobStore, extractionFeedbackStore, renderer, mailClient, apiEncryptionKey, baseURL)
 
-	if config.Extraction.OpenRouterAPIKey != "" {
-		workerConfig := extraction.WorkerConfig{
-			Concurrency:      2,
-			PollInterval:     5 * time.Second,
-			OpenRouterAPIKey: config.Extraction.OpenRouterAPIKey,
-			BaseURL:          baseURL,
-		}
-		extractionWorker := extraction.NewWorker(workerConfig, extractionJobStore, recipeStore, tagStore, authStore, mailClient)
-		extractionWorker.Start()
-		defer extractionWorker.Stop()
-		slog.Info("Extraction worker started")
+	// onMigrationsReady runs the DB-dependent startup steps and flips the readiness
+	// flag. Called inline if startup migrations succeeded, otherwise by the
+	// background retry loop once they eventually succeed.
+	var postInitOnce sync.Once
+	onMigrationsReady := func() {
+		postInitOnce.Do(func() {
+			slog.Info("Creating seed admin account...")
+			if err := auth.CreateSeedAdmin(context.Background(), authStore, config.DB.Admin.Username, config.DB.Admin.Email, config.DB.Admin.Password); err != nil {
+				slog.Error("Failed to create seed admin", "error", err)
+				return
+			}
+
+			go func() {
+				for {
+					time.Sleep(1 * time.Hour)
+					if err := auth.CleanupExpiredSessions(context.Background(), authStore); err != nil {
+						slog.Error("Failed to cleanup expired sessions", "error", err)
+					}
+					if err := auth.CleanupExpiredPasswordResetTokens(context.Background(), authStore); err != nil {
+						slog.Error("Failed to cleanup expired password reset tokens", "error", err)
+					}
+				}
+			}()
+
+			if config.Extraction.OpenRouterAPIKey != "" {
+				workerConfig := extraction.WorkerConfig{
+					Concurrency:      2,
+					PollInterval:     5 * time.Second,
+					OpenRouterAPIKey: config.Extraction.OpenRouterAPIKey,
+					BaseURL:          baseURL,
+				}
+				extractionWorker := extraction.NewWorker(workerConfig, extractionJobStore, recipeStore, tagStore, authStore, mailClient)
+				extractionWorker.Start()
+				slog.Info("Extraction worker started")
+			} else {
+				slog.Warn("OPENROUTER_API_KEY not set, extraction worker disabled")
+			}
+
+			readiness.SetReady(true)
+			slog.Info("Service is ready")
+		})
+	}
+
+	if migrationsOK {
+		onMigrationsReady()
 	} else {
-		slog.Warn("OPENROUTER_API_KEY not set, extraction worker disabled")
+		go retryMigrationsForever(onMigrationsReady)
 	}
 
 	userContext := auth.UserContextMiddleware(authStore, userPreferencesStore)
@@ -391,7 +407,7 @@ func main() {
 			requireAuth(
 				http.HandlerFunc(h.RemoveUserTagHandler))))
 
-	mux.HandleFunc("GET /api/health", handlers.APIHealthHandler)
+	mux.HandleFunc("GET /api/health", handlers.APIHealthHandlerWithReadiness(readiness))
 	mux.Handle("POST /api/recipe/upload",
 		requireAPIKey(
 			http.HandlerFunc(h.APICreateRecipeHandler)))
@@ -406,6 +422,26 @@ func main() {
 
 	slog.Info("Ready to serve!")
 
-	handler := otelhttp.NewHandler(middleware.WideEventMiddleware(middleware.Gzip(mux)), "recipe-book")
+	handler := otelhttp.NewHandler(middleware.WideEventMiddleware(middleware.Gzip(readiness.Gate(mux))), "recipe-book")
 	slog.Error("Server failed to start", "error", http.ListenAndServe(addr, handler))
+}
+
+// retryMigrationsForever keeps trying to apply migrations every 5 minutes until
+// it succeeds, at which point it calls onReady. Used when the initial startup
+// migration loop exhausted its retries — instead of crashing, the server keeps
+// running in a degraded (503) state and recovers as soon as the database
+// becomes reachable.
+func retryMigrationsForever(onReady func()) {
+	const interval = 5 * time.Minute
+	for {
+		time.Sleep(interval)
+		slog.Error("Retrying database migrations after earlier failure")
+		if err := db.RunMigrations(); err != nil {
+			slog.Error("Background migration retry failed, will try again", "error", err, "next_retry", interval.String())
+			continue
+		}
+		slog.Info("Background migration retry succeeded, marking service ready")
+		onReady()
+		return
+	}
 }
