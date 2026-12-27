@@ -33,7 +33,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: 0,
-  workers: "100%",
+  workers: process.env.CI ? "100%" : 4,
   reporter: 'html',
   use: {
     baseURL: 'http://localhost:8080',

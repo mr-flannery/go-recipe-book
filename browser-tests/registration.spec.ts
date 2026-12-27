@@ -32,18 +32,24 @@ test.describe.serial('User Registration', () => {
   });
 
   test('rejected user cannot login', async ({ page }) => {
+    // Projects run this test in parallel, so a bare Date.now() can collide.
+    const uniqueId = `${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
     const rejectedUser = {
-      username: `rejecteduser_${Date.now()}`,
-      email: `rejected_${Date.now()}@example.com`,
+      username: `rejecteduser_${uniqueId}`,
+      email: `rejected_${uniqueId}@example.com`,
       password: 'RejectedPass789!',
     };
 
     await registerUser(page, rejectedUser);
 
     await loginUser(page, ADMIN_USER.email, ADMIN_USER.password);
+    await expect(page).toHaveURL('/');
     await page.goto('/admin/registrations');
-    const userRow = page.getByRole('row', { name: new RegExp(rejectedUser.username) });
-    await userRow.getByRole('button', { name: 'Deny' }).click();
+    const denyButton = page
+      .getByRole('row', { name: new RegExp(rejectedUser.username) })
+      .getByRole('button', { name: 'Deny' });
+    await denyButton.click();
+    await expect(denyButton).toHaveCount(0);
     await page.getByRole('link', { name: 'Logout' }).click();
 
     await loginUser(page, rejectedUser.email, rejectedUser.password);
