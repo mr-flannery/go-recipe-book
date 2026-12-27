@@ -1,579 +1,284 @@
-import { test as base, expect, Page } from '@playwright/test';
-import { TEST_USERS } from './test-users';
-import { fillToastEditor } from './editor-helpers';
-
-type AuthFixtures = {
-  user1Page: Page;
-  user2Page: Page;
-};
-
-async function clickTagAddButton(page: Page, tagInputId: string): Promise<void> {
-  const addBtn = page.locator(`#${tagInputId}-add-btn`);
-  await addBtn.click();
-  await page.locator(`#${tagInputId}-input`).waitFor({ state: 'visible' });
-}
-
-async function expandFiltersOnMobile(page: Page): Promise<void> {
-  const filterToggle = page.locator('.filter-toggle');
-  if (await filterToggle.isVisible()) {
-    const filtersContainer = page.locator('.filters-collapsible');
-    const isExpanded = await filtersContainer.evaluate(el => el.classList.contains('expanded'));
-    if (!isExpanded) {
-      await filterToggle.click();
-      await page.locator('#filter-form').waitFor({ state: 'visible' });
-    }
-  }
-}
-
-const test = base.extend<AuthFixtures>({
-  user1Page: async ({ browser }, use) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    const user = TEST_USERS.approved1;
-    await page.goto('/login');
-    await page.locator('input[name="email"]').fill(user.email);
-    await page.locator('input[name="password"]').fill(user.password);
-    await Promise.all([
-      page.waitForURL('/'),
-      page.getByRole('button', { name: 'Sign In' }).click(),
-    ]);
-    await use(page);
-    await context.close();
-  },
-  user2Page: async ({ browser }, use) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    const user = TEST_USERS.approved2;
-    await page.goto('/login');
-    await page.locator('input[name="email"]').fill(user.email);
-    await page.locator('input[name="password"]').fill(user.password);
-    await Promise.all([
-      page.waitForURL('/'),
-      page.getByRole('button', { name: 'Sign In' }).click(),
-    ]);
-    await use(page);
-    await context.close();
-  },
-});
+import { createRecipe, PAGINATION_SEED } from './api';
+import { test, expect } from './fixtures';
+import { openLiveTagInput } from './recipe-form';
+import { addTagFilter, applyFilter, expectRecipeTitles, openRecipeList } from './recipe-list';
+import { uniqueId } from './unique-id';
 
 test.describe.serial('Recipe Filtering', () => {
-  const uniqueId = Date.now();
+  let runId: string;
+  let veggie: string;
+  let meat: string;
+  let dessert: string;
+  let veggieId: string;
+  let meatId: string;
 
-  const testRecipes = {
-    vegetarianQuick: {
-      title: `Filter Test Veggie Quick ${uniqueId}`,
+  test.beforeAll(async ({ user1Api }) => {
+    runId = uniqueId();
+    veggie = `Filter Test Veggie Quick ${runId}`;
+    meat = `Filter Test Meat Slow ${runId}`;
+    dessert = `Filter Test Dessert LowCal ${runId}`;
+
+    veggieId = await createRecipe(user1Api, {
+      title: veggie,
       prepTime: '5',
       cookTime: '10',
       calories: '200',
       ingredients: '- 1 cup vegetables',
-      instructions: '1. Cook vegetables',
       tags: ['vegetarian', 'quick'],
-    },
-    meatSlow: {
-      title: `Filter Test Meat Slow ${uniqueId}`,
+    });
+    meatId = await createRecipe(user1Api, {
+      title: meat,
       prepTime: '30',
       cookTime: '120',
       calories: '800',
-      ingredients: '- 1 lb beef',
-      instructions: '1. Slow cook beef',
+      ingredients: `- 1 lb beef-${runId}`,
       tags: ['meat', 'slow-cook'],
-    },
-    dessertLowCal: {
-      title: `Filter Test Dessert LowCal ${uniqueId}`,
+    });
+    await createRecipe(user1Api, {
+      title: dessert,
       prepTime: '15',
       cookTime: '0',
       calories: '150',
       ingredients: '- 1 cup fruit',
-      instructions: '1. Prepare fruit dessert',
-      tags: ['dessert', 'healthy'],
-    },
-  };
-
-  async function createRecipe(page: Page, recipe: typeof testRecipes.vegetarianQuick): Promise<void> {
-    await page.goto('/recipes/create');
-    await page.getByRole('textbox', { name: 'Title' }).fill(recipe.title);
-    await page.locator('#preptime').fill(recipe.prepTime);
-    await page.locator('#cooktime').fill(recipe.cookTime);
-    await page.locator('#calories').fill(recipe.calories);
-    await fillToastEditor(page, 'ingredients-editor', recipe.ingredients);
-    await fillToastEditor(page, 'instructions-editor', recipe.instructions);
-
-    for (const tag of recipe.tags) {
-      await page.locator('#tags-input').fill(tag);
-      await page.locator('#tags-input').press('Enter');
-    }
-
-    await Promise.all([
-      page.waitForURL(/\/recipes\/\d+/),
-      page.getByRole('button', { name: /Create Recipe|Submit/i }).click(),
-    ]);
-  }
-
-  async function getVisibleRecipeTitles(page: Page): Promise<string[]> {
-    const titles = await page.locator('.recipe-card .recipe-title').allTextContents();
-    return titles;
-  }
-
-  async function triggerFilterAndWait(page: Page, action: () => Promise<void>): Promise<void> {
-    const responsePromise = page.waitForResponse(response => 
-      response.url().includes('/recipes/filter') && response.status() === 200
-    );
-    await action();
-    await responsePromise;
-    await page.waitForFunction(() => {
-      return document.querySelectorAll('.htmx-request').length === 0 &&
-             document.querySelectorAll('.htmx-settling').length === 0;
-    }, { timeout: 5000 });
-  }
-
-  async function createSimpleRecipe(page: Page, title: string): Promise<void> {
-    await page.goto('/recipes/create');
-    await page.getByRole('textbox', { name: 'Title' }).fill(title);
-    await page.locator('#preptime').fill('10');
-    await page.locator('#cooktime').fill('20');
-    await page.locator('#calories').fill('300');
-    await fillToastEditor(page, 'ingredients-editor', '- 1 ingredient');
-    await fillToastEditor(page, 'instructions-editor', '1. Do something');
-    await Promise.all([
-      page.waitForURL(/\/recipes\/\d+/),
-      page.getByRole('button', { name: /Create Recipe|Submit/i }).click(),
-    ]);
-  }
-
-  async function ensureMinimumRecipes(page: Page, minCount: number): Promise<void> {
-    await page.goto('/recipes');
-    const totalCount = parseInt(await page.locator('#total-count').textContent() || '0');
-    
-    if (totalCount < minCount) {
-      const recipesToCreate = minCount - totalCount;
-      for (let i = 0; i < recipesToCreate; i++) {
-        await createSimpleRecipe(page, `Pagination Test Recipe ${uniqueId}-${i}`);
-      }
-    }
-  }
-
-  test.beforeAll(async ({ browser }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    const user = TEST_USERS.approved1;
-    
-    await page.goto('/login');
-    await page.locator('input[name="email"]').fill(user.email);
-    await page.locator('input[name="password"]').fill(user.password);
-    await Promise.all([
-      page.waitForURL('/'),
-      page.getByRole('button', { name: 'Sign In' }).click(),
-    ]);
-
-    for (const recipe of Object.values(testRecipes)) {
-      await createRecipe(page, recipe);
-    }
-
-    await context.close();
+      tags: ['dessert', 'healthy', 'quick'],
+    });
   });
 
   test.describe('Text Search Filter', () => {
     test('filters recipes by title search', async ({ user1Page: page }) => {
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
+      await openRecipeList(page, runId);
+      await expectRecipeTitles(page, [dessert, meat, veggie]);
 
-      await triggerFilterAndWait(page, () => page.locator('#search').fill(`Veggie Quick ${uniqueId}`));
+      const search = `Veggie Quick ${runId}`;
+      await applyFilter(page, () => page.locator('#search').fill(search), { search });
 
-      const titles = await getVisibleRecipeTitles(page);
-      expect(titles.some(t => t.includes('Veggie Quick'))).toBe(true);
-      expect(titles.some(t => t.includes('Meat Slow'))).toBe(false);
+      await expectRecipeTitles(page, [veggie]);
     });
 
     test('filters recipes by ingredient search', async ({ user1Page: page }) => {
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
+      await openRecipeList(page, runId);
 
-      await triggerFilterAndWait(page, () => page.locator('#search').fill('beef'));
+      const search = `beef-${runId}`;
+      await applyFilter(page, () => page.locator('#search').fill(search), { search });
 
-      const titles = await getVisibleRecipeTitles(page);
-      expect(titles.some(t => t.includes(`Meat Slow ${uniqueId}`))).toBe(true);
+      await expectRecipeTitles(page, [meat]);
     });
   });
 
   test.describe('Author Tag Filter', () => {
     test('filters recipes by single author tag', async ({ user1Page: page }) => {
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
+      await openRecipeList(page, runId);
 
-      await page.locator('#filter-tags-input').fill('vegetarian');
-      await triggerFilterAndWait(page, () => page.locator('#filter-tags-input').press('Enter'));
+      await addTagFilter(page, 'filter-tags', 'vegetarian', { search: runId, tags: 'vegetarian' });
 
-      const titles = await getVisibleRecipeTitles(page);
-      expect(titles.some(t => t.includes(`Veggie Quick ${uniqueId}`))).toBe(true);
-      expect(titles.some(t => t.includes(`Meat Slow ${uniqueId}`))).toBe(false);
-      expect(titles.some(t => t.includes(`Dessert LowCal ${uniqueId}`))).toBe(false);
+      await expectRecipeTitles(page, [veggie]);
     });
 
     test('filters recipes by multiple author tags (AND logic)', async ({ user1Page: page }) => {
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
+      await openRecipeList(page, runId);
 
-      await page.locator('#filter-tags-input').fill('vegetarian');
-      await triggerFilterAndWait(page, () => page.locator('#filter-tags-input').press('Enter'));
+      await addTagFilter(page, 'filter-tags', 'quick', { search: runId, tags: 'quick' });
+      await expectRecipeTitles(page, [dessert, veggie]);
 
-      await page.locator('#filter-tags-input').fill('quick');
-      await triggerFilterAndWait(page, () => page.locator('#filter-tags-input').press('Enter'));
-
-      const titles = await getVisibleRecipeTitles(page);
-      expect(titles.some(t => t.includes(`Veggie Quick ${uniqueId}`))).toBe(true);
+      await addTagFilter(page, 'filter-tags', 'vegetarian', { search: runId, tags: 'quick,vegetarian' });
+      await expectRecipeTitles(page, [veggie]);
     });
 
     test('removing a tag filter updates results', async ({ user1Page: page }) => {
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
+      await openRecipeList(page, runId);
 
-      await page.locator('#filter-tags-input').fill('dessert');
-      await triggerFilterAndWait(page, () => page.locator('#filter-tags-input').press('Enter'));
-
-      let titles = await getVisibleRecipeTitles(page);
-      expect(titles.some(t => t.includes(`Dessert LowCal ${uniqueId}`))).toBe(true);
-      expect(titles.some(t => t.includes(`Veggie Quick ${uniqueId}`))).toBe(false);
+      await addTagFilter(page, 'filter-tags', 'dessert', { search: runId, tags: 'dessert' });
+      await expectRecipeTitles(page, [dessert]);
 
       const dessertTag = page.locator('#filter-tags-container .tag').filter({ hasText: 'dessert' });
-      await triggerFilterAndWait(page, () => dessertTag.locator('.tag-remove').click());
-
-      await triggerFilterAndWait(page, () => page.locator('#search').fill(`Veggie Quick ${uniqueId}`));
-
-      titles = await getVisibleRecipeTitles(page);
-      expect(titles.some(t => t.includes(`Veggie Quick ${uniqueId}`))).toBe(true);
+      await applyFilter(page, () => dessertTag.locator('.tag-remove').click(), { search: runId, tags: '' });
+      await expectRecipeTitles(page, [dessert, meat, veggie]);
     });
   });
 
   test.describe('Numeric Filters', () => {
-    test('filters by calories less than value', async ({ user1Page: page }) => {
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
+    const numericFilters = [
+      { name: 'calories less than value', field: 'calories', op: 'lt', value: '200', expected: () => [dessert] },
+      { name: 'calories less than or equal to value', field: 'calories', op: 'lte', value: '200', expected: () => [dessert, veggie] },
+      { name: 'prep time greater than or equal to value', field: 'prep_time', op: 'gte', value: '15', expected: () => [dessert, meat] },
+      { name: 'cook time equals value', field: 'cook_time', op: 'eq', value: '120', expected: () => [meat] },
+    ];
 
-      await page.locator('#calories_value').fill('300');
-      await triggerFilterAndWait(page, () => page.locator('#calories_op').selectOption('lt'));
+    for (const { name, field, op, value, expected } of numericFilters) {
+      test(`filters by ${name}`, async ({ user1Page: page }) => {
+        await openRecipeList(page, runId);
 
-      const titles = await getVisibleRecipeTitles(page);
-      expect(titles.some(t => t.includes(`Veggie Quick ${uniqueId}`))).toBe(true);
-      expect(titles.some(t => t.includes(`Dessert LowCal ${uniqueId}`))).toBe(true);
-      expect(titles.some(t => t.includes(`Meat Slow ${uniqueId}`))).toBe(false);
-    });
+        await page.locator(`#${field}_value`).fill(value);
+        await applyFilter(page, async () => { await page.locator(`#${field}_op`).selectOption(op); }, {
+          search: runId,
+          [`${field}_op`]: op,
+          [`${field}_value`]: value,
+        });
 
-    test('filters by prep time greater than value', async ({ user1Page: page }) => {
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
-
-      await page.locator('#prep_time_value').fill('15');
-      await triggerFilterAndWait(page, () => page.locator('#prep_time_op').selectOption('gte'));
-
-      const titles = await getVisibleRecipeTitles(page);
-      expect(titles.some(t => t.includes(`Meat Slow ${uniqueId}`))).toBe(true);
-      expect(titles.some(t => t.includes(`Dessert LowCal ${uniqueId}`))).toBe(true);
-      expect(titles.some(t => t.includes(`Veggie Quick ${uniqueId}`))).toBe(false);
-    });
-
-    test('filters by cook time equals value', async ({ user1Page: page }) => {
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
-
-      await page.locator('#cook_time_value').fill('120');
-      await triggerFilterAndWait(page, () => page.locator('#cook_time_op').selectOption('eq'));
-
-      const titles = await getVisibleRecipeTitles(page);
-      expect(titles.some(t => t.includes(`Meat Slow ${uniqueId}`))).toBe(true);
-      expect(titles.some(t => t.includes(`Veggie Quick ${uniqueId}`))).toBe(false);
-    });
+        await expectRecipeTitles(page, expected());
+      });
+    }
   });
 
   test.describe('User Tag Filter', () => {
     test('user can filter by personal tags', async ({ user1Page: page }) => {
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
-      
-      await triggerFilterAndWait(page, () => page.locator('#search').fill(`Veggie Quick ${uniqueId}`));
-      
-      const veggieCard = page.locator('.recipe-card').filter({ hasText: `Veggie Quick ${uniqueId}` }).first();
-      await Promise.all([
-        page.waitForURL(/\/recipes\/\d+/),
-        veggieCard.click(),
-      ]);
-
-      await clickTagAddButton(page, 'user-tags');
+      await page.goto(`/recipes/${veggieId}`);
+      await openLiveTagInput(page, 'user-tags');
       await page.locator('#user-tags-input').fill('my-favorite');
       await page.locator('#user-tags-input').press('Enter');
-      await page.locator('#user-tags-container .tag').filter({ hasText: 'my-favorite' }).waitFor();
+      await expect(page.locator('#user-tags-container .tag').filter({ hasText: 'my-favorite' })).toBeVisible();
 
-      await page.goto('/recipes');
-      await page.waitForLoadState('networkidle');
-      await expandFiltersOnMobile(page);
+      await openRecipeList(page, runId);
+      await expectRecipeTitles(page, [dessert, meat, veggie]);
+      await addTagFilter(page, 'filter-user-tags', 'my-favorite', { search: runId, user_tags: 'my-favorite' });
 
-      await page.locator('#filter-user-tags-input').fill('my-favorite');
-      await triggerFilterAndWait(page, () => page.locator('#filter-user-tags-input').press('Enter'));
-
-      const titles = await getVisibleRecipeTitles(page);
-      expect(titles.some(t => t.includes(`Veggie Quick ${uniqueId}`))).toBe(true);
-      expect(titles.some(t => t.includes(`Meat Slow ${uniqueId}`))).toBe(false);
+      await expectRecipeTitles(page, [veggie]);
     });
 
-    test('user tag filter only shows for logged-in users', async ({ browser }) => {
-      const context = await browser.newContext();
-      const page = await context.newPage();
+    test('user tag filter only shows for logged-in users', async ({ page }) => {
+      await openRecipeList(page, runId);
 
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
-
-      await expect(page.locator('#filter-user-tags-input')).not.toBeVisible();
       await expect(page.locator('#filter-tags-input')).toBeVisible();
-
-      await context.close();
+      await expect(page.locator('#filter-user-tags-input')).not.toBeVisible();
     });
 
     test('user tags are personal and do not affect other users filter', async ({ user1Page, user2Page }) => {
-      await user1Page.goto('/recipes');
-      await expandFiltersOnMobile(user1Page);
-      
-      await triggerFilterAndWait(user1Page, () => user1Page.locator('#search').fill(`Meat Slow ${uniqueId}`));
-      
-      const meatCard = user1Page.locator('.recipe-card').filter({ hasText: `Meat Slow ${uniqueId}` }).first();
-      await Promise.all([
-        user1Page.waitForURL(/\/recipes\/\d+/),
-        meatCard.click(),
-      ]);
-
-      await clickTagAddButton(user1Page, 'user-tags');
+      await user1Page.goto(`/recipes/${meatId}`);
+      await openLiveTagInput(user1Page, 'user-tags');
       await user1Page.locator('#user-tags-input').fill('user1-filter-test');
       await user1Page.locator('#user-tags-input').press('Enter');
-      await user1Page.locator('#user-tags-container .tag').filter({ hasText: 'user1-filter-test' }).waitFor();
+      await expect(user1Page.locator('#user-tags-container .tag').filter({ hasText: 'user1-filter-test' })).toBeVisible();
 
-      await user2Page.goto('/recipes');
-      await user2Page.waitForLoadState('networkidle');
-      await expandFiltersOnMobile(user2Page);
+      await openRecipeList(user2Page, runId);
+      await expectRecipeTitles(user2Page, [dessert, meat, veggie]);
+      await addTagFilter(user2Page, 'filter-user-tags', 'user1-filter-test', {
+        search: runId,
+        user_tags: 'user1-filter-test',
+      });
 
-      await user2Page.locator('#filter-user-tags-input').fill('user1-filter-test');
-      await triggerFilterAndWait(user2Page, () => user2Page.locator('#filter-user-tags-input').press('Enter'));
-
-      const titles = await getVisibleRecipeTitles(user2Page);
-      expect(titles.some(t => t.includes(`Meat Slow ${uniqueId}`))).toBe(false);
+      await expectRecipeTitles(user2Page, []);
     });
   });
 
   test.describe('Combined Filters', () => {
     test('combines text search with tag filter', async ({ user1Page: page }) => {
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
+      await openRecipeList(page, '');
 
-      await triggerFilterAndWait(page, () => page.locator('#search').fill(`${uniqueId}`));
+      await applyFilter(page, () => page.locator('#search').fill(runId), { search: runId });
+      await expectRecipeTitles(page, [dessert, meat, veggie]);
 
-      let titles = await getVisibleRecipeTitles(page);
-      expect(titles.length).toBeGreaterThanOrEqual(3);
-
-      await page.locator('#filter-tags-input').fill('healthy');
-      await triggerFilterAndWait(page, () => page.locator('#filter-tags-input').press('Enter'));
-
-      titles = await getVisibleRecipeTitles(page);
-      expect(titles.some(t => t.includes(`Dessert LowCal ${uniqueId}`))).toBe(true);
-      expect(titles.some(t => t.includes(`Veggie Quick ${uniqueId}`))).toBe(false);
+      await addTagFilter(page, 'filter-tags', 'healthy', { search: runId, tags: 'healthy' });
+      await expectRecipeTitles(page, [dessert]);
     });
 
     test('combines tag filter with calorie filter', async ({ user1Page: page }) => {
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
+      await openRecipeList(page, runId);
 
-      await page.locator('#filter-tags-input').fill('vegetarian');
-      await triggerFilterAndWait(page, () => page.locator('#filter-tags-input').press('Enter'));
+      await addTagFilter(page, 'filter-tags', 'quick', { search: runId, tags: 'quick' });
+      await expectRecipeTitles(page, [dessert, veggie]);
 
       await page.locator('#calories_value').fill('200');
-      await triggerFilterAndWait(page, () => page.locator('#calories_op').selectOption('lte'));
-
-      const titles = await getVisibleRecipeTitles(page);
-      expect(titles.some(t => t.includes(`Veggie Quick ${uniqueId}`))).toBe(true);
+      await applyFilter(page, async () => { await page.locator('#calories_op').selectOption('gte'); }, {
+        search: runId,
+        tags: 'quick',
+        calories_op: 'gte',
+        calories_value: '200',
+      });
+      await expectRecipeTitles(page, [veggie]);
     });
   });
 
   test.describe('Recipe Count Indicator', () => {
-    test('count updates when filtering narrows results', async ({ user1Page: page }) => {
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
+    test('count shows 0 when no recipes match filter', async ({ user1Page: page }) => {
+      await openRecipeList(page, runId);
+      await expect(page.locator('#total-count')).toHaveText('3');
 
-      const initialTotal = parseInt(await page.locator('#total-count').textContent() || '0');
+      const search = `nonexistent-${runId}`;
+      await applyFilter(page, () => page.locator('#search').fill(search), { search });
 
-      await page.locator('#filter-tags-input').fill('vegetarian');
-      await triggerFilterAndWait(page, () => page.locator('#filter-tags-input').press('Enter'));
-
-      const filteredTotal = parseInt(await page.locator('#total-count').textContent() || '0');
-
-      expect(filteredTotal).toBeLessThan(initialTotal);
-    });
-
-    test('count shows 0-0 when no recipes match filter', async ({ user1Page: page }) => {
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
-
-      await triggerFilterAndWait(page, () => page.locator('#search').fill('xyznonexistent12345'));
-
-      const countElement = page.locator('#total-count');
-      await expect(countElement).toContainText('0');
-    });
-
-    test('count updates when clearing filters', async ({ user1Page: page }) => {
-      await ensureMinimumRecipes(page, 10);
-      
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
-
-      await triggerFilterAndWait(page, () => page.locator('#search').fill(uniqueId.toString()));
-
-      const filteredTotal = parseInt(await page.locator('#total-count').textContent() || '0');
-      expect(filteredTotal).toBeGreaterThan(0);
-      expect(filteredTotal).toBeLessThanOrEqual(20);
-
-      await triggerFilterAndWait(page, () => page.getByRole('button', { name: 'Clear' }).click());
-
-      const clearedTotal = parseInt(await page.locator('#total-count').textContent() || '0');
-      expect(clearedTotal).toBeGreaterThan(filteredTotal);
+      await expectRecipeTitles(page, []);
     });
   });
 
-
-
   test.describe('Authored By Me Filter', () => {
-    const authorFilterId = Date.now();
+    let authorRunId: string;
+    let user1Recipe: string;
+    let user2Recipe: string;
 
-    test.beforeAll(async ({ browser }) => {
-      const context1 = await browser.newContext();
-      const page1 = await context1.newPage();
-      await page1.goto('/login');
-      await page1.locator('input[name="email"]').fill(TEST_USERS.approved1.email);
-      await page1.locator('input[name="password"]').fill(TEST_USERS.approved1.password);
-      await Promise.all([
-        page1.waitForURL('/'),
-        page1.getByRole('button', { name: 'Sign In' }).click(),
-      ]);
-
-      await page1.goto('/recipes/create');
-      await page1.getByRole('textbox', { name: 'Title' }).fill(`User1 Recipe ${authorFilterId}`);
-      await page1.locator('#preptime').fill('10');
-      await page1.locator('#cooktime').fill('20');
-      await page1.locator('#calories').fill('300');
-      await fillToastEditor(page1, 'ingredients-editor', '- test ingredient');
-      await fillToastEditor(page1, 'instructions-editor', '1. test instruction');
-      await Promise.all([
-        page1.waitForURL(/\/recipes\/\d+/),
-        page1.getByRole('button', { name: /Create Recipe|Submit/i }).click(),
-      ]);
-      await context1.close();
-
-      const context2 = await browser.newContext();
-      const page2 = await context2.newPage();
-      await page2.goto('/login');
-      await page2.locator('input[name="email"]').fill(TEST_USERS.approved2.email);
-      await page2.locator('input[name="password"]').fill(TEST_USERS.approved2.password);
-      await Promise.all([
-        page2.waitForURL('/'),
-        page2.getByRole('button', { name: 'Sign In' }).click(),
-      ]);
-
-      await page2.goto('/recipes/create');
-      await page2.getByRole('textbox', { name: 'Title' }).fill(`User2 Recipe ${authorFilterId}`);
-      await page2.locator('#preptime').fill('15');
-      await page2.locator('#cooktime').fill('25');
-      await page2.locator('#calories').fill('400');
-      await fillToastEditor(page2, 'ingredients-editor', '- another ingredient');
-      await fillToastEditor(page2, 'instructions-editor', '1. another instruction');
-      await Promise.all([
-        page2.waitForURL(/\/recipes\/\d+/),
-        page2.getByRole('button', { name: /Create Recipe|Submit/i }).click(),
-      ]);
-      await context2.close();
+    test.beforeAll(async ({ user1Api, user2Api }) => {
+      authorRunId = uniqueId();
+      user1Recipe = `User1 Recipe ${authorRunId}`;
+      user2Recipe = `User2 Recipe ${authorRunId}`;
+      await createRecipe(user1Api, { title: user1Recipe });
+      await createRecipe(user2Api, { title: user2Recipe });
     });
 
     test('filters to show only recipes authored by current user', async ({ user1Page: page }) => {
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
+      await openRecipeList(page, authorRunId);
+      await expectRecipeTitles(page, [user2Recipe, user1Recipe]);
 
-      await triggerFilterAndWait(page, () => page.locator('#search').fill(authorFilterId.toString()));
+      await applyFilter(page, () => page.locator('#authored_by_me').check(), { search: authorRunId, authored_by_me: '1' });
 
-      let titles = await getVisibleRecipeTitles(page);
-      expect(titles.some(t => t.includes(`User1 Recipe ${authorFilterId}`))).toBe(true);
-      expect(titles.some(t => t.includes(`User2 Recipe ${authorFilterId}`))).toBe(true);
-
-      await triggerFilterAndWait(page, () => page.locator('#authored_by_me').check());
-
-      titles = await getVisibleRecipeTitles(page);
-      expect(titles.some(t => t.includes(`User1 Recipe ${authorFilterId}`))).toBe(true);
-      expect(titles.some(t => t.includes(`User2 Recipe ${authorFilterId}`))).toBe(false);
+      await expectRecipeTitles(page, [user1Recipe]);
     });
 
     test('unchecking filter shows all recipes again', async ({ user1Page: page }) => {
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
+      await openRecipeList(page, authorRunId);
 
-      await triggerFilterAndWait(page, () => page.locator('#search').fill(authorFilterId.toString()));
+      await applyFilter(page, () => page.locator('#authored_by_me').check(), { search: authorRunId, authored_by_me: '1' });
+      await expectRecipeTitles(page, [user1Recipe]);
 
-      await triggerFilterAndWait(page, () => page.locator('#authored_by_me').check());
-
-      let titles = await getVisibleRecipeTitles(page);
-      expect(titles.some(t => t.includes(`User2 Recipe ${authorFilterId}`))).toBe(false);
-
-      await triggerFilterAndWait(page, () => page.locator('#authored_by_me').uncheck());
-
-      titles = await getVisibleRecipeTitles(page);
-      expect(titles.some(t => t.includes(`User1 Recipe ${authorFilterId}`))).toBe(true);
-      expect(titles.some(t => t.includes(`User2 Recipe ${authorFilterId}`))).toBe(true);
+      await applyFilter(page, () => page.locator('#authored_by_me').uncheck(), { search: authorRunId, authored_by_me: null });
+      await expectRecipeTitles(page, [user2Recipe, user1Recipe]);
     });
 
     test('clear button resets authored by me checkbox', async ({ user1Page: page }) => {
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
+      await openRecipeList(page, authorRunId);
 
-      await triggerFilterAndWait(page, () => page.locator('#authored_by_me').check());
-
+      await applyFilter(page, () => page.locator('#authored_by_me').check(), { search: authorRunId, authored_by_me: '1' });
       await expect(page.locator('#authored_by_me')).toBeChecked();
 
-      await triggerFilterAndWait(page, () => page.getByRole('button', { name: 'Clear' }).click());
-
+      await applyFilter(page, () => page.getByRole('button', { name: 'Clear' }).click(), { search: '', authored_by_me: null });
       await expect(page.locator('#authored_by_me')).not.toBeChecked();
     });
 
-    test('authored by me filter only shows for logged-in users', async ({ browser }) => {
-      const context = await browser.newContext();
-      const page = await context.newPage();
+    test('authored by me filter only shows for logged-in users', async ({ page }) => {
+      await openRecipeList(page, authorRunId);
 
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
-
+      await expect(page.locator('#search')).toBeVisible();
       await expect(page.locator('#authored_by_me')).not.toBeVisible();
-
-      await context.close();
     });
 
     test('user2 sees only their recipes when filtering', async ({ user2Page: page }) => {
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
+      await openRecipeList(page, authorRunId);
+      await expectRecipeTitles(page, [user2Recipe, user1Recipe]);
 
-      await triggerFilterAndWait(page, () => page.locator('#search').fill(authorFilterId.toString()));
+      await applyFilter(page, () => page.locator('#authored_by_me').check(), { search: authorRunId, authored_by_me: '1' });
 
-      await triggerFilterAndWait(page, () => page.locator('#authored_by_me').check());
-
-      const titles = await getVisibleRecipeTitles(page);
-      expect(titles.some(t => t.includes(`User2 Recipe ${authorFilterId}`))).toBe(true);
-      expect(titles.some(t => t.includes(`User1 Recipe ${authorFilterId}`))).toBe(false);
+      await expectRecipeTitles(page, [user2Recipe]);
     });
   });
 
   test.describe('Clear Filter', () => {
     test('clear button resets all filters', async ({ user1Page: page }) => {
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
+      await openRecipeList(page, runId);
 
-      await page.locator('#search').fill('test');
-      await page.locator('#filter-tags-input').fill('vegetarian');
-      await page.locator('#filter-tags-input').press('Enter');
+      await addTagFilter(page, 'filter-tags', 'vegetarian', { search: runId, tags: 'vegetarian' });
       await page.locator('#calories_op').selectOption('lt');
-      await page.locator('#calories_value').fill('500');
-      // Wait for the last filter to complete
-      await page.waitForTimeout(500);
+      await applyFilter(page, () => page.locator('#calories_value').fill('500'), {
+        search: runId,
+        tags: 'vegetarian',
+        calories_op: 'lt',
+        calories_value: '500',
+      });
+      await expectRecipeTitles(page, [veggie]);
 
-      await triggerFilterAndWait(page, () => page.getByRole('button', { name: 'Clear' }).click());
+      await applyFilter(page, () => page.getByRole('button', { name: 'Clear' }).click(), {
+        search: '',
+        tags: '',
+        calories_op: '',
+        calories_value: '',
+      });
 
       await expect(page.locator('#search')).toHaveValue('');
       await expect(page.locator('#calories_op')).toHaveValue('');
@@ -581,21 +286,16 @@ test.describe.serial('Recipe Filtering', () => {
       await expect(page.locator('#filter-tags-container .tag')).toHaveCount(0);
     });
 
-    test('clearing filter resets to paginated results (max 20 recipes)', async ({ user1Page: page }) => {
-      await page.goto('/recipes');
-      await expandFiltersOnMobile(page);
+    test('clearing filter shows the first page of all recipes again', async ({ user1Page: page }) => {
+      await openRecipeList(page, runId);
+      await expectRecipeTitles(page, [dessert, meat, veggie]);
 
-      const initialCount = await page.locator('.recipe-card').count();
+      await applyFilter(page, () => page.getByRole('button', { name: 'Clear' }).click(), { search: '' });
 
-      await triggerFilterAndWait(page, () => page.locator('#search').fill(uniqueId.toString()));
-
-      const filteredCount = await page.locator('.recipe-card').count();
-      expect(filteredCount).toBeLessThan(initialCount);
-
-      await triggerFilterAndWait(page, () => page.getByRole('button', { name: 'Clear' }).click());
-
-      const clearedCount = await page.locator('.recipe-card').count();
-      expect(clearedCount).toBeLessThanOrEqual(20);
+      await expect(page.locator('.recipe-card')).toHaveCount(20);
+      // Other tests change the total, but the pagination seed is always there.
+      const total = Number(await page.locator('#total-count').textContent());
+      expect(total).toBeGreaterThanOrEqual(PAGINATION_SEED.count);
     });
   });
 });

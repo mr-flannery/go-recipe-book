@@ -1,4 +1,5 @@
-import { chromium, type Page } from '@playwright/test';
+import { chromium, expect, request, type Page } from '@playwright/test';
+import { ensurePaginationSeed, logIn, resetListPreferences } from './api';
 import { ADMIN_USER, TEST_USERS } from './test-users';
 
 const BASE_URL = 'http://localhost:8080';
@@ -26,10 +27,11 @@ async function registerUser(page: Page, user: { username: string; email: string;
 
 async function approveUser(page: Page, username: string) {
   await page.goto(`${BASE_URL}/admin/registrations`);
-  const userRow = page.getByRole('row', { name: new RegExp(username) });
-  if (await userRow.count() > 0) {
-    await userRow.getByRole('button', { name: 'Approve' }).click();
-  }
+  const approveButton = page
+    .getByRole('row', { name: new RegExp(username) })
+    .getByRole('button', { name: 'Approve' });
+  await approveButton.click();
+  await expect(approveButton).toHaveCount(0);
 }
 
 async function globalSetup() {
@@ -58,6 +60,16 @@ async function globalSetup() {
   }
 
   await browser.close();
+
+  for (const user of usersToSetup) {
+    const api = await request.newContext({ baseURL: BASE_URL });
+    await logIn(api, user);
+    await resetListPreferences(api);
+    if (user === TEST_USERS.approved1) {
+      await ensurePaginationSeed(api);
+    }
+    await api.dispose();
+  }
 }
 
 export default globalSetup;
