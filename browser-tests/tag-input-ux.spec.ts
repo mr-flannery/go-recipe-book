@@ -1,69 +1,52 @@
-import { test as base, expect, Page } from '@playwright/test';
-import { TEST_USERS } from './test-users';
-import { fillToastEditor } from './editor-helpers';
-
-type AuthFixtures = {
-  userPage: Page;
-};
-
-async function clickTagAddButton(page: Page, tagInputId: string): Promise<void> {
-  const addBtn = page.locator(`#${tagInputId}-add-btn`);
-  await addBtn.click();
-  await page.locator(`#${tagInputId}-input`).waitFor({ state: 'visible' });
-}
-
-const test = base.extend<AuthFixtures>({
-  userPage: async ({ browser }, use) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    const user = TEST_USERS.approved1;
-    await page.goto('/login');
-    await page.locator('input[name="email"]').fill(user.email);
-    await page.locator('input[name="password"]').fill(user.password);
-    await Promise.all([
-      page.waitForURL('/'),
-      page.getByRole('button', { name: 'Sign In' }).click(),
-    ]);
-    await use(page);
-    await context.close();
-  },
-});
+import { createRecipe } from './api';
+import { test, expect } from './fixtures';
+import { openLiveTagInput } from './recipe-form';
+import { uniqueId } from './unique-id';
 
 test.describe.serial('Tag Input UX', () => {
-  const uniqueId = Date.now();
+  // Six existing tags share this prefix, so searching for it always lists them plus the 'Create' entry.
+  let tagPrefix: string;
+  let recipeId: string;
+  const suggestionCount = 7;
 
-  async function createRecipeAndNavigate(page: Page, title: string) {
-    await page.goto('/recipes/create');
-    await page.getByRole('textbox', { name: 'Title' }).fill(title);
-    await page.locator('#preptime').fill('5');
-    await page.locator('#cooktime').fill('10');
-    await page.locator('#calories').fill('100');
-    await fillToastEditor(page, 'ingredients-editor', '- 1 item');
-    await fillToastEditor(page, 'instructions-editor', '1. Do something');
-    await Promise.all([
-      page.waitForURL(/\/recipes\/\d+/),
-      page.getByRole('button', { name: /Create Recipe|Submit/i }).click(),
-    ]);
-  }
+  test.beforeAll(async ({ user1Api }) => {
+    tagPrefix = uniqueId();
+    recipeId = await createRecipe(user1Api, {
+      title: `Tag Suggestions Recipe ${tagPrefix}`,
+      tags: [1, 2, 3, 4, 5, 6].map(n => `${tagPrefix}-${n}`),
+    });
+  });
 
   test.describe('Suggestions Visibility', () => {
-    test('no suggestions shown on empty focus', async ({ userPage }) => {
-      await userPage.goto('/recipes/create');
+    test('no suggestions shown on empty focus', async ({ user1Page }) => {
+      await user1Page.goto('/recipes/create');
       
-      const input = userPage.locator('#tags-input');
-      const suggestions = userPage.locator('#tags-suggestions');
+      const input = user1Page.locator('#tags-input');
+      const suggestions = user1Page.locator('#tags-suggestions');
       
+      const searchedTerms: (string | null)[] = [];
+      user1Page.on('request', request => {
+        const url = new URL(request.url());
+        if (url.pathname === '/api/tags/search') {
+          searchedTerms.push(url.searchParams.get('q'));
+        }
+      });
+
       await input.focus();
-      await userPage.waitForTimeout(100);
-      
+      await expect(input).toBeFocused();
       await expect(suggestions).not.toBeVisible();
+
+      // Suggestions load asynchronously, so also check that only typing triggered a search.
+      await input.fill('a');
+      await expect(suggestions).toBeVisible();
+      expect(searchedTerms).toEqual(['a']);
     });
 
-    test('suggestions hidden when input cleared', async ({ userPage }) => {
-      await userPage.goto('/recipes/create');
+    test('suggestions hidden when input cleared', async ({ user1Page }) => {
+      await user1Page.goto('/recipes/create');
       
-      const input = userPage.locator('#tags-input');
-      const suggestions = userPage.locator('#tags-suggestions');
+      const input = user1Page.locator('#tags-input');
+      const suggestions = user1Page.locator('#tags-suggestions');
       
       await input.fill('test');
       await expect(suggestions).toBeVisible();
@@ -72,11 +55,11 @@ test.describe.serial('Tag Input UX', () => {
       await expect(suggestions).not.toBeVisible();
     });
 
-    test('suggestions appear when typing', async ({ userPage }) => {
-      await userPage.goto('/recipes/create');
+    test('suggestions appear when typing', async ({ user1Page }) => {
+      await user1Page.goto('/recipes/create');
       
-      const input = userPage.locator('#tags-input');
-      const suggestions = userPage.locator('#tags-suggestions');
+      const input = user1Page.locator('#tags-input');
+      const suggestions = user1Page.locator('#tags-suggestions');
       
       await input.fill('a');
       await expect(suggestions).toBeVisible();
@@ -84,11 +67,11 @@ test.describe.serial('Tag Input UX', () => {
   });
 
   test.describe('Keyboard Navigation', () => {
-    test('arrow down highlights first suggestion', async ({ userPage }) => {
-      await userPage.goto('/recipes/create');
+    test('arrow down highlights first suggestion', async ({ user1Page }) => {
+      await user1Page.goto('/recipes/create');
       
-      const input = userPage.locator('#tags-input');
-      const suggestions = userPage.locator('#tags-suggestions');
+      const input = user1Page.locator('#tags-input');
+      const suggestions = user1Page.locator('#tags-suggestions');
       
       await input.fill('test');
       await expect(suggestions).toBeVisible();
@@ -99,62 +82,51 @@ test.describe.serial('Tag Input UX', () => {
       await expect(firstSuggestion).toHaveClass(/selected/);
     });
 
-    test('arrow up and down cycle through suggestions', async ({ userPage }) => {
-      await userPage.goto('/recipes/create');
-      
-      const input = userPage.locator('#tags-input');
-      const suggestions = userPage.locator('#tags-suggestions');
-      
-      await input.fill('test');
-      await expect(suggestions).toBeVisible();
-      
+    test('arrow up and down cycle through suggestions', async ({ user1Page }) => {
+      await user1Page.goto('/recipes/create');
+
+      const input = user1Page.locator('#tags-input');
+      const suggestions = user1Page.locator('#tags-suggestions .tag-suggestion');
+
+      await input.fill(tagPrefix);
+      await expect(suggestions).toHaveCount(suggestionCount);
+
       await input.press('ArrowDown');
-      const firstSuggestion = suggestions.locator('.tag-suggestion').first();
-      await expect(firstSuggestion).toHaveClass(/selected/);
-      
+      await expect(suggestions.nth(0)).toHaveClass(/selected/);
+
       await input.press('ArrowDown');
-      const suggestionItems = suggestions.locator('.tag-suggestion');
-      const count = await suggestionItems.count();
-      if (count > 1) {
-        await expect(suggestionItems.nth(1)).toHaveClass(/selected/);
-        await expect(firstSuggestion).not.toHaveClass(/selected/);
-      }
-      
+      await expect(suggestions.nth(1)).toHaveClass(/selected/);
+      await expect(suggestions.nth(0)).not.toHaveClass(/selected/);
+
       await input.press('ArrowUp');
-      await expect(firstSuggestion).toHaveClass(/selected/);
+      await expect(suggestions.nth(0)).toHaveClass(/selected/);
+      await expect(suggestions.nth(1)).not.toHaveClass(/selected/);
     });
 
-    test('selected suggestion scrolls into view', async ({ userPage }) => {
-      await createRecipeAndNavigate(userPage, `Scroll Test Recipe ${uniqueId}`);
-      
-      await clickTagAddButton(userPage, 'author-tags');
-      const input = userPage.locator('#author-tags-input');
-      const suggestions = userPage.locator('#author-tags-suggestions');
-      
-      await input.fill('a');
-      await expect(suggestions).toBeVisible();
-      
-      const suggestionItems = suggestions.locator('.tag-suggestion');
-      const count = await suggestionItems.count();
-      
-      if (count > 4) {
-        for (let i = 0; i < count; i++) {
-          await input.press('ArrowDown');
-        }
-        
-        const lastItem = suggestionItems.last();
-        await expect(lastItem).toHaveClass(/selected/);
-        
-        const isVisible = await lastItem.isVisible();
-        expect(isVisible).toBe(true);
+    test('selected suggestion scrolls into view', async ({ user1Page }) => {
+      await user1Page.goto(`/recipes/${recipeId}`);
+
+      await openLiveTagInput(user1Page, 'author-tags');
+      const input = user1Page.locator('#author-tags-input');
+      const suggestions = user1Page.locator('#author-tags-suggestions .tag-suggestion');
+
+      await input.fill(tagPrefix);
+      await expect(suggestions).toHaveCount(suggestionCount);
+      await expect(suggestions.last()).not.toBeInViewport();
+
+      for (let i = 0; i < suggestionCount; i++) {
+        await input.press('ArrowDown');
       }
+
+      await expect(suggestions.last()).toHaveClass(/selected/);
+      await expect(suggestions.last()).toBeInViewport();
     });
 
-    test('escape clears input and hides suggestions', async ({ userPage }) => {
-      await userPage.goto('/recipes/create');
+    test('escape clears input and hides suggestions', async ({ user1Page }) => {
+      await user1Page.goto('/recipes/create');
       
-      const input = userPage.locator('#tags-input');
-      const suggestions = userPage.locator('#tags-suggestions');
+      const input = user1Page.locator('#tags-input');
+      const suggestions = user1Page.locator('#tags-suggestions');
       
       await input.fill('test');
       await expect(suggestions).toBeVisible();
@@ -166,37 +138,33 @@ test.describe.serial('Tag Input UX', () => {
       await expect(input).toHaveValue('');
     });
 
-    test('enter selects highlighted suggestion', async ({ userPage }) => {
-      await userPage.goto('/recipes/create');
+    test('enter selects highlighted suggestion', async ({ user1Page }) => {
+      await user1Page.goto('/recipes/create');
       
-      const input = userPage.locator('#tags-input');
-      const suggestions = userPage.locator('#tags-suggestions');
-      const tagsContainer = userPage.locator('#tags-container');
+      const input = user1Page.locator('#tags-input');
+      const suggestions = user1Page.locator('#tags-suggestions');
+      const tagsContainer = user1Page.locator('#tags-container');
       
-      await input.fill('newtag');
+      await input.fill(tagPrefix);
       await expect(suggestions).toBeVisible();
       
       await input.press('ArrowDown');
-      const selectedText = await suggestions.locator('.tag-suggestion.selected').textContent();
+      await expect(suggestions.locator('.tag-suggestion.selected')).toHaveText(`${tagPrefix}-1`);
       
       await input.press('Enter');
       
       await expect(suggestions).not.toBeVisible();
       await expect(input).toHaveValue('');
-      
-      if (selectedText) {
-        const cleanText = selectedText.replace(/^Create "(.+)"$/, '$1');
-        await expect(tagsContainer.locator('.tag')).toContainText(cleanText);
-      }
+      await expect(tagsContainer.locator('.tag')).toContainText(`${tagPrefix}-1`);
     });
   });
 
   test.describe('Overlay Behavior', () => {
-    test('suggestions overlay uses absolute positioning', async ({ userPage }) => {
-      await userPage.goto('/recipes/create');
+    test('suggestions overlay uses absolute positioning', async ({ user1Page }) => {
+      await user1Page.goto('/recipes/create');
       
-      const input = userPage.locator('#tags-input');
-      const suggestions = userPage.locator('#tags-suggestions');
+      const input = user1Page.locator('#tags-input');
+      const suggestions = user1Page.locator('#tags-suggestions');
       
       await input.fill('test');
       await expect(suggestions).toBeVisible();
@@ -210,11 +178,11 @@ test.describe.serial('Tag Input UX', () => {
   });
 
   test.describe('Remove Button', () => {
-    test('clicking remove button deletes tag', async ({ userPage }) => {
-      await userPage.goto('/recipes/create');
+    test('clicking remove button deletes tag', async ({ user1Page }) => {
+      await user1Page.goto('/recipes/create');
       
-      const input = userPage.locator('#tags-input');
-      const tagsContainer = userPage.locator('#tags-container');
+      const input = user1Page.locator('#tags-input');
+      const tagsContainer = user1Page.locator('#tags-container');
       
       await input.fill('removeme');
       await input.press('Enter');
@@ -227,11 +195,11 @@ test.describe.serial('Tag Input UX', () => {
       await expect(tagsContainer.locator('.tag')).toHaveCount(0);
     });
 
-    test('remove button has pointer cursor', async ({ userPage }) => {
-      await userPage.goto('/recipes/create');
+    test('remove button has pointer cursor', async ({ user1Page }) => {
+      await user1Page.goto('/recipes/create');
       
-      const input = userPage.locator('#tags-input');
-      const tagsContainer = userPage.locator('#tags-container');
+      const input = user1Page.locator('#tags-input');
+      const tagsContainer = user1Page.locator('#tags-container');
       
       await input.fill('cursortest');
       await input.press('Enter');

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 
 test.describe.serial('Navigation', () => {
   test('navigates from landing page to recipe overview', async ({ page }) => {

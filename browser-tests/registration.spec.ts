@@ -1,5 +1,7 @@
-import { test, expect, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { test, expect } from './fixtures';
 import { ADMIN_USER, TEST_USERS } from './test-users';
+import { uniqueId } from './unique-id';
 
 async function registerUser(page: Page, user: { username: string; email: string; password: string }) {
   await page.goto('/register');
@@ -32,11 +34,10 @@ test.describe.serial('User Registration', () => {
   });
 
   test('rejected user cannot login', async ({ page }) => {
-    // Projects run this test in parallel, so a bare Date.now() can collide.
-    const uniqueId = `${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
+    const runId = uniqueId();
     const rejectedUser = {
-      username: `rejecteduser_${uniqueId}`,
-      email: `rejected_${uniqueId}@example.com`,
+      username: `rejecteduser-${runId}`,
+      email: `rejected-${runId}@example.com`,
       password: 'RejectedPass789!',
     };
 

@@ -1,64 +1,11 @@
-import { test as base, expect, Page } from '@playwright/test';
-import { TEST_USERS } from './test-users';
-import { fillToastEditor } from './editor-helpers';
-
-type AuthFixtures = {
-  user1Page: Page;
-  user2Page: Page;
-};
-
-const test = base.extend<AuthFixtures>({
-  user1Page: async ({ browser }, use) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    const user = TEST_USERS.approved1;
-    await page.goto('/login');
-    await page.locator('input[name="email"]').fill(user.email);
-    await page.locator('input[name="password"]').fill(user.password);
-    await Promise.all([
-      page.waitForURL('/'),
-      page.getByRole('button', { name: 'Sign In' }).click(),
-    ]);
-    await use(page);
-    await context.close();
-  },
-  user2Page: async ({ browser }, use) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    const user = TEST_USERS.approved2;
-    await page.goto('/login');
-    await page.locator('input[name="email"]').fill(user.email);
-    await page.locator('input[name="password"]').fill(user.password);
-    await Promise.all([
-      page.waitForURL('/'),
-      page.getByRole('button', { name: 'Sign In' }).click(),
-    ]);
-    await use(page);
-    await context.close();
-  },
-});
-
-const uniqueId = Date.now();
-
-async function createRecipe(page: Page, title: string): Promise<string> {
-  await page.goto('/recipes/create');
-  await page.getByRole('textbox', { name: 'Title' }).fill(title);
-  await page.locator('#preptime').fill('10');
-  await page.locator('#cooktime').fill('20');
-  await page.locator('#calories').fill('300');
-  await fillToastEditor(page, 'ingredients-editor', '- 1 cup rice');
-  await fillToastEditor(page, 'instructions-editor', '1. Cook rice');
-  await Promise.all([
-    page.waitForURL(/\/recipes\/\d+/),
-    page.getByRole('button', { name: /Create Recipe|Submit/i }).click(),
-  ]);
-  return page.url().match(/\/recipes\/(\d+)/)?.[1] || '';
-}
+import { createRecipe } from './api';
+import { test, expect } from './fixtures';
+import { uniqueId } from './unique-id';
 
 test.describe.serial('Comments', () => {
   test.describe('Adding Comments', () => {
-    test('any logged-in user can add a comment to any recipe', async ({ user1Page, user2Page }) => {
-      const recipeId = await createRecipe(user1Page, `Comment Test Recipe ${uniqueId}`);
+    test('any logged-in user can add a comment to any recipe', async ({ user1Api, user1Page, user2Page }) => {
+      const recipeId = await createRecipe(user1Api, { title: `Comment Test Recipe ${uniqueId()}` });
 
       await user2Page.goto(`/recipes/${recipeId}`);
       await expect(user2Page.locator('#comment-count')).toHaveText('0');
@@ -72,8 +19,8 @@ test.describe.serial('Comments', () => {
       await expect(user2Page.locator('.comment-content').first()).toContainText('This looks delicious!');
     });
 
-    test('comment form clears after submission', async ({ user1Page }) => {
-      const recipeId = await createRecipe(user1Page, `Comment Clear Test ${uniqueId}`);
+    test('comment form clears after submission', async ({ user1Api, user1Page }) => {
+      const recipeId = await createRecipe(user1Api, { title: `Comment Clear Test ${uniqueId()}` });
 
       await user1Page.goto(`/recipes/${recipeId}`);
       const textarea = user1Page.locator('#new-comment');
@@ -84,8 +31,8 @@ test.describe.serial('Comments', () => {
       await expect(textarea).toHaveValue('');
     });
 
-    test('multiple users can comment on the same recipe', async ({ user1Page, user2Page }) => {
-      const recipeId = await createRecipe(user1Page, `Multi Comment Test ${uniqueId}`);
+    test('multiple users can comment on the same recipe', async ({ user1Api, user1Page, user2Page }) => {
+      const recipeId = await createRecipe(user1Api, { title: `Multi Comment Test ${uniqueId()}` });
 
       await user1Page.goto(`/recipes/${recipeId}`);
       await user1Page.locator('#new-comment').fill('Author comment');
@@ -104,8 +51,8 @@ test.describe.serial('Comments', () => {
   });
 
   test.describe('Editing Comments', () => {
-    test('comment author can edit their own comment', async ({ user1Page }) => {
-      const recipeId = await createRecipe(user1Page, `Edit Comment Test ${uniqueId}`);
+    test('comment author can edit their own comment', async ({ user1Api, user1Page }) => {
+      const recipeId = await createRecipe(user1Api, { title: `Edit Comment Test ${uniqueId()}` });
 
       await user1Page.goto(`/recipes/${recipeId}`);
       await user1Page.locator('#new-comment').fill('Original comment');
@@ -124,8 +71,8 @@ test.describe.serial('Comments', () => {
       await expect(user1Page.locator('.comment-content').first()).not.toContainText('Original comment');
     });
 
-    test('edit cancel button restores original view', async ({ user1Page }) => {
-      const recipeId = await createRecipe(user1Page, `Cancel Edit Test ${uniqueId}`);
+    test('edit cancel button restores original view', async ({ user1Api, user1Page }) => {
+      const recipeId = await createRecipe(user1Api, { title: `Cancel Edit Test ${uniqueId()}` });
 
       await user1Page.goto(`/recipes/${recipeId}`);
       await user1Page.locator('#new-comment').fill('Test comment');
@@ -140,8 +87,8 @@ test.describe.serial('Comments', () => {
       await expect(user1Page.locator('.comment-content').first()).toBeVisible();
     });
 
-    test('user cannot edit another user\'s comment', async ({ user1Page, user2Page }) => {
-      const recipeId = await createRecipe(user1Page, `No Edit Other Test ${uniqueId}`);
+    test('user cannot edit another user\'s comment', async ({ user1Api, user1Page, user2Page }) => {
+      const recipeId = await createRecipe(user1Api, { title: `No Edit Other Test ${uniqueId()}` });
 
       await user1Page.goto(`/recipes/${recipeId}`);
       await user1Page.locator('#new-comment').fill('User 1 comment');
@@ -155,8 +102,8 @@ test.describe.serial('Comments', () => {
   });
 
   test.describe('Deleting Comments', () => {
-    test('comment author can delete their own comment', async ({ user1Page }) => {
-      const recipeId = await createRecipe(user1Page, `Delete Comment Test ${uniqueId}`);
+    test('comment author can delete their own comment', async ({ user1Api, user1Page }) => {
+      const recipeId = await createRecipe(user1Api, { title: `Delete Comment Test ${uniqueId()}` });
 
       await user1Page.goto(`/recipes/${recipeId}`);
       await user1Page.locator('#new-comment').fill('Comment to delete');
@@ -172,8 +119,8 @@ test.describe.serial('Comments', () => {
       await expect(user1Page.locator('.comment')).toHaveCount(0);
     });
 
-    test('user cannot delete another user\'s comment', async ({ user1Page, user2Page }) => {
-      const recipeId = await createRecipe(user1Page, `No Delete Other Test ${uniqueId}`);
+    test('user cannot delete another user\'s comment', async ({ user1Api, user1Page, user2Page }) => {
+      const recipeId = await createRecipe(user1Api, { title: `No Delete Other Test ${uniqueId()}` });
 
       await user1Page.goto(`/recipes/${recipeId}`);
       await user1Page.locator('#new-comment').fill('User 1 comment');
@@ -185,8 +132,8 @@ test.describe.serial('Comments', () => {
       await expect(user2Page.locator('.comment-actions button').filter({ hasText: 'Delete' })).not.toBeVisible();
     });
 
-    test('delete confirmation can be cancelled', async ({ user1Page }) => {
-      const recipeId = await createRecipe(user1Page, `Cancel Delete Test ${uniqueId}`);
+    test('delete confirmation can be cancelled', async ({ user1Api, user1Page }) => {
+      const recipeId = await createRecipe(user1Api, { title: `Cancel Delete Test ${uniqueId()}` });
 
       await user1Page.goto(`/recipes/${recipeId}`);
       await user1Page.locator('#new-comment').fill('Comment to keep');
@@ -203,8 +150,8 @@ test.describe.serial('Comments', () => {
   });
 
   test.describe('Comment Author Permissions', () => {
-    test('user sees edit/delete buttons only on their own comments', async ({ user1Page, user2Page }) => {
-      const recipeId = await createRecipe(user1Page, `Permissions Test ${uniqueId}`);
+    test('user sees edit/delete buttons only on their own comments', async ({ user1Api, user1Page, user2Page }) => {
+      const recipeId = await createRecipe(user1Api, { title: `Permissions Test ${uniqueId()}` });
 
       await user1Page.goto(`/recipes/${recipeId}`);
       await user1Page.locator('#new-comment').fill('User 1 comment');
@@ -229,8 +176,8 @@ test.describe.serial('Comments', () => {
       await expect(user2Comment.locator('.comment-actions')).not.toBeVisible();
     });
 
-    test('recipe author can comment but cannot edit/delete others\' comments', async ({ user1Page, user2Page }) => {
-      const recipeId = await createRecipe(user1Page, `Author Perms Test ${uniqueId}`);
+    test('recipe author can comment but cannot edit/delete others\' comments', async ({ user1Api, user1Page, user2Page }) => {
+      const recipeId = await createRecipe(user1Api, { title: `Author Perms Test ${uniqueId()}` });
 
       await user2Page.goto(`/recipes/${recipeId}`);
       await user2Page.locator('#new-comment').fill('Visitor comment');

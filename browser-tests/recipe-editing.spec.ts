@@ -1,86 +1,36 @@
-import { test as base, expect, Page } from '@playwright/test';
-import { TEST_USERS } from './test-users';
-import { fillToastEditor, clearToastEditor } from './editor-helpers';
+import type { Page } from '@playwright/test';
+import { test, expect } from './fixtures';
+import { fillRecipeForm, submitNewRecipe } from './recipe-form';
+import { uniqueId } from './unique-id';
 
-type AuthFixtures = {
-  user1Page: Page;
-  user2Page: Page;
-};
-
-const test = base.extend<AuthFixtures>({
-  user1Page: async ({ browser }, use) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    const user = TEST_USERS.approved1;
-    await page.goto('/login');
-    await page.locator('input[name="email"]').fill(user.email);
-    await page.locator('input[name="password"]').fill(user.password);
-    await Promise.all([
-      page.waitForURL('/'),
-      page.getByRole('button', { name: 'Sign In' }).click(),
-    ]);
-    await use(page);
-    await context.close();
-  },
-  user2Page: async ({ browser }, use) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    const user = TEST_USERS.approved2;
-    await page.goto('/login');
-    await page.locator('input[name="email"]').fill(user.email);
-    await page.locator('input[name="password"]').fill(user.password);
-    await Promise.all([
-      page.waitForURL('/'),
-      page.getByRole('button', { name: 'Sign In' }).click(),
-    ]);
-    await use(page);
-    await context.close();
-  },
-});
+async function removeAllTags(page: Page, expectedCount: number): Promise<void> {
+  const tags = page.locator('#tags-container .tag');
+  await expect(tags).toHaveCount(expectedCount);
+  for (let remaining = expectedCount; remaining > 0; remaining--) {
+    await tags.first().locator('.tag-remove').click();
+    await expect(tags).toHaveCount(remaining - 1);
+  }
+}
 
 test.describe.serial('Recipe Editing', () => {
-  const uniqueId = Date.now();
-  const testRecipe = {
-    title: `Edit Test Recipe ${uniqueId}`,
-    description: 'A simple **rice recipe** for beginners.',
-    source: 'https://example.com/rice-recipe',
-    prepTime: '10',
-    cookTime: '20',
-    calories: '300',
-    ingredients: '- 1 cup rice\n- 2 cups water',
-    instructions: '1. Boil water\n2. Add rice\n3. Simmer for 20 minutes',
-    tags: ['dinner', 'easy'],
-  };
-
-  let recipeId: string;
-
   test('author can create, edit, save changes, and non-author cannot edit', async ({ user1Page, user2Page }) => {
+    const runId = uniqueId();
+    const testRecipe = {
+      title: `Edit Test Recipe ${runId}`,
+      description: 'A simple **rice recipe** for beginners.',
+      source: 'https://example.com/rice-recipe',
+      prepTime: '10',
+      cookTime: '20',
+      calories: '300',
+      ingredients: '- 1 cup rice\n- 2 cups water',
+      instructions: '1. Boil water\n2. Add rice\n3. Simmer for 20 minutes',
+      tags: ['dinner', 'easy'],
+    };
+
     // User 1 creates a recipe
     await user1Page.goto('/recipes/create');
-    await user1Page.getByRole('textbox', { name: 'Title' }).fill(testRecipe.title);
-    await user1Page.locator('#description').fill(testRecipe.description);
-    await user1Page.locator('#source').fill(testRecipe.source);
-    await user1Page.locator('#preptime').fill(testRecipe.prepTime);
-    await user1Page.locator('#cooktime').fill(testRecipe.cookTime);
-    await user1Page.locator('#calories').fill(testRecipe.calories);
-    await fillToastEditor(user1Page, 'ingredients-editor', testRecipe.ingredients);
-    await fillToastEditor(user1Page, 'instructions-editor', testRecipe.instructions);
-
-    // Add tags
-    for (const tag of testRecipe.tags) {
-      await user1Page.locator('#tags-input').fill(tag);
-      await user1Page.locator('#tags-input').press('Enter');
-    }
-
-    await Promise.all([
-      user1Page.waitForURL(/\/recipes\/\d+/),
-      user1Page.getByRole('button', { name: /Create Recipe|Submit/i }).click(),
-    ]);
-
-    // Extract recipe ID from URL
-    const url = user1Page.url();
-    recipeId = url.match(/\/recipes\/(\d+)/)?.[1] || '';
-    expect(recipeId).toBeTruthy();
+    await fillRecipeForm(user1Page, testRecipe);
+    const recipeId = await submitNewRecipe(user1Page);
 
     // Verify author sees Edit button
     await expect(user1Page.getByRole('link', { name: 'Edit' })).toBeVisible();
@@ -100,7 +50,7 @@ test.describe.serial('Recipe Editing', () => {
     await expect(user1Page.getByRole('heading', { name: 'Edit Recipe', level: 1 })).toBeVisible();
 
     const updatedRecipe = {
-      title: `Updated Recipe ${uniqueId}`,
+      title: `Updated Recipe ${runId}`,
       description: 'An updated **flour-based recipe** with new instructions.',
       source: 'Grandmas cookbook',
       prepTime: '25',
@@ -108,35 +58,11 @@ test.describe.serial('Recipe Editing', () => {
       calories: '550',
       ingredients: '- 2 cups flour\n- 1 cup milk\n- 2 eggs',
       instructions: '1. Mix ingredients\n2. Bake at 375F\n3. Cool and serve',
-      newTag: 'breakfast',
+      tags: ['breakfast'],
     };
 
-    // Clear and fill new values
-    await user1Page.locator('#title').clear();
-    await user1Page.locator('#title').fill(updatedRecipe.title);
-    await user1Page.locator('#description').clear();
-    await user1Page.locator('#description').fill(updatedRecipe.description);
-    await user1Page.locator('#source').clear();
-    await user1Page.locator('#source').fill(updatedRecipe.source);
-    await user1Page.locator('#preptime').clear();
-    await user1Page.locator('#preptime').fill(updatedRecipe.prepTime);
-    await user1Page.locator('#cooktime').clear();
-    await user1Page.locator('#cooktime').fill(updatedRecipe.cookTime);
-    await user1Page.locator('#calories').clear();
-    await user1Page.locator('#calories').fill(updatedRecipe.calories);
-    await clearToastEditor(user1Page, 'ingredients-editor');
-    await fillToastEditor(user1Page, 'ingredients-editor', updatedRecipe.ingredients);
-    await clearToastEditor(user1Page, 'instructions-editor');
-    await fillToastEditor(user1Page, 'instructions-editor', updatedRecipe.instructions);
-
-    // Remove existing tags and add a new one
-    const existingTags = user1Page.locator('#tags-container .tag');
-    const tagCount = await existingTags.count();
-    for (let i = tagCount - 1; i >= 0; i--) {
-      await existingTags.nth(i).locator('.tag-remove').click();
-    }
-    await user1Page.locator('#tags-input').fill(updatedRecipe.newTag);
-    await user1Page.locator('#tags-input').press('Enter');
+    await removeAllTags(user1Page, testRecipe.tags.length);
+    await fillRecipeForm(user1Page, updatedRecipe);
 
     // Save changes
     await Promise.all([
@@ -156,7 +82,7 @@ test.describe.serial('Recipe Editing', () => {
     await expect(user1Page.locator('.recipe-meta .meta-item .meta-value').getByText(updatedRecipe.calories)).toBeVisible();
     await expect(user1Page.getByText('2 cups flour')).toBeVisible();
     await expect(user1Page.getByText('Mix ingredients')).toBeVisible();
-    await expect(user1Page.locator('.tag').getByText(updatedRecipe.newTag)).toBeVisible();
+    await expect(user1Page.locator('.tag').getByText(updatedRecipe.tags[0])).toBeVisible();
     // Old tags should not be present
     await expect(user1Page.locator('.tag').getByText('dinner')).not.toBeVisible();
     await expect(user1Page.locator('.tag').getByText('easy')).not.toBeVisible();
@@ -165,7 +91,7 @@ test.describe.serial('Recipe Editing', () => {
   test('canceling edit discards all changes including tags', async ({ user1Page }) => {
     // Create a new recipe first
     const cancelTestRecipe = {
-      title: `Cancel Test Recipe ${uniqueId}`,
+      title: `Cancel Test Recipe ${uniqueId()}`,
       description: 'A healthy **smoothie recipe** for breakfast.',
       source: 'Mom',
       prepTime: '5',
@@ -177,27 +103,8 @@ test.describe.serial('Recipe Editing', () => {
     };
 
     await user1Page.goto('/recipes/create');
-    await user1Page.getByRole('textbox', { name: 'Title' }).fill(cancelTestRecipe.title);
-    await user1Page.locator('#description').fill(cancelTestRecipe.description);
-    await user1Page.locator('#source').fill(cancelTestRecipe.source);
-    await user1Page.locator('#preptime').fill(cancelTestRecipe.prepTime);
-    await user1Page.locator('#cooktime').fill(cancelTestRecipe.cookTime);
-    await user1Page.locator('#calories').fill(cancelTestRecipe.calories);
-    await fillToastEditor(user1Page, 'ingredients-editor', cancelTestRecipe.ingredients);
-    await fillToastEditor(user1Page, 'instructions-editor', cancelTestRecipe.instructions);
-
-    for (const tag of cancelTestRecipe.tags) {
-      await user1Page.locator('#tags-input').fill(tag);
-      await user1Page.locator('#tags-input').press('Enter');
-    }
-
-    await Promise.all([
-      user1Page.waitForURL(/\/recipes\/\d+/),
-      user1Page.getByRole('button', { name: /Create Recipe|Submit/i }).click(),
-    ]);
-
-    const cancelRecipeUrl = user1Page.url();
-    const cancelRecipeId = cancelRecipeUrl.match(/\/recipes\/(\d+)/)?.[1] || '';
+    await fillRecipeForm(user1Page, cancelTestRecipe);
+    const cancelRecipeId = await submitNewRecipe(user1Page);
 
     // Go to edit page
     await Promise.all([
@@ -206,31 +113,18 @@ test.describe.serial('Recipe Editing', () => {
     ]);
 
     // Make changes to all fields
-    await user1Page.locator('#title').clear();
-    await user1Page.locator('#title').fill('This Should Not Be Saved');
-    await user1Page.locator('#description').clear();
-    await user1Page.locator('#description').fill('Discarded description');
-    await user1Page.locator('#source').clear();
-    await user1Page.locator('#source').fill('Discarded source');
-    await user1Page.locator('#preptime').clear();
-    await user1Page.locator('#preptime').fill('99');
-    await user1Page.locator('#cooktime').clear();
-    await user1Page.locator('#cooktime').fill('88');
-    await user1Page.locator('#calories').clear();
-    await user1Page.locator('#calories').fill('9999');
-    await clearToastEditor(user1Page, 'ingredients-editor');
-    await fillToastEditor(user1Page, 'ingredients-editor', '- Should not be saved');
-    await clearToastEditor(user1Page, 'instructions-editor');
-    await fillToastEditor(user1Page, 'instructions-editor', '1. This should not appear');
-
-    // Modify tags - remove existing and add new ones
-    const cancelExistingTags = user1Page.locator('#tags-container .tag');
-    const cancelTagCount = await cancelExistingTags.count();
-    for (let i = cancelTagCount - 1; i >= 0; i--) {
-      await cancelExistingTags.nth(i).locator('.tag-remove').click();
-    }
-    await user1Page.locator('#tags-input').fill('discarded-tag');
-    await user1Page.locator('#tags-input').press('Enter');
+    await removeAllTags(user1Page, cancelTestRecipe.tags.length);
+    await fillRecipeForm(user1Page, {
+      title: 'This Should Not Be Saved',
+      description: 'Discarded description',
+      source: 'Discarded source',
+      prepTime: '99',
+      cookTime: '88',
+      calories: '9999',
+      ingredients: '- Should not be saved',
+      instructions: '1. This should not appear',
+      tags: ['discarded-tag'],
+    });
 
     // Cancel instead of saving
     await Promise.all([

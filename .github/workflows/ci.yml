@@ -94,13 +94,30 @@ jobs:
         run: |
           echo "Waiting for services to start..."
           sleep 10
-          curl --retry 10 --retry-delay 2 --retry-connrefused http://localhost:8080/api/health || exit 1
+          curl --retry 10 --retry-delay 2 --retry-all-errors http://localhost:8080/api/health || exit 1
 
       - name: Run Playwright tests
         working-directory: browser-tests
         env:
           BROWSER_TEST_MODE: full
         run: npx playwright test
+
+      - name: Collect server logs and runner load
+        if: always()
+        run: |
+          mkdir -p browser-tests/test-results
+          docker compose --profile ci logs --no-color --timestamps > browser-tests/test-results/docker-compose.log 2>&1 || true
+          { nproc; free -m; uptime; docker stats --no-stream; } > browser-tests/test-results/runner-load.txt 2>&1 || true
+
+      - name: Upload browser test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-results
+          path: |
+            browser-tests/test-results/
+            browser-tests/playwright-report/
+          retention-days: 30
 
       - name: Stop services
         if: always()
