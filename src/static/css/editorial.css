@@ -1,5 +1,5 @@
 /* Editorial Theme - TASTE Magazine */
-@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Montserrat:wght@400;500;600;700&family=DM+Serif+Display:ital@0;1&display=swap');
+@import url('/static/vendor/fonts/editorial.css');
 
 :root {
     --ink: #1a1a1a;

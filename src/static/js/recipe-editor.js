@@ -32,6 +32,7 @@
             minHeight: options.minHeight || '300px',
             placeholder: options.placeholder || 'Write your content here...',
             spellChecker: false,
+            autoDownloadFontAwesome: false,
             status: false,
             toolbar: [
                 'bold', 'italic', 'heading', '|',
