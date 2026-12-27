@@ -37,7 +37,7 @@ func (s *ExtractionJobStore) GetByID(ctx context.Context, id int) (*store.Extrac
 		SELECT 
 			ej.id, ej.user_id, u.username, ej.job_type, ej.input_url, ej.input_data,
 			ej.status, ej.error_message, ej.llm_input, ej.llm_output,
-			ej.recipe_id, r.title, ej.attempt_count, ej.created_at, ej.updated_at, ej.completed_at
+			ej.recipe_id, r.title, ej.attempt_count, ej.created_at, ej.updated_at, ej.completed_at, ej.retry_after
 		FROM extraction_jobs ej
 		JOIN users u ON ej.user_id = u.id
 		LEFT JOIN recipes r ON ej.recipe_id = r.id
@@ -47,7 +47,7 @@ func (s *ExtractionJobStore) GetByID(ctx context.Context, id int) (*store.Extrac
 	err := s.db.QueryRowContext(ctx, query, id).Scan(
 		&job.ID, &job.UserID, &job.Username, &job.JobType, &job.InputURL, &job.InputData,
 		&job.Status, &job.ErrorMessage, &job.LLMInput, &job.LLMOutput,
-		&job.RecipeID, &job.RecipeTitle, &job.AttemptCount, &job.CreatedAt, &job.UpdatedAt, &job.CompletedAt,
+		&job.RecipeID, &job.RecipeTitle, &job.AttemptCount, &job.CreatedAt, &job.UpdatedAt, &job.CompletedAt, &job.RetryAfter,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -64,7 +64,7 @@ func (s *ExtractionJobStore) GetByUserID(ctx context.Context, userID int, limit,
 		SELECT 
 			ej.id, ej.user_id, u.username, ej.job_type, ej.input_url, NULL,
 			ej.status, ej.error_message, NULL, NULL,
-			ej.recipe_id, r.title, ej.attempt_count, ej.created_at, ej.updated_at, ej.completed_at
+			ej.recipe_id, r.title, ej.attempt_count, ej.created_at, ej.updated_at, ej.completed_at, ej.retry_after
 		FROM extraction_jobs ej
 		JOIN users u ON ej.user_id = u.id
 		LEFT JOIN recipes r ON ej.recipe_id = r.id
@@ -96,7 +96,7 @@ func (s *ExtractionJobStore) GetAll(ctx context.Context, limit, offset int) ([]s
 		SELECT 
 			ej.id, ej.user_id, u.username, ej.job_type, ej.input_url, NULL,
 			ej.status, ej.error_message, NULL, NULL,
-			ej.recipe_id, r.title, ej.attempt_count, ej.created_at, ej.updated_at, ej.completed_at
+			ej.recipe_id, r.title, ej.attempt_count, ej.created_at, ej.updated_at, ej.completed_at, ej.retry_after
 		FROM extraction_jobs ej
 		JOIN users u ON ej.user_id = u.id
 		LEFT JOIN recipes r ON ej.recipe_id = r.id
@@ -181,7 +181,7 @@ func (s *ExtractionJobStore) SetRecipeID(ctx context.Context, id int, recipeID i
 }
 
 func (s *ExtractionJobStore) MarkCompleted(ctx context.Context, id int) error {
-	query := `UPDATE extraction_jobs SET status = 'completed', completed_at = NOW(), updated_at = NOW() WHERE id = $1`
+	query := `UPDATE extraction_jobs SET status = 'completed', error_message = NULL, completed_at = NOW(), updated_at = NOW() WHERE id = $1`
 	_, err := s.db.ExecContext(ctx, query, id)
 	if err != nil {
 		return fmt.Errorf("failed to mark job completed: %w", err)
@@ -207,9 +207,9 @@ func (s *ExtractionJobStore) ResetForRetry(ctx context.Context, id int) error {
 	return nil
 }
 
-func (s *ExtractionJobStore) ScheduleRetry(ctx context.Context, id int, retryAfter time.Time) error {
-	query := `UPDATE extraction_jobs SET status = 'pending', error_message = NULL, retry_after = $2, updated_at = NOW() WHERE id = $1`
-	_, err := s.db.ExecContext(ctx, query, id, retryAfter)
+func (s *ExtractionJobStore) ScheduleRetry(ctx context.Context, id int, retryAfter time.Time, errorMessage string) error {
+	query := `UPDATE extraction_jobs SET status = 'pending', error_message = $3, retry_after = $2, updated_at = NOW() WHERE id = $1`
+	_, err := s.db.ExecContext(ctx, query, id, retryAfter, errorMessage)
 	if err != nil {
 		return fmt.Errorf("failed to schedule job retry: %w", err)
 	}
@@ -223,7 +223,7 @@ func scanJobs(rows *sql.Rows) ([]store.ExtractionJob, error) {
 		err := rows.Scan(
 			&job.ID, &job.UserID, &job.Username, &job.JobType, &job.InputURL, &job.InputData,
 			&job.Status, &job.ErrorMessage, &job.LLMInput, &job.LLMOutput,
-			&job.RecipeID, &job.RecipeTitle, &job.AttemptCount, &job.CreatedAt, &job.UpdatedAt, &job.CompletedAt,
+			&job.RecipeID, &job.RecipeTitle, &job.AttemptCount, &job.CreatedAt, &job.UpdatedAt, &job.CompletedAt, &job.RetryAfter,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan extraction job: %w", err)

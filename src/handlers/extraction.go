@@ -336,8 +336,9 @@ func (h *Handler) PostJobRetryHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if job.Status != "failed" && !(job.Status == "processing" && time.Since(job.UpdatedAt) > 5*time.Minute) {
-		http.Redirect(w, r, "/account/jobs/"+jobIDStr+"?error=Only failed or stuck processing jobs can be retried", http.StatusSeeOther)
+	isStuck := job.Status == "processing" && time.Since(job.UpdatedAt) > 5*time.Minute
+	if job.Status != "failed" && !isStuck && !job.IsWaitingForRetry() {
+		http.Redirect(w, r, "/account/jobs/"+jobIDStr+"?error=Only failed, stuck, or rate-limited jobs can be retried", http.StatusSeeOther)
 		return
 	}
 

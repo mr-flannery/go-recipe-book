@@ -22,10 +22,21 @@ import (
 
 var tracer = otel.Tracer("extraction")
 
-const (
-	maxAutoRetries  = 1
-	technicalRetry  = 1 * time.Hour
-)
+const maxAutoRetries = 1
+
+// Transient failures (rate limits, upstream outages) usually clear within
+// minutes, so retry quickly at first and back off to hourly.
+var technicalRetryDelays = []time.Duration{
+	1 * time.Minute,
+	5 * time.Minute,
+	15 * time.Minute,
+	1 * time.Hour,
+}
+
+func technicalRetryDelay(attempt int) time.Duration {
+	i := min(max(attempt-1, 0), len(technicalRetryDelays)-1)
+	return technicalRetryDelays[i]
+}
 
 // TechnicalError wraps errors that are caused by transient infrastructure
 // issues (e.g. model unavailable, API down). Jobs that fail with a
@@ -324,12 +335,18 @@ func (w *Worker) handleJobFailure(ctx context.Context, job *store.ExtractionJob,
 
 	var techErr *TechnicalError
 	if errors.As(jobErr, &techErr) {
-		retryAt := time.Now().Add(technicalRetry)
-		slog.Info("Technical failure, scheduling hourly retry",
+		delay := technicalRetryDelay(job.AttemptCount + 1)
+		retryAt := time.Now().Add(delay)
+		slog.Info("Technical failure, scheduling retry",
 			"job_id", job.ID,
+			"retry_in", delay.String(),
 			"retry_at", retryAt,
 		)
-		if err := w.jobStore.ScheduleRetry(ctx, job.ID, retryAt); err != nil {
+		logging.AddMany(ctx, map[string]any{
+			"extraction.retry_in": delay.String(),
+			"extraction.retry_at": retryAt.UTC().Format(time.RFC3339),
+		})
+		if err := w.jobStore.ScheduleRetry(ctx, job.ID, retryAt, jobErr.Error()); err != nil {
 			slog.Error("Failed to schedule retry", "job_id", job.ID, "error", err)
 		}
 		return

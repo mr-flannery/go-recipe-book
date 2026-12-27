@@ -180,6 +180,10 @@ type ExtractionJob struct {
 	RetryAfter   *time.Time
 }
 
+func (j ExtractionJob) IsWaitingForRetry() bool {
+	return j.Status == "pending" && j.RetryAfter != nil && j.RetryAfter.After(time.Now())
+}
+
 type ExtractionFeedback struct {
 	ID           int
 	JobID        int
@@ -205,7 +209,7 @@ type ExtractionJobStore interface {
 	MarkCompleted(ctx context.Context, id int) error
 	IncrementAttemptCount(ctx context.Context, id int) error
 	ResetForRetry(ctx context.Context, id int) error
-	ScheduleRetry(ctx context.Context, id int, retryAfter time.Time) error
+	ScheduleRetry(ctx context.Context, id int, retryAfter time.Time, errorMessage string) error
 }
 
 type ExtractionFeedbackStore interface {

@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -296,4 +298,16 @@ func SkipIfShort(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
 	}
+}
+
+// IsShortMode inspects os.Args directly because testing.Short() is not
+// usable in TestMain before flags are parsed.
+func IsShortMode() bool {
+	for _, arg := range os.Args {
+		if arg == "-short" || arg == "-test.short" ||
+			strings.HasPrefix(arg, "-short=") || strings.HasPrefix(arg, "-test.short=") {
+			return true
+		}
+	}
+	return false
 }

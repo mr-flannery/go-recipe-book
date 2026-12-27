@@ -57,7 +57,7 @@ func (m *mockExtractionJobStore) MarkCompleted(ctx context.Context, id int) erro
 func (m *mockExtractionJobStore) IncrementAttemptCount(ctx context.Context, id int) error {
 	return nil
 }
-func (m *mockExtractionJobStore) ScheduleRetry(ctx context.Context, id int, retryAfter time.Time) error {
+func (m *mockExtractionJobStore) ScheduleRetry(ctx context.Context, id int, retryAfter time.Time, errorMessage string) error {
 	return nil
 }
 
@@ -95,7 +95,7 @@ func TestPostJobRetryHandler_StatusGuard(t *testing.T) {
 				UpdatedAt: time.Now().Add(-4 * time.Minute),
 			},
 			wantRetry:        false,
-			wantRedirectPath: "/account/jobs/1?error=Only failed or stuck processing jobs can be retried",
+			wantRedirectPath: "/account/jobs/1?error=Only failed, stuck, or rate-limited jobs can be retried",
 		},
 		{
 			name: "pending job is rejected",
@@ -104,7 +104,17 @@ func TestPostJobRetryHandler_StatusGuard(t *testing.T) {
 				UpdatedAt: time.Now().Add(-10 * time.Minute),
 			},
 			wantRetry:        false,
-			wantRedirectPath: "/account/jobs/1?error=Only failed or stuck processing jobs can be retried",
+			wantRedirectPath: "/account/jobs/1?error=Only failed, stuck, or rate-limited jobs can be retried",
+		},
+		{
+			name: "pending job waiting for scheduled retry is retried",
+			job: &store.ExtractionJob{
+				ID: 1, UserID: 1, Status: "pending",
+				UpdatedAt:  time.Now().Add(-1 * time.Minute),
+				RetryAfter: func() *time.Time { t := time.Now().Add(10 * time.Minute); return &t }(),
+			},
+			wantRetry:        true,
+			wantRedirectPath: "/account/jobs/1?success=Job queued for retry",
 		},
 		{
 			name: "completed job is rejected",
@@ -113,7 +123,7 @@ func TestPostJobRetryHandler_StatusGuard(t *testing.T) {
 				UpdatedAt: time.Now().Add(-10 * time.Minute),
 			},
 			wantRetry:        false,
-			wantRedirectPath: "/account/jobs/1?error=Only failed or stuck processing jobs can be retried",
+			wantRedirectPath: "/account/jobs/1?error=Only failed, stuck, or rate-limited jobs can be retried",
 		},
 	}
 

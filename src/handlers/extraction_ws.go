@@ -78,7 +78,16 @@ func (h *Handler) GetJobStatusSSEHandler(w http.ResponseWriter, r *http.Request)
 		return err
 	}
 
+	jobStateKey := func(j *store.ExtractionJob) string {
+		key := fmt.Sprintf("%s/%d", j.Status, j.AttemptCount)
+		if j.RetryAfter != nil {
+			key += "/" + j.RetryAfter.String()
+		}
+		return key
+	}
+
 	lastStatus := job.Status
+	lastState := jobStateKey(job)
 	feedback, _ := h.ExtractionFeedbackStore.GetByJobID(ctx, jobID)
 	if err := sendFragment(&jobStatusFragment{Job: job, Feedback: feedback}); err != nil {
 		slog.Debug("SSE: initial write failed", "job_id", jobID, "error", err)
@@ -108,7 +117,8 @@ func (h *Handler) GetJobStatusSSEHandler(w http.ResponseWriter, r *http.Request)
 				continue
 			}
 
-			if latest.Status != lastStatus {
+			if state := jobStateKey(latest); state != lastState {
+				lastState = state
 				lastStatus = latest.Status
 				feedback, _ := h.ExtractionFeedbackStore.GetByJobID(ctx, jobID)
 				if err := sendFragment(&jobStatusFragment{Job: latest, Feedback: feedback}); err != nil {

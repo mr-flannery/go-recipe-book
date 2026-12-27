@@ -20,6 +20,9 @@ var (
 	ErrInvalidYouTubeURL = errors.New("invalid YouTube URL")
 )
 
+// Overridden in tests to point at a fake YouTube server.
+var youtubeBaseURL = "https://www.youtube.com"
+
 type VideoMetadata struct {
 	Title       string
 	Description string
@@ -73,7 +76,7 @@ func FetchYouTubeTranscript(videoURL string, preferredLangs []string) (string, e
 func getCaptionTrackURL(videoID string, preferredLangs []string) (string, error) {
 	client := &http.Client{Timeout: 30 * time.Second}
 
-	watchURL := fmt.Sprintf("https://www.youtube.com/watch?v=%s", videoID)
+	watchURL := fmt.Sprintf("%s/watch?v=%s", youtubeBaseURL, videoID)
 	req, err := http.NewRequest("GET", watchURL, nil)
 	if err != nil {
 		return "", err
@@ -275,7 +278,7 @@ func FetchVideoMetadata(videoURL string) (*VideoMetadata, error) {
 
 	client := &http.Client{Timeout: 30 * time.Second}
 
-	watchURL := fmt.Sprintf("https://www.youtube.com/watch?v=%s", videoID)
+	watchURL := fmt.Sprintf("%s/watch?v=%s", youtubeBaseURL, videoID)
 	req, err := http.NewRequest("GET", watchURL, nil)
 	if err != nil {
 		return nil, err

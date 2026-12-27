@@ -155,7 +155,9 @@
             <span class="detail-label">Status</span>
             <span class="detail-value">
                 <span class="job-status {{.Job.Status}}">{{.Job.Status}}</span>
-                {{if eq .Job.Status "pending"}}
+                {{if .Job.IsWaitingForRetry}}
+                <span style="color: var(--muted); font-size: 0.85rem; margin-left: 10px;">Last attempt failed, next attempt at {{.Job.RetryAfter.Format "Jan 2, 2006 15:04:05"}}</span>
+                {{else if eq .Job.Status "pending"}}
                 <span style="color: var(--muted); font-size: 0.85rem; margin-left: 10px;">Waiting in queue...</span>
                 {{else if eq .Job.Status "processing"}}
                 <span style="color: var(--muted); font-size: 0.85rem; margin-left: 10px;">Being processed...</span>
@@ -183,6 +185,15 @@
         {{end}}
         {{end}}
 
+        {{if .Job.IsWaitingForRetry}}
+        {{if .Job.ErrorMessage}}
+        <div class="detail-row" style="border-bottom: none;">
+            <span class="detail-label">Last error</span>
+            <span class="detail-value" style="color: #c53030;">{{.Job.ErrorMessage}}</span>
+        </div>
+        {{end}}
+        {{end}}
+
         {{if eq .Job.Status "failed"}}
         <div class="detail-row" style="border-bottom: none;">
             <span class="detail-label">Error</span>
@@ -193,14 +204,14 @@
         {{end}}
     </div>
 
-    {{if or (eq .Job.Status "failed") (isStuckProcessing .Job.Status .Job.UpdatedAt)}}
+    {{if or (eq .Job.Status "failed") (isStuckProcessing .Job.Status .Job.UpdatedAt) .Job.IsWaitingForRetry}}
     <div class="card" style="margin-bottom: 30px;">
         <h2 style="font-size: 1.3rem; margin-bottom: 15px;">Retry Job</h2>
         <p style="line-height: 1.7; margin-bottom: 20px; color: var(--muted);">
-            {{if eq .Job.Status "processing"}}This job appears to be stuck. You can reset it to pending so it gets picked up again.{{else}}This job failed. You can retry it to attempt extraction again.{{end}}
+            {{if eq .Job.Status "processing"}}This job appears to be stuck. You can reset it to pending so it gets picked up again.{{else if .Job.IsWaitingForRetry}}The last attempt hit a temporary error. You can retry now instead of waiting for the scheduled attempt.{{else}}This job failed. You can retry it to attempt extraction again.{{end}}
         </p>
         <form method="POST" action="/account/jobs/{{.Job.ID}}/retry">
-            <button type="submit" class="btn primary">Retry Extraction</button>
+            <button type="submit" class="btn primary">{{if .Job.IsWaitingForRetry}}Retry Now{{else}}Retry Extraction{{end}}</button>
         </form>
     </div>
     {{end}}
