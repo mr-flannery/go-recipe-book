@@ -28,6 +28,26 @@ Rate limits on the auth endpoints, written as `<requests>/<window>`:
 
 The browser tests exceed the defaults. `docker-compose.yml` and `config.yaml.tmpl` set higher limits; a `config.yaml` created earlier needs the `rate_limits` section copied from the template.
 
+## Database Backups
+
+`.github/workflows/db-backup.yml` dumps the production database daily at 03:00 UTC and uploads it to `s3://<BACKUP_S3_BUCKET>/db-backups/backup-<timestamp>.sql.gz`. It can also be started manually from the Actions tab. The workflow does not delete old backups.
+
+Required repository settings in GitHub:
+- Secrets: `DATABASE_URL` (the public Railway connection URL, because `*.railway.internal` is not reachable from GitHub), `BACKUP_AWS_ACCESS_KEY_ID`, `BACKUP_AWS_SECRET_ACCESS_KEY`
+- Variables: `BACKUP_S3_BUCKET`, `BACKUP_AWS_REGION` (default: `eu-central-1`)
+
+`PG_IMAGE` in the workflow must have at least the major version of the production server, otherwise `pg_dump` aborts and the run fails.
+
+### Restore
+Restore into an empty database before starting the app against it, because the app creates the tables on startup.
+
+```sh
+aws s3 cp "s3://$BACKUP_S3_BUCKET/db-backups/$FILENAME" .
+gunzip -c "$FILENAME" | sed '/^SET transaction_timeout/d' | psql --single-transaction -v ON_ERROR_STOP=1 "$TARGET_DATABASE_URL"
+```
+
+The dump sets `transaction_timeout`, which Postgres 16 and older reject, so `sed` removes it. If `psql` reports `invalid command \restrict`, update it to a current minor release.
+
 ## Development
 
 ### Live Reloading with Air
