@@ -390,6 +390,10 @@ func main() {
 		userContext(
 			http.HandlerFunc(h.ViewRecipeHandler)))
 
+	mux.Handle("GET /recipes/{id}/image",
+		userContext(
+			http.HandlerFunc(h.RecipeImageHandler)))
+
 	mux.Handle("POST /recipes/{id}/comments/htmx",
 		userContext(
 			requireAuth(

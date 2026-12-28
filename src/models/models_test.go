@@ -1,76 +1,37 @@
 package models
 
 import (
-	"encoding/base64"
 	"strings"
 	"testing"
+	"time"
 )
 
-func TestRecipe_ImageBase64_EncodesImageDataToBase64(t *testing.T) {
-	t.Run("returns empty string when image is nil", func(t *testing.T) {
-		recipe := Recipe{
-			ID:    1,
-			Title: "Test Recipe",
-			Image: nil,
-		}
+func TestRecipe_ImageURL_ChangesWhenImageIsReplaced(t *testing.T) {
+	firstUpload := time.UnixMicro(1000)
+	secondUpload := time.UnixMicro(2000)
 
-		result := recipe.ImageBase64()
-		if result != "" {
-			t.Errorf("expected empty string, got '%s'", result)
-		}
-	})
-
-	t.Run("returns empty string when image is empty slice", func(t *testing.T) {
-		recipe := Recipe{
-			ID:    1,
-			Title: "Test Recipe",
-			Image: []byte{},
-		}
-
-		result := recipe.ImageBase64()
-		if result != "" {
-			t.Errorf("expected empty string, got '%s'", result)
-		}
-	})
-
-	t.Run("returns base64 encoded string when image has data", func(t *testing.T) {
-		imageData := []byte("Hello World")
-		recipe := Recipe{
-			ID:    1,
-			Title: "Test Recipe",
-			Image: imageData,
-		}
-
-		result := recipe.ImageBase64()
-		expected := base64.StdEncoding.EncodeToString(imageData)
-
-		if result != expected {
-			t.Errorf("expected '%s', got '%s'", expected, result)
-		}
-	})
-
-	t.Run("correctly encodes binary data like PNG header", func(t *testing.T) {
-		imageData := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A} // PNG header
-		recipe := Recipe{
-			ID:    1,
-			Title: "Test Recipe",
-			Image: imageData,
-		}
-
-		result := recipe.ImageBase64()
-
-		decoded, err := base64.StdEncoding.DecodeString(result)
-		if err != nil {
-			t.Fatalf("failed to decode result: %v", err)
-		}
-
-		if string(decoded) != string(imageData) {
-			t.Error("decoded data doesn't match original")
-		}
-	})
+	if got := (Recipe{ID: 7, ImageUpdatedAt: &firstUpload}).ImageURL(); got != "/recipes/7/image?v=1000" {
+		t.Errorf("unexpected image URL %q", got)
+	}
+	if got := (Recipe{ID: 7, ImageUpdatedAt: &secondUpload}).ImageURL(); got != "/recipes/7/image?v=2000" {
+		t.Errorf("unexpected image URL %q", got)
+	}
 }
 
-func TestRecipe_TotalTime_ReturnsSumOfPrepAndCookTime(t *testing.T) {
+func TestRecipe_ImageURL_ReturnsEmptyStringWhenRecipeHasNoImage(t *testing.T) {
+	if got := (Recipe{ID: 7}).ImageURL(); got != "" {
+		t.Errorf("expected empty URL, got %q", got)
+	}
+}
+
+func TestRecipeListItem_ThumbnailURL_RequestsThumbnailSize(t *testing.T) {
+	updatedAt := time.UnixMicro(1000)
+	if got := (RecipeListItem{ID: 7, ImageUpdatedAt: &updatedAt}).ThumbnailURL(); got != "/recipes/7/image?v=1000&size=thumb" {
+		t.Errorf("unexpected thumbnail URL %q", got)
+	}
+}
+
+func TestRecipeListItem_TotalTime_ReturnsSumOfPrepAndCookTime(t *testing.T) {
 	tests := []struct {
 		name     string
 		prepTime int
@@ -85,7 +46,7 @@ func TestRecipe_TotalTime_ReturnsSumOfPrepAndCookTime(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			recipe := Recipe{PrepTime: tt.prepTime, CookTime: tt.cookTime}
+			recipe := RecipeListItem{PrepTime: tt.prepTime, CookTime: tt.cookTime}
 			if got := recipe.TotalTime(); got != tt.expected {
 				t.Errorf("TotalTime() = %d, want %d", got, tt.expected)
 			}
@@ -93,34 +54,7 @@ func TestRecipe_TotalTime_ReturnsSumOfPrepAndCookTime(t *testing.T) {
 	}
 }
 
-func TestRecipe_IngredientCount_CountsIngredientsFromMarkdown(t *testing.T) {
-	tests := []struct {
-		name          string
-		ingredientsMD string
-		expected      int
-	}{
-		{"empty string", "", 0},
-		{"single dash item", "- 1 cup flour", 1},
-		{"multiple dash items", "- 1 cup flour\n- 2 eggs\n- 1 tsp salt", 3},
-		{"asterisk items", "* 1 cup flour\n* 2 eggs", 2},
-		{"numbered items", "1. 1 cup flour\n2. 2 eggs\n3. 1 tsp salt", 3},
-		{"mixed format", "- 1 cup flour\n* 2 eggs\n3. 1 tsp salt", 3},
-		{"with blank lines", "- 1 cup flour\n\n- 2 eggs\n\n- 1 tsp salt", 3},
-		{"with header", "## Ingredients\n- 1 cup flour\n- 2 eggs", 2},
-		{"plain text no numbers", "flour\neggs\nsugar", 0},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			recipe := Recipe{IngredientsMD: tt.ingredientsMD}
-			if got := recipe.IngredientCount(); got != tt.expected {
-				t.Errorf("IngredientCount() = %d, want %d", got, tt.expected)
-			}
-		})
-	}
-}
-
-func TestRecipe_Summary_ReturnsFirstLineOfInstructions(t *testing.T) {
+func TestSummarizeInstructions_ReturnsFirstLineOfInstructions(t *testing.T) {
 	tests := []struct {
 		name           string
 		instructionsMD string
@@ -137,15 +71,14 @@ func TestRecipe_Summary_ReturnsFirstLineOfInstructions(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			recipe := Recipe{InstructionsMD: tt.instructionsMD}
-			got := recipe.Summary()
+			got := SummarizeInstructions(tt.instructionsMD)
 
 			if tt.wantContains != "" && !strings.Contains(got, tt.wantContains) {
-				t.Errorf("Summary() = %q, want to contain %q", got, tt.wantContains)
+				t.Errorf("SummarizeInstructions() = %q, want to contain %q", got, tt.wantContains)
 			}
 
 			if tt.maxLen > 0 && len(got) > tt.maxLen {
-				t.Errorf("Summary() length = %d, want <= %d", len(got), tt.maxLen)
+				t.Errorf("SummarizeInstructions() length = %d, want <= %d", len(got), tt.maxLen)
 			}
 		})
 	}

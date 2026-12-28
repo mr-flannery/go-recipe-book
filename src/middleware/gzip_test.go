@@ -62,3 +62,49 @@ func TestGzip_DoesNotCompressWhenClientDoesNotAcceptGzip(t *testing.T) {
 		t.Errorf("expected body to be 'Hello, World!', got '%s'", rec.Body.String())
 	}
 }
+
+func TestGzip_DoesNotCompressWhenResponseIsImage(t *testing.T) {
+	handler := Gzip(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Header().Set("Content-Length", "5")
+		w.Write([]byte("image"))
+	}))
+
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	if encoding := rec.Header().Get("Content-Encoding"); encoding != "" {
+		t.Errorf("expected no Content-Encoding, got %q", encoding)
+	}
+	if length := rec.Header().Get("Content-Length"); length != "5" {
+		t.Errorf("expected Content-Length to be kept, got %q", length)
+	}
+	if rec.Body.String() != "image" {
+		t.Errorf("expected unmodified body, got %q", rec.Body.String())
+	}
+}
+
+func TestGzip_WritesNoBodyWhenResponseIsNotModified(t *testing.T) {
+	handler := Gzip(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotModified)
+	}))
+
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotModified {
+		t.Errorf("expected status 304, got %d", rec.Code)
+	}
+	if encoding := rec.Header().Get("Content-Encoding"); encoding != "" {
+		t.Errorf("expected no Content-Encoding, got %q", encoding)
+	}
+	if rec.Body.Len() != 0 {
+		t.Errorf("expected empty body, got %d bytes", rec.Body.Len())
+	}
+}
