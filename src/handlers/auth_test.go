@@ -123,7 +123,7 @@ func TestPostLoginHandler_RedirectsToHomeOnSuccessfulLogin(t *testing.T) {
 	}
 }
 
-func TestPostLoginHandler_RedirectsToCustomURLAfterLogin(t *testing.T) {
+func TestPostLoginHandler_RedirectsOnlyToLocalPathsAfterLogin(t *testing.T) {
 	validPassword := "Correct#Pass1"
 	hashedPassword, err := auth.HashPassword(validPassword)
 	if err != nil {
@@ -156,26 +156,44 @@ func TestPostLoginHandler_RedirectsToCustomURLAfterLogin(t *testing.T) {
 		Renderer:  mockRenderer,
 	}
 
-	form := url.Values{}
-	form.Set("email", "test@example.com")
-	form.Set("password", validPassword)
-	form.Set("redirect", "/recipes/42")
-
-	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	userInfo := &auth.UserInfo{IsLoggedIn: false}
-	req = req.WithContext(auth.ContextWithUserInfo(req.Context(), userInfo))
-	rec := httptest.NewRecorder()
-
-	h.PostLoginHandler(rec, req)
-
-	if rec.Code != http.StatusSeeOther {
-		t.Errorf("expected status %d, got %d", http.StatusSeeOther, rec.Code)
+	tests := []struct {
+		name     string
+		redirect string
+		want     string
+	}{
+		{"local path", "/recipes/42", "/recipes/42"},
+		{"local path with query and fragment", "/recipes?q=a%26b&page=2#results", "/recipes?q=a%26b&page=2#results"},
+		{"absolute URL", "https://evil.com/", "/"},
+		{"protocol-relative URL", "//evil.com", "/"},
+		{"backslash", `/\evil.com`, "/"},
+		{"tab between slashes", "/\t/evil.com", "/"},
+		{"dot segment before double slash", "/.//evil.com", "/"},
 	}
 
-	location := rec.Header().Get("Location")
-	if location != "/recipes/42" {
-		t.Errorf("expected redirect to /recipes/42, got %s", location)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			form := url.Values{}
+			form.Set("email", "test@example.com")
+			form.Set("password", validPassword)
+			form.Set("redirect", tt.redirect)
+
+			req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			userInfo := &auth.UserInfo{IsLoggedIn: false}
+			req = req.WithContext(auth.ContextWithUserInfo(req.Context(), userInfo))
+			rec := httptest.NewRecorder()
+
+			h.PostLoginHandler(rec, req)
+
+			if rec.Code != http.StatusSeeOther {
+				t.Errorf("expected status %d, got %d", http.StatusSeeOther, rec.Code)
+			}
+
+			location := rec.Header().Get("Location")
+			if location != tt.want {
+				t.Errorf("expected redirect to %s, got %s", tt.want, location)
+			}
+		})
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/mr-flannery/go-recipe-book/src/store"
@@ -77,11 +78,7 @@ func RequireAuth() func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			user := GetUserFromContext(r.Context())
 			if user == nil {
-				currentURL := r.URL.Path
-				if r.URL.RawQuery != "" {
-					currentURL += "?" + r.URL.RawQuery
-				}
-				redirectURL := "/login?redirect=" + currentURL
+				redirectURL := "/login?redirect=" + url.QueryEscape(r.URL.RequestURI())
 				http.Redirect(w, r, redirectURL, http.StatusSeeOther)
 				return
 			}

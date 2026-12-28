@@ -60,12 +60,7 @@ func (h *Handler) PostLoginHandler(w http.ResponseWriter, r *http.Request) {
 		"login.user_id": user.ID,
 	})
 
-	finalRedirectURL := "/"
-	if redirectURL != "" {
-		finalRedirectURL = redirectURL
-	}
-
-	http.Redirect(w, r, finalRedirectURL, http.StatusSeeOther)
+	http.Redirect(w, r, utils.SafeRedirectPath(redirectURL), http.StatusSeeOther)
 }
 
 func (h *Handler) LogoutHandler(w http.ResponseWriter, r *http.Request) {
