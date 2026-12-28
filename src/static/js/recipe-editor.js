@@ -8,8 +8,8 @@
     let popups = {};
 
     function customPreviewRender(plainText) {
-        // First, use the default markdown renderer
-        let html = EasyMDE.prototype.markdown(plainText);
+        // First, use the default markdown renderer. It reads this.options, which the bare prototype lacks.
+        let html = EasyMDE.prototype.markdown.call({ options: {} }, plainText);
 
         // Then process our custom @ingredient{name|quantity} syntax
         html = html.replace(
@@ -17,7 +17,14 @@
             '<span class="ingredient" data-name="$1">$2 $1</span>'
         );
 
-        return html;
+        // Must stay the last step: the ingredient replacement above can introduce markup.
+        return DOMPurify.sanitize(html, {
+            USE_PROFILES: { html: true },
+            ALLOW_DATA_ATTR: false,
+            ADD_ATTR: ['data-name', 'target'],
+            FORBID_TAGS: ['style', 'form'],
+            FORBID_ATTR: ['style']
+        });
     }
 
     function initEditor(textareaId, options = {}) {
