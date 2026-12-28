@@ -252,6 +252,38 @@ func (s *ExtractionJobStore) RequeueFailed(ctx context.Context) (int, error) {
 	return int(count), nil
 }
 
+func (s *ExtractionJobStore) Heartbeat(ctx context.Context, id int) error {
+	query := `UPDATE extraction_jobs SET updated_at = NOW() WHERE id = $1 AND status = 'processing'`
+	_, err := s.db.ExecContext(ctx, query, id)
+	if err != nil {
+		return fmt.Errorf("failed to update job heartbeat: %w", err)
+	}
+	return nil
+}
+
+// RequeueStale completes jobs that were interrupted after their recipe was saved,
+// because running them again would create a duplicate recipe.
+func (s *ExtractionJobStore) RequeueStale(ctx context.Context) (int, error) {
+	query := `
+		UPDATE extraction_jobs
+		SET status = CASE WHEN recipe_id IS NULL THEN 'pending' ELSE 'completed' END,
+		    completed_at = CASE WHEN recipe_id IS NULL THEN NULL ELSE NOW() END,
+		    error_message = NULL,
+		    retry_after = NULL,
+		    updated_at = NOW()
+		WHERE status = 'processing'
+		  AND updated_at < NOW() - make_interval(secs => $1)`
+	result, err := s.db.ExecContext(ctx, query, store.StaleJobThreshold.Seconds())
+	if err != nil {
+		return 0, fmt.Errorf("failed to requeue stale jobs: %w", err)
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("failed to count requeued stale jobs: %w", err)
+	}
+	return int(count), nil
+}
+
 func (s *ExtractionJobStore) MarkFailureNotified(ctx context.Context, id int) error {
 	query := `UPDATE extraction_jobs SET failure_notified_at = NOW() WHERE id = $1`
 	_, err := s.db.ExecContext(ctx, query, id)

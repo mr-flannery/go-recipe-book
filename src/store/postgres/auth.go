@@ -212,7 +212,7 @@ func (s *AuthStore) CreateRegistrationRequest(ctx context.Context, username, ema
 		return fmt.Errorf("failed to check existing users: %w", err)
 	}
 	if count > 0 {
-		return fmt.Errorf("username or email already exists")
+		return store.ErrUserExists
 	}
 
 	err = s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM registration_requests WHERE (username = $1 OR email = $2) AND status = 'pending'", username, email).Scan(&count)
@@ -220,7 +220,7 @@ func (s *AuthStore) CreateRegistrationRequest(ctx context.Context, username, ema
 		return fmt.Errorf("failed to check existing requests: %w", err)
 	}
 	if count > 0 {
-		return fmt.Errorf("registration request already pending for this username or email")
+		return store.ErrRegistrationPending
 	}
 
 	query := `

@@ -116,7 +116,7 @@ func (h *Handler) PostCreateRecipeHandler(w http.ResponseWriter, r *http.Request
 	recipeID, err := h.RecipeStore.Save(ctx, recipe)
 	if err != nil {
 		logging.AddError(ctx, err, "Failed to save recipe")
-		http.Error(w, fmt.Sprintf("Failed to save recipe: %v", err), http.StatusInternalServerError)
+		http.Error(w, "Failed to save recipe", http.StatusInternalServerError)
 		return
 	}
 
@@ -654,7 +654,7 @@ func (h *Handler) CommentHTMXHandler(w http.ResponseWriter, r *http.Request) {
 			"action":    "comment.create",
 			"recipe.id": recipeIDInt,
 		})
-		http.Error(w, fmt.Sprintf("Failed to save comment: %v", err), http.StatusInternalServerError)
+		http.Error(w, "Failed to save comment", http.StatusInternalServerError)
 		return
 	}
 

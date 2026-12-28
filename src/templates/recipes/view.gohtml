@@ -169,7 +169,9 @@
                     <form class="comment-edit-form" id="comment-edit-form-{{.ID}}" style="display: none;"
                           hx-put="/comments/{{.ID}}"
                           hx-target="[data-comment-id='{{.ID}}']"
-                          hx-swap="outerHTML">
+                          hx-swap="outerHTML"
+                          hx-sync="this:drop"
+                          hx-disabled-elt="find button[type='submit']">
                         <input type="hidden" name="recipe_id" value="{{.RecipeID}}">
                         <textarea name="comment" required>{{.ContentMD}}</textarea>
                         <div class="comment-edit-actions">
@@ -191,6 +193,8 @@
                 <form hx-post="/recipes/{{.Recipe.ID}}/comments/htmx" 
                       hx-target="#comments-list" 
                       hx-swap="afterbegin"
+                      hx-sync="this:drop"
+                      hx-disabled-elt="find button[type='submit']"
                       hx-on::after-request="this.reset(); document.getElementById('comment-count').textContent = parseInt(document.getElementById('comment-count').textContent) + 1; const noComments = document.getElementById('no-comments'); if (noComments) noComments.style.display = 'none';">
                     <div class="form-group">
                         <textarea id="new-comment" name="comment" placeholder="Share your thoughts about this recipe..." required style="min-height: 100px;"></textarea>

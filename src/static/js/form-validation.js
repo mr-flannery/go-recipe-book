@@ -17,8 +17,20 @@ const FormValidation = {
             if (!this.validateForm(form)) {
                 e.preventDefault();
                 e.stopPropagation();
+                return;
+            }
+
+            if (form.dataset.submitting) {
+                e.preventDefault();
+                return;
+            }
+            if (!e.defaultPrevented) {
+                this.lockSubmit(form);
             }
         });
+
+        // The browser may restore the locked page when navigating back.
+        window.addEventListener('pageshow', () => this.unlockSubmit(form));
 
         form.querySelectorAll('input, textarea, select').forEach(field => {
             field.addEventListener('blur', () => {
@@ -32,6 +44,28 @@ const FormValidation = {
                     this.validateField(field);
                 }
             });
+        });
+    },
+
+    getSubmitButtons(form) {
+        return Array.from(form.elements).filter(el => el.type === 'submit');
+    },
+
+    lockSubmit(form) {
+        form.dataset.submitting = 'true';
+        this.getSubmitButtons(form).forEach(button => {
+            button.disabled = true;
+            button.setAttribute('aria-busy', 'true');
+        });
+        // Keeps the input usable if the request is cancelled or never answered.
+        setTimeout(() => this.unlockSubmit(form), 30000);
+    },
+
+    unlockSubmit(form) {
+        delete form.dataset.submitting;
+        this.getSubmitButtons(form).forEach(button => {
+            button.disabled = false;
+            button.removeAttribute('aria-busy');
         });
     },
 

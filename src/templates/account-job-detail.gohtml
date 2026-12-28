@@ -204,7 +204,7 @@
         {{end}}
     </div>
 
-    {{if or (eq .Job.Status "failed") (isStuckProcessing .Job.Status .Job.UpdatedAt) .Job.IsWaitingForRetry}}
+    {{if or (eq .Job.Status "failed") .Job.IsStuck .Job.IsWaitingForRetry}}
     <div class="card" style="margin-bottom: 30px;">
         <h2 style="font-size: 1.3rem; margin-bottom: 15px;">Retry Job</h2>
         <p style="line-height: 1.7; margin-bottom: 20px; color: var(--muted);">

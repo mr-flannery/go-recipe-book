@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1492,5 +1493,19 @@ func TestPostResetPasswordHandler_ShowsInvalidTokenWhenAlreadyUsed(t *testing.T)
 
 	if !resetData.InvalidToken {
 		t.Error("expected InvalidToken to be true for already used token")
+	}
+}
+
+func TestRegistrationErrorMessage_HidesInternalErrors(t *testing.T) {
+	known := fmt.Errorf("password validation failed: %w", auth.ErrPasswordTooShort)
+	if got := registrationErrorMessage(known); got != auth.ErrPasswordTooShort.Error() {
+		t.Errorf("unexpected message for weak password: %q", got)
+	}
+	if got := registrationErrorMessage(store.ErrUserExists); got != store.ErrUserExists.Error() {
+		t.Errorf("unexpected message for existing user: %q", got)
+	}
+	internal := errors.New("pq: connection refused")
+	if got := registrationErrorMessage(internal); strings.Contains(got, "pq") {
+		t.Errorf("internal error leaked: %q", got)
 	}
 }

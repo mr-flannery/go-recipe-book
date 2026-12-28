@@ -25,7 +25,8 @@ const maxContentSize = 5 * 1024 * 1024 // 5MB
 
 func newHTTPClient() *http.Client {
 	return &http.Client{
-		Timeout: 30 * time.Second,
+		Timeout:   30 * time.Second,
+		Transport: publicTransport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return errors.New("too many redirects")
@@ -44,6 +45,9 @@ func FetchWebsiteContent(websiteURL string) (content string, usedURL string, err
 	content, directErr := fetchURL(websiteURL)
 	if directErr == nil {
 		return content, websiteURL, nil
+	}
+	if errors.Is(directErr, ErrBlockedAddress) {
+		return "", "", directErr
 	}
 
 	// Try Wayback Machine as fallback.
@@ -88,6 +92,9 @@ func fetchURL(websiteURL string) (string, error) {
 	req.Header.Set("Accept-Language", "en-US,en;q=0.9,de;q=0.8")
 
 	resp, err := client.Do(req)
+	if errors.Is(err, ErrBlockedAddress) {
+		return "", fmt.Errorf("%w %s: %w", ErrFetchFailed, websiteURL, ErrBlockedAddress)
+	}
 	if err != nil {
 		return "", technicalErrorf("%w %s: %v", ErrFetchFailed, websiteURL, err)
 	}

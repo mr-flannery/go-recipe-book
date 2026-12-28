@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/mr-flannery/go-recipe-book/src/auth"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
@@ -336,8 +335,7 @@ func (h *Handler) PostJobRetryHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	isStuck := job.Status == "processing" && time.Since(job.UpdatedAt) > 5*time.Minute
-	if job.Status != "failed" && !isStuck && !job.IsWaitingForRetry() {
+	if job.Status != "failed" && !job.IsStuck() && !job.IsWaitingForRetry() {
 		http.Redirect(w, r, "/account/jobs/"+jobIDStr+"?error=Only failed, stuck, or rate-limited jobs can be retried", http.StatusSeeOther)
 		return
 	}

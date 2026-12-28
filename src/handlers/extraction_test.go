@@ -64,6 +64,8 @@ func (m *mockExtractionJobStore) MarkFailed(ctx context.Context, id int, errorMe
 	return nil
 }
 func (m *mockExtractionJobStore) RequeueFailed(ctx context.Context) (int, error) { return 0, nil }
+func (m *mockExtractionJobStore) Heartbeat(ctx context.Context, id int) error    { return nil }
+func (m *mockExtractionJobStore) RequeueStale(ctx context.Context) (int, error)  { return 0, nil }
 func (m *mockExtractionJobStore) MarkFailureNotified(ctx context.Context, id int) error {
 	return nil
 }
@@ -167,4 +169,47 @@ func TestPostJobRetryHandler_StatusGuard(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGetJobStatusSSEHandler_ClosesStreamWhenServerShutsDown(t *testing.T) {
+	jobStore := &mockExtractionJobStore{
+		getByIDFunc: func(ctx context.Context, id int) (*store.ExtractionJob, error) {
+			return &store.ExtractionJob{ID: 1, UserID: 1, Status: "processing", UpdatedAt: time.Now()}, nil
+		},
+	}
+	shuttingDown := make(chan struct{})
+	h := &Handler{
+		ExtractionJobStore:      jobStore,
+		ExtractionFeedbackStore: &mockExtractionFeedbackStore{},
+		Renderer:                &tmocks.MockRenderer{},
+		ShuttingDown:            shuttingDown,
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/account/jobs/1/ws", nil)
+	req.SetPathValue("id", "1")
+	req = req.WithContext(auth.ContextWithUserInfo(req.Context(), &auth.UserInfo{IsLoggedIn: true, UserID: 1}))
+
+	done := make(chan struct{})
+	go func() {
+		h.GetJobStatusSSEHandler(httptest.NewRecorder(), req)
+		close(done)
+	}()
+
+	select {
+	case <-done:
+		t.Fatal("stream ended before shutdown")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(shuttingDown)
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("stream still open after shutdown")
+	}
+}
+
+type mockExtractionFeedbackStore struct{ store.ExtractionFeedbackStore }
+
+func (m *mockExtractionFeedbackStore) GetByJobID(ctx context.Context, jobID int) (*store.ExtractionFeedback, error) {
+	return nil, nil
 }
