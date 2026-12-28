@@ -48,6 +48,7 @@ type Config struct {
 	} `yaml:"imprint"`
 	Extraction struct {
 		OpenRouterAPIKey string `yaml:"openrouter_api_key"`
+		YouTubeAPIKey    string `yaml:"youtube_api_key"`
 	} `yaml:"extraction"`
 	RateLimits RateLimits `yaml:"rate_limits"`
 }
@@ -144,6 +145,9 @@ func applyEnvOverrides(cfg *Config) {
 	}
 	if v := os.Getenv("OPENROUTER_API_KEY"); v != "" {
 		cfg.Extraction.OpenRouterAPIKey = v
+	}
+	if v := os.Getenv("YOUTUBE_API_KEY"); v != "" {
+		cfg.Extraction.YouTubeAPIKey = v
 	}
 	applyRateLimitEnvOverrides(&cfg.RateLimits)
 }

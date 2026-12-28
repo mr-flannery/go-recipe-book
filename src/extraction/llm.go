@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,18 +16,28 @@ import (
 const (
 	openRouterURL = "https://openrouter.ai/api/v1/chat/completions"
 	defaultModel  = "google/gemini-2.5-flash-lite"
+
+	// The only Gemini provider that accepts YouTube URLs; Vertex AI does not.
+	youtubeURLProvider = "google-ai-studio"
+)
+
+var (
+	ErrNoRecipe           = errors.New("no recipe found in the source")
+	ErrInvalidLLMResponse = errors.New("failed to parse recipe JSON")
 )
 
 type LLMClient struct {
 	apiKey     string
+	baseURL    string
 	model      string
 	httpClient *http.Client
 }
 
 func NewLLMClient(apiKey string) *LLMClient {
 	return &LLMClient{
-		apiKey: apiKey,
-		model:  defaultModel,
+		apiKey:  apiKey,
+		baseURL: openRouterURL,
+		model:   defaultModel,
 		httpClient: &http.Client{
 			Timeout: 120 * time.Second,
 		},
@@ -36,6 +47,11 @@ func NewLLMClient(apiKey string) *LLMClient {
 type chatRequest struct {
 	Model    string        `json:"model"`
 	Messages []chatMessage `json:"messages"`
+	Provider *provider     `json:"provider,omitempty"`
+}
+
+type provider struct {
+	Only []string `json:"only"`
 }
 
 type chatMessage struct {
@@ -48,6 +64,11 @@ type contentPart struct {
 	Text       string      `json:"text,omitempty"`
 	ImageURL   *imageURL   `json:"image_url,omitempty"`
 	InputAudio *inputAudio `json:"input_audio,omitempty"`
+	VideoURL   *videoURL   `json:"video_url,omitempty"`
+}
+
+type videoURL struct {
+	URL string `json:"url"`
 }
 
 type imageURL struct {
@@ -130,7 +151,7 @@ func (c *LLMClient) ExtractRecipeFromImage(ctx context.Context, imageData []byte
 func (c *LLMClient) ExtractRecipeFromAudio(ctx context.Context, audioData []byte, additionalContext string) (string, *ExtractedRecipe, error) {
 	base64Audio := base64.StdEncoding.EncodeToString(audioData)
 
-	prompt := buildAudioPrompt(additionalContext)
+	prompt := buildMediaPrompt("audio of a cooking video. Listen", additionalContext)
 
 	request := chatRequest{
 		Model: c.model,
@@ -154,13 +175,42 @@ func (c *LLMClient) ExtractRecipeFromAudio(ctx context.Context, audioData []byte
 	return prompt, recipe, err
 }
 
+// ExtractRecipeFromYouTubeURL lets Google fetch the video, so it works even when
+// YouTube blocks requests from this server.
+func (c *LLMClient) ExtractRecipeFromYouTubeURL(ctx context.Context, videoID, additionalContext string) (string, *ExtractedRecipe, error) {
+	prompt := buildMediaPrompt("cooking video. Watch and listen", additionalContext) +
+		"\n\nIf you cannot access the video, return an empty title instead of guessing."
+
+	request := chatRequest{
+		Model:    c.model,
+		Provider: &provider{Only: []string{youtubeURLProvider}},
+		Messages: []chatMessage{
+			{
+				Role: "user",
+				Content: []contentPart{
+					{Type: "text", Text: prompt},
+					{Type: "video_url", VideoURL: &videoURL{URL: "https://www.youtube.com/watch?v=" + videoID}},
+				},
+			},
+		},
+	}
+
+	responseText, err := c.sendRequest(ctx, request)
+	if err != nil {
+		return prompt, nil, err
+	}
+
+	recipe, err := parseRecipeResponse(responseText)
+	return prompt, recipe, err
+}
+
 func (c *LLMClient) sendRequest(ctx context.Context, request chatRequest) (string, error) {
 	jsonBody, err := json.Marshal(request)
 	if err != nil {
 		return "", fmt.Errorf("failed to marshal request: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, "POST", openRouterURL, bytes.NewReader(jsonBody))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.baseURL, bytes.NewReader(jsonBody))
 	if err != nil {
 		return "", fmt.Errorf("failed to create request: %w", err)
 	}
@@ -217,8 +267,8 @@ func (c *LLMClient) sendRequest(ctx context.Context, request chatRequest) (strin
 	return chatResp.Choices[0].Message.Content, nil
 }
 
-func buildAudioPrompt(additionalContext string) string {
-	prompt := `Extract a recipe from the attached audio of a cooking video. Listen carefully to identify all ingredients, quantities, and cooking steps. Return the result as valid JSON only, with no additional text.
+func buildMediaPrompt(media, additionalContext string) string {
+	prompt := fmt.Sprintf(`Extract a recipe from the attached %s carefully to identify all ingredients, quantities, and cooking steps. Return the result as valid JSON only, with no additional text.
 
 ## Output Format
 
@@ -271,10 +321,13 @@ func buildAudioPrompt(additionalContext string) string {
 ### Language
 - Output in the same language as the audio
 - If source is German, output German text
-- If source is English, output English text`
+- If source is English, output English text
+
+### Missing recipe
+- If the source does not contain a recipe, set "title" to an empty string. Never invent one.`, media)
 
 	if additionalContext != "" {
-		prompt += fmt.Sprintf("\n\n## Additional Context from Video Description\n\n%s", additionalContext)
+		prompt += "\n\n## Source Content\n\n" + additionalContext
 	}
 
 	return prompt
@@ -346,7 +399,10 @@ func buildPrompt(sourceType, content string) string {
 ### Language
 - Output in the same language as the source
 - If source is German, output German text
-- If source is English, output English text`, desc)
+- If source is English, output English text
+
+### Missing recipe
+- If the source does not contain a recipe, set "title" to an empty string. Never invent one.`, desc)
 
 	if content != "" {
 		prompt += fmt.Sprintf("\n\n## Source Content\n\n%s", content)
@@ -370,11 +426,11 @@ func parseRecipeResponse(responseText string) (*ExtractedRecipe, error) {
 
 	var recipe ExtractedRecipe
 	if err := json.Unmarshal([]byte(responseText), &recipe); err != nil {
-		return nil, fmt.Errorf("failed to parse recipe JSON: %w (response: %s)", err, truncate(responseText, 200))
+		return nil, fmt.Errorf("%w: %w (response: %s)", ErrInvalidLLMResponse, err, truncate(responseText, 200))
 	}
 
 	if recipe.Title == "" {
-		return nil, fmt.Errorf("extracted recipe has no title")
+		return nil, ErrNoRecipe
 	}
 
 	return &recipe, nil

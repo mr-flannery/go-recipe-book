@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -15,13 +16,19 @@ import (
 )
 
 var (
-	ErrNoCaptions        = errors.New("this video does not have captions/subtitles available")
-	ErrVideoUnavailable  = errors.New("video is unavailable or does not exist")
+	ErrNoCaptions       = errors.New("this video does not have captions/subtitles available")
+	ErrVideoUnavailable = errors.New("video is unavailable or does not exist")
+	// Confirmed by the YouTube Data API, unlike ErrVideoUnavailable, which is
+	// guessed from the page and may just mean that YouTube blocked the request.
+	ErrVideoNotFound     = errors.New("video was deleted, is private or does not exist")
 	ErrInvalidYouTubeURL = errors.New("invalid YouTube URL")
 )
 
 // Overridden in tests to point at a fake YouTube server.
-var youtubeBaseURL = "https://www.youtube.com"
+var (
+	youtubeBaseURL    = "https://www.youtube.com"
+	youtubeAPIBaseURL = "https://www.googleapis.com/youtube/v3"
+)
 
 type VideoMetadata struct {
 	Title       string
@@ -270,12 +277,67 @@ func formatTranscriptAsText(segments []TranscriptSegment) string {
 	return builder.String()
 }
 
-func FetchVideoMetadata(videoURL string) (*VideoMetadata, error) {
-	videoID, err := ExtractVideoID(videoURL)
+// FetchVideoMetadata prefers the YouTube Data API, because YouTube often blocks
+// page requests from datacenter IPs. It reads the video page if there is no API
+// key or the API call fails.
+func FetchVideoMetadata(videoID, apiKey string) (*VideoMetadata, error) {
+	if apiKey == "" {
+		return fetchMetadataFromPage(videoID)
+	}
+
+	metadata, err := fetchMetadataFromAPI(videoID, apiKey)
+	if err == nil || errors.Is(err, ErrVideoNotFound) {
+		return metadata, err
+	}
+
+	slog.Warn("YouTube Data API request failed, falling back to video page", "video_id", videoID, "error", err)
+	return fetchMetadataFromPage(videoID)
+}
+
+func fetchMetadataFromAPI(videoID, apiKey string) (*VideoMetadata, error) {
+	client := &http.Client{Timeout: 30 * time.Second}
+
+	req, err := http.NewRequest("GET", youtubeAPIBaseURL+"/videos?part=snippet&id="+url.QueryEscape(videoID), nil)
 	if err != nil {
 		return nil, err
 	}
+	// Sent as a header because request URLs end up in error messages.
+	req.Header.Set("X-Goog-Api-Key", apiKey)
 
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, technicalErrorf("failed to call YouTube Data API: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, technicalErrorf("YouTube Data API returned status %d", resp.StatusCode)
+	}
+
+	var result struct {
+		Items []struct {
+			Snippet struct {
+				Title       string `json:"title"`
+				Description string `json:"description"`
+			} `json:"snippet"`
+		} `json:"items"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, fmt.Errorf("failed to parse YouTube Data API response: %w", err)
+	}
+	if len(result.Items) == 0 {
+		return nil, ErrVideoNotFound
+	}
+
+	snippet := result.Items[0].Snippet
+	return &VideoMetadata{
+		Title:       snippet.Title,
+		Description: snippet.Description,
+		RecipeLinks: extractRecipeLinks(snippet.Description),
+	}, nil
+}
+
+func fetchMetadataFromPage(videoID string) (*VideoMetadata, error) {
 	client := &http.Client{Timeout: 30 * time.Second}
 
 	watchURL := fmt.Sprintf("%s/watch?v=%s", youtubeBaseURL, videoID)

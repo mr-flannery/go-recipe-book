@@ -139,6 +139,7 @@ func main() {
 					Concurrency:      2,
 					PollInterval:     5 * time.Second,
 					OpenRouterAPIKey: config.Extraction.OpenRouterAPIKey,
+					YouTubeAPIKey:    config.Extraction.YouTubeAPIKey,
 					BaseURL:          baseURL,
 				}
 				extractionWorker := extraction.NewWorker(workerConfig, extractionJobStore, recipeStore, tagStore, authStore, mailClient)

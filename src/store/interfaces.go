@@ -185,6 +185,8 @@ type ExtractionJob struct {
 	UpdatedAt    time.Time
 	CompletedAt  *time.Time
 	RetryAfter   *time.Time
+	// Only populated by ClaimPendingJob.
+	FailureNotifiedAt *time.Time
 }
 
 func (j ExtractionJob) IsWaitingForRetry() bool {
@@ -217,6 +219,9 @@ type ExtractionJobStore interface {
 	IncrementAttemptCount(ctx context.Context, id int) error
 	ResetForRetry(ctx context.Context, id int) error
 	ScheduleRetry(ctx context.Context, id int, retryAfter time.Time, errorMessage string) error
+	MarkFailed(ctx context.Context, id int, errorMessage string, permanent bool) error
+	RequeueFailed(ctx context.Context) (int, error)
+	MarkFailureNotified(ctx context.Context, id int) error
 }
 
 type ExtractionFeedbackStore interface {

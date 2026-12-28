@@ -102,3 +102,7 @@
 - GDRP
   - export user info
   - delete account
+- improve youtube extraction reliability by adding a key for the YouTube Data API (optional, the app works without it)
+  - why: youtube often blocks page requests from railway, so descriptions go missing and deleted videos can't be detected (they get retried daily)
+  - create a google cloud project, enable "YouTube Data API v3", create an API key restricted to that API
+  - add it as GitHub Actions secret `YOUTUBE_API_KEY`, the deploy workflow passes it on to railway. no code changes needed

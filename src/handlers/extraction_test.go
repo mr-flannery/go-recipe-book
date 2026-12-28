@@ -60,6 +60,13 @@ func (m *mockExtractionJobStore) IncrementAttemptCount(ctx context.Context, id i
 func (m *mockExtractionJobStore) ScheduleRetry(ctx context.Context, id int, retryAfter time.Time, errorMessage string) error {
 	return nil
 }
+func (m *mockExtractionJobStore) MarkFailed(ctx context.Context, id int, errorMessage string, permanent bool) error {
+	return nil
+}
+func (m *mockExtractionJobStore) RequeueFailed(ctx context.Context) (int, error) { return 0, nil }
+func (m *mockExtractionJobStore) MarkFailureNotified(ctx context.Context, id int) error {
+	return nil
+}
 
 func TestPostJobRetryHandler_StatusGuard(t *testing.T) {
 	userInfo := &auth.UserInfo{IsLoggedIn: true, UserID: 1}
