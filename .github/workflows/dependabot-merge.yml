@@ -17,9 +17,8 @@ jobs:
       startsWith(github.event.workflow_run.head_branch, 'dependabot/')
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       pull-requests: write
-      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -29,7 +28,8 @@ jobs:
       CONCLUSION: ${{ github.event.workflow_run.conclusion }}
     steps:
       - name: Merge or assign pull request
-        id: merge
+        env:
+          MERGE_TOKEN: ${{ secrets.DEPENDABOT_MERGE_TOKEN }}
         run: |
           set -euo pipefail
           pr=$(gh pr list --head "$BRANCH" --base main --author "app/dependabot" --json number --jq '.[0].number // empty')
@@ -53,38 +53,21 @@ jobs:
             assign "not a routine update"
           fi
 
-          # Workflow changes are left out: CI doesn't cover the deploy job, and this
-          # token isn't allowed to merge them.
+          # Workflow changes are left out: CI doesn't cover the railway-config job, and
+          # the merge token isn't allowed to merge them.
           other_files=$(gh pr diff "$pr" --name-only | grep -vxE '(\.railway/)?go\.(mod|sum)|Dockerfile|yt-dlp/requirements\.(in|txt)|(browser-tests|railway-cli|src/frontend)/package(-lock)?\.json' || true)
           if [ -n "$other_files" ]; then
             assign "it changes ${other_files//$'\n'/, }"
           fi
 
-          gh pr merge "$pr" --merge --match-head-commit "$TESTED_COMMIT"
-          echo "merged=true" >> "$GITHUB_OUTPUT"
+          # Merging with GITHUB_TOKEN wouldn't start the CI run on main that the
+          # Railway deploy waits for.
+          if [ -z "$MERGE_TOKEN" ]; then
+            assign "the secret DEPENDABOT_MERGE_TOKEN is not set"
+          fi
 
-      # Merges made with GITHUB_TOKEN don't trigger the push event that normally deploys.
-      - name: Test and deploy main
-        if: steps.merge.outputs.merged == 'true'
-        run: gh workflow run ci.yml --ref main
-
-  # GitHub doesn't notify anyone about failed runs that were started by GITHUB_TOKEN.
-  report-failed-deploy:
-    name: Report failed deploy
-    if: >-
-      github.event.workflow_run.event == 'workflow_dispatch' &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.conclusion == 'failure'
-    runs-on: ubuntu-latest
-    permissions:
-      issues: write
-    steps:
-      - name: Create issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          OWNER: ${{ github.repository_owner }}
-          RUN_URL: ${{ github.event.workflow_run.html_url }}
-        run: |
-          gh issue create --assignee "$OWNER" --title "CI or deploy failed on main after a dependency update" \
-            --body "$RUN_URL"
+          # This run belongs to the latest commit on main. If it failed, Railway could
+          # treat that as failed CI and skip deploying that commit.
+          GH_TOKEN="$MERGE_TOKEN" gh api -X PUT "repos/$GH_REPO/pulls/$pr/merge" \
+            -f merge_method=merge -f sha="$TESTED_COMMIT" --silent ||
+            assign "merging failed, see $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID"

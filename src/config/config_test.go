@@ -192,3 +192,33 @@ server:
 		t.Errorf("expected Server.Port = 9090, got %d", cfg.Server.Port)
 	}
 }
+
+func TestSendsRealEmails_ReturnsTrueOnlyWhenRailwayEnvironmentIsProduction(t *testing.T) {
+	tests := []struct {
+		name        string
+		railwayName string
+		mode        string
+		want        bool
+	}{
+		{"production", "production", "", true},
+		{"pull request environment", "recipe-book-pr-21", "", false},
+		{"pull request environment with copied mode", "recipe-book-pr-21", "production", false},
+		{"name containing production", "production-copy", "", false},
+		{"outside Railway", "", "production", false},
+		{"development mode", "production", "development", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("RAILWAY_ENVIRONMENT_NAME", tt.railwayName)
+			t.Setenv("ENVIRONMENT_MODE", tt.mode)
+
+			var cfg Config
+			applyEnvOverrides(&cfg)
+
+			if got := cfg.SendsRealEmails(); got != tt.want {
+				t.Errorf("SendsRealEmails() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
