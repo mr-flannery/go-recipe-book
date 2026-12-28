@@ -1,8 +1,8 @@
 name: Database Backup
 
 on:
-  # schedule:
-  #   - cron: "0 3 * * *" # Daily at 3 AM UTC
+  schedule:
+    - cron: "0 3 * * *" # Daily at 3 AM UTC
   workflow_dispatch: # Allow manual trigger
 
 jobs:
@@ -13,10 +13,26 @@ jobs:
       - name: Create backup
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          # pg_dump refuses to dump a server with a newer major version than its own.
+          PG_IMAGE: postgres:18-alpine
         run: |
+          set -euo pipefail
+          : "${DATABASE_URL:?repository secret DATABASE_URL is not set}"
+
           FILENAME="backup-$(date +%Y%m%d-%H%M%S).sql.gz"
-          pg_dump "$DATABASE_URL" | gzip > "$FILENAME"
-          echo "FILENAME=$FILENAME" >> $GITHUB_ENV
+          docker run --rm -e DATABASE_URL "$PG_IMAGE" sh -c 'pg_dump "$DATABASE_URL"' > backup.sql
+
+          if ! tail -n 10 backup.sql | grep -q "PostgreSQL database dump complete"; then
+            echo "::error::Dump is incomplete"
+            exit 1
+          fi
+          if ! grep -q "^COPY public.recipes " backup.sql; then
+            echo "::error::Dump does not contain the recipes table"
+            exit 1
+          fi
+
+          gzip -c backup.sql > "$FILENAME"
+          echo "FILENAME=$FILENAME" >> "$GITHUB_ENV"
 
       - name: Upload to S3
         env:
@@ -25,5 +41,6 @@ jobs:
           AWS_DEFAULT_REGION: ${{ vars.BACKUP_AWS_REGION || 'eu-central-1' }}
           S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
         run: |
+          : "${S3_BUCKET:?repository variable BACKUP_S3_BUCKET is not set}"
           aws s3 cp "$FILENAME" "s3://${S3_BUCKET}/db-backups/$FILENAME"
           echo "Uploaded $FILENAME to s3://${S3_BUCKET}/db-backups/"
