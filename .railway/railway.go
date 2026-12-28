@@ -18,6 +18,7 @@ func Railway(ctx railway.Context) map[string]any {
 			"restartPolicyType":       "ON_FAILURE",
 			"restartPolicyMaxRetries": 3,
 		},
+		"cdn": railway.ServiceCdn{Enabled: true},
 	})
 
 	graph := railway.ProjectNamed(ctx.ProjectName, []any{app}).Graph()
