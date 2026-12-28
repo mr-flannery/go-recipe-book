@@ -26,6 +26,11 @@ var tracer = otel.Tracer("extraction")
 const maxAutoRetries = 1
 
 const (
+	jobHeartbeatInterval  = 1 * time.Minute
+	staleJobCheckInterval = 1 * time.Minute
+)
+
+const (
 	// After the first attempt and this many retries, video jobs stop relying on
 	// captions and audio, and send the video link to the LLM instead.
 	videoSourceRetries = 5
@@ -92,6 +97,7 @@ var permanentErrors = []error{
 	ErrInvalidYouTubeURL,
 	ErrVideoNotFound,
 	ErrInvalidURL,
+	ErrBlockedAddress,
 	ErrPageNotFound,
 	ErrNotHTML,
 	ErrContentTooLarge,
@@ -155,13 +161,38 @@ func (w *Worker) Start() {
 
 	w.wg.Add(1)
 	go w.dailyRetryLoop()
+
+	w.wg.Add(1)
+	go w.staleJobLoop()
 }
 
-func (w *Worker) Stop() {
+// Stop lets running jobs finish until ctx is done. Jobs that are still running
+// then are picked up again by staleJobLoop, possibly in another process.
+func (w *Worker) Stop(ctx context.Context) {
 	slog.Info("Stopping extraction workers...")
 	close(w.stopCh)
-	w.wg.Wait()
-	slog.Info("Extraction workers stopped")
+
+	stopped := make(chan struct{})
+	go func() {
+		w.wg.Wait()
+		close(stopped)
+	}()
+
+	select {
+	case <-stopped:
+		slog.Info("Extraction workers stopped")
+	case <-ctx.Done():
+		slog.Warn("Extraction jobs still running at shutdown, they will be requeued")
+	}
+}
+
+func (w *Worker) isStopping() bool {
+	select {
+	case <-w.stopCh:
+		return true
+	default:
+		return false
+	}
 }
 
 func (w *Worker) workerLoop(workerID int) {
@@ -175,9 +206,63 @@ func (w *Worker) workerLoop(workerID int) {
 		case <-w.stopCh:
 			return
 		case <-ticker.C:
+			// select picks randomly if both channels are ready.
+			if w.isStopping() {
+				return
+			}
 			w.processNextJob(workerID)
 		}
 	}
+}
+
+func (w *Worker) staleJobLoop() {
+	defer w.wg.Done()
+
+	ticker := time.NewTicker(staleJobCheckInterval)
+	defer ticker.Stop()
+
+	for {
+		w.requeueStaleJobs()
+		select {
+		case <-w.stopCh:
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (w *Worker) requeueStaleJobs() {
+	count, err := w.jobStore.RequeueStale(context.Background())
+	if err != nil {
+		slog.Error("Failed to requeue stale jobs", "error", err)
+		return
+	}
+	if count > 0 {
+		slog.Warn("Requeued extraction jobs that were interrupted", "count", count)
+	}
+}
+
+// startHeartbeat keeps a running job from being considered stale until the
+// returned function is called.
+func (w *Worker) startHeartbeat(jobID int) (stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+
+	go func() {
+		ticker := time.NewTicker(jobHeartbeatInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := w.jobStore.Heartbeat(ctx, jobID); err != nil && ctx.Err() == nil {
+					slog.Error("Failed to update job heartbeat", "job_id", jobID, "error", err)
+				}
+			}
+		}
+	}()
+
+	return cancel
 }
 
 func (w *Worker) dailyRetryLoop() {
@@ -224,6 +309,8 @@ func (w *Worker) processNextJob(workerID int) {
 	if job == nil {
 		return
 	}
+
+	defer w.startHeartbeat(job.ID)()
 
 	ctx, span := tracer.Start(ctx, "extraction.process_job")
 	defer span.End()
@@ -562,7 +649,7 @@ func (w *Worker) buildVideoContext(ctx context.Context, metadata *VideoMetadata)
 }
 
 func (w *Worker) extractFromAudio(ctx context.Context, job *store.ExtractionJob, additionalContext string) (string, *ExtractedRecipe, error) {
-	audioResult, err := DownloadYouTubeAudio(*job.InputURL)
+	audioResult, err := DownloadYouTubeAudio(ctx, *job.InputURL)
 	if err != nil {
 		return "", nil, fmt.Errorf("failed to download audio: %w", err)
 	}

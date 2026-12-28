@@ -110,6 +110,9 @@ func (h *Handler) GetJobStatusSSEHandler(w http.ResponseWriter, r *http.Request)
 			})
 			return
 
+		case <-h.ShuttingDown:
+			return
+
 		case <-ticker.C:
 			latest, err := h.ExtractionJobStore.GetByID(ctx, jobID)
 			if err != nil || latest == nil {

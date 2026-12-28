@@ -2,9 +2,15 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/mr-flannery/go-recipe-book/src/models"
+)
+
+var (
+	ErrUserExists          = errors.New("username or email already exists")
+	ErrRegistrationPending = errors.New("registration request already pending for this username or email")
 )
 
 type RecipeStore interface {
@@ -189,6 +195,14 @@ type ExtractionJob struct {
 	FailureNotifiedAt *time.Time
 }
 
+// Running jobs update their heartbeat every minute, so a job that has been silent
+// for this long was interrupted, e.g. by a deploy.
+const StaleJobThreshold = 5 * time.Minute
+
+func (j ExtractionJob) IsStuck() bool {
+	return j.Status == "processing" && time.Since(j.UpdatedAt) > StaleJobThreshold
+}
+
 func (j ExtractionJob) IsWaitingForRetry() bool {
 	return j.Status == "pending" && j.RetryAfter != nil && j.RetryAfter.After(time.Now())
 }
@@ -221,6 +235,8 @@ type ExtractionJobStore interface {
 	ScheduleRetry(ctx context.Context, id int, retryAfter time.Time, errorMessage string) error
 	MarkFailed(ctx context.Context, id int, errorMessage string, permanent bool) error
 	RequeueFailed(ctx context.Context) (int, error)
+	Heartbeat(ctx context.Context, id int) error
+	RequeueStale(ctx context.Context) (int, error)
 	MarkFailureNotified(ctx context.Context, id int) error
 }
 

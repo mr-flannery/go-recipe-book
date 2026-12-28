@@ -106,7 +106,7 @@
                                     {{.CreatedAt.Format "Jan 2 15:04"}}
                                 </td>
                                 <td style="padding: 8px 16px;" onclick="event.stopPropagation()">
-                                    {{if or (eq .Status "failed") (isStuckProcessing .Status .UpdatedAt)}}
+                                    {{if or (eq .Status "failed") .IsStuck}}
                                     <form method="POST" action="/account/jobs/{{.ID}}/retry">
                                         <button type="submit" class="btn" style="padding: 4px 10px; font-size: 0.8rem;">Retry</button>
                                     </form>

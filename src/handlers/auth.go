@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/mr-flannery/go-recipe-book/src/config"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
 	"github.com/mr-flannery/go-recipe-book/src/mail"
+	"github.com/mr-flannery/go-recipe-book/src/store"
 	"github.com/mr-flannery/go-recipe-book/src/utils"
 )
 
@@ -114,7 +116,7 @@ func (h *Handler) PostRegisterHandler(w http.ResponseWriter, r *http.Request) {
 	err := auth.CreateRegistrationRequest(ctx, h.AuthStore, username, email, password)
 	if err != nil {
 		logging.AddError(ctx, err, "Failed to create registration request")
-		data.Error = err.Error()
+		data.Error = registrationErrorMessage(err)
 		h.Renderer.RenderPage(w, "register.gohtml", data)
 		return
 	}
@@ -529,4 +531,18 @@ func (h *Handler) PostResetPasswordHandler(w http.ResponseWriter, r *http.Reques
 
 	data.Success = "Your password has been reset successfully. You can now sign in with your new password."
 	h.Renderer.RenderPage(w, "reset-password.gohtml", data)
+}
+
+func registrationErrorMessage(err error) string {
+	for _, userError := range []error{
+		auth.ErrPasswordTooShort,
+		auth.ErrPasswordTooWeak,
+		store.ErrUserExists,
+		store.ErrRegistrationPending,
+	} {
+		if errors.Is(err, userError) {
+			return userError.Error()
+		}
+	}
+	return "An error occurred while creating your registration request. Please try again."
 }

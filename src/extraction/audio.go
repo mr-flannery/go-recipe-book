@@ -1,9 +1,11 @@
 package extraction
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 )
 
 type AudioDownloadResult struct {
@@ -11,7 +13,10 @@ type AudioDownloadResult struct {
 	Cleanup  func() error
 }
 
-func DownloadYouTubeAudio(videoURL string) (*AudioDownloadResult, error) {
+// Without a limit, a hanging download would occupy a worker forever.
+const audioDownloadTimeout = 10 * time.Minute
+
+func DownloadYouTubeAudio(ctx context.Context, videoURL string) (*AudioDownloadResult, error) {
 	videoID, err := ExtractVideoID(videoURL)
 	if err != nil {
 		return nil, err
@@ -24,7 +29,10 @@ func DownloadYouTubeAudio(videoURL string) (*AudioDownloadResult, error) {
 
 	outputPath := filepath.Join(tempDir, videoID+".mp3")
 
-	cmd := exec.Command("yt-dlp",
+	ctx, cancel := context.WithTimeout(ctx, audioDownloadTimeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "yt-dlp",
 		"-x",
 		"--audio-format", "mp3",
 		// The LLM provider rejects request bodies over 20 MB. 48 kbps mono is
@@ -35,8 +43,11 @@ func DownloadYouTubeAudio(videoURL string) (*AudioDownloadResult, error) {
 		"--no-playlist",
 		"--no-warnings",
 		"--quiet",
-		videoURL,
+		// Not videoURL: yt-dlp would parse user input starting with "-" as an option.
+		"https://www.youtube.com/watch?v="+videoID,
 	)
+	// Killing yt-dlp leaves its ffmpeg child running, which keeps the output pipe open.
+	cmd.WaitDelay = 5 * time.Second
 
 	output, err := cmd.CombinedOutput()
 	if err != nil {

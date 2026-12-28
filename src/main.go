@@ -5,8 +5,11 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/honeycombio/otel-config-go/otelconfig"
@@ -26,14 +29,28 @@ import (
 	_ "github.com/golang-migrate/migrate/v4/source/file"
 )
 
+const (
+	readHeaderTimeout = 10 * time.Second
+	idleTimeout       = 2 * time.Minute
+	// Must stay below RAILWAY_DEPLOYMENT_DRAINING_SECONDS, which the deploy workflow sets.
+	// The telemetry flushes come on top of it.
+	shutdownTimeout       = 20 * time.Second
+	telemetryFlushTimeout = 3 * time.Second
+)
+
 func main() {
 	ctx := context.Background()
+	shutdownSignal, stopSignals := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stopSignals()
 
 	otelShutdown, err := otelconfig.ConfigureOpenTelemetry()
 	if err != nil {
 		slog.Warn("Failed to configure OpenTelemetry, continuing without tracing", "error", err)
 	} else {
-		defer otelShutdown()
+		defer flushTelemetry(func(context.Context) error {
+			otelShutdown()
+			return nil
+		})
 		slog.Info("OpenTelemetry configured")
 	}
 
@@ -41,7 +58,7 @@ func main() {
 	if err != nil {
 		slog.Warn("Failed to configure OTLP log exporter, continuing with stdout only", "error", err)
 	} else {
-		defer logShutdown(ctx)
+		defer flushTelemetry(logShutdown)
 	}
 
 	addr := ":8080"
@@ -109,6 +126,9 @@ func main() {
 	}
 
 	h := handlers.NewHandler(database, recipeStore, tagStore, userTagStore, commentStore, userStore, authStore, ingredientStore, userPreferencesStore, apiKeyStore, extractionJobStore, extractionFeedbackStore, renderer, mailClient, apiEncryptionKey, baseURL)
+	h.ShuttingDown = shutdownSignal.Done()
+
+	var runningWorker atomic.Pointer[extraction.Worker]
 
 	// onMigrationsReady runs the DB-dependent startup steps and flips the readiness
 	// flag. Called inline if startup migrations succeeded, otherwise by the
@@ -144,6 +164,7 @@ func main() {
 				}
 				extractionWorker := extraction.NewWorker(workerConfig, extractionJobStore, recipeStore, tagStore, authStore, mailClient)
 				extractionWorker.Start()
+				runningWorker.Store(extractionWorker)
 				slog.Info("Extraction worker started")
 			} else {
 				slog.Warn("OPENROUTER_API_KEY not set, extraction worker disabled")
@@ -447,8 +468,67 @@ func main() {
 
 	slog.Info("Ready to serve!")
 
-	handler := otelhttp.NewHandler(middleware.WideEventMiddleware(middleware.Gzip(readiness.Gate(mux))), "recipe-book")
-	slog.Error("Server failed to start", "error", http.ListenAndServe(addr, handler))
+	handler := otelhttp.NewHandler(middleware.WideEventMiddleware(middleware.SecurityHeaders(middleware.Gzip(readiness.Gate(mux)))), "recipe-book")
+	server := &http.Server{
+		Addr:    addr,
+		Handler: handler,
+		// No ReadTimeout or WriteTimeout: they would cut off job status event streams.
+		ReadHeaderTimeout: readHeaderTimeout,
+		IdleTimeout:       idleTimeout,
+	}
+
+	serverErr := make(chan error, 1)
+	go func() { serverErr <- server.ListenAndServe() }()
+
+	select {
+	case err := <-serverErr:
+		slog.Error("Server failed", "error", err)
+		return
+	case <-shutdownSignal.Done():
+	}
+
+	// A second signal terminates immediately.
+	stopSignals()
+	shutDown(server, runningWorker.Load())
+}
+
+// flushTelemetry gives up after a timeout, because exporters keep retrying while
+// their endpoint is unreachable, and the trace exporter doesn't accept a deadline.
+func flushTelemetry(flush func(context.Context) error) {
+	ctx, cancel := context.WithTimeout(context.Background(), telemetryFlushTimeout)
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() { done <- flush(ctx) }()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			slog.Warn("Failed to flush telemetry", "error", err)
+		}
+	case <-ctx.Done():
+		slog.Warn("Gave up flushing telemetry", "timeout", telemetryFlushTimeout.String())
+	}
+}
+
+func shutDown(server *http.Server, worker *extraction.Worker) {
+	slog.Info("Shutting down...")
+	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+
+	var wg sync.WaitGroup
+	if worker != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			worker.Stop(ctx)
+		}()
+	}
+	if err := server.Shutdown(ctx); err != nil {
+		slog.Error("Failed to finish open requests before shutdown", "error", err)
+	}
+	wg.Wait()
+	slog.Info("Shutdown complete")
 }
 
 // retryMigrationsForever keeps trying to apply migrations every 5 minutes until
