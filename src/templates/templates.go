@@ -76,7 +76,6 @@ var funcMap = template.FuncMap{
 	"slice": func(items ...any) []any {
 		return items
 	},
-	"hasPrefix": strings.HasPrefix,
 	"renderSource": func(source string) template.HTML {
 		if source == "" {
 			return ""
