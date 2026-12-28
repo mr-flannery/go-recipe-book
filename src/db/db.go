@@ -21,9 +21,9 @@ var pool *sql.DB
 func getConnectionString() string {
 	cfg := config.GetConfig()
 
-	if cfg.DatabasePublicURL != "" {
-		slog.Info("Using DATABASE_PUBLIC_URL for database connection")
-		return cfg.DatabasePublicURL
+	if cfg.DatabaseURL != "" {
+		slog.Info("Using DATABASE_URL for database connection")
+		return cfg.DatabaseURL
 	}
 
 	slog.Info("Using config for database connection")
