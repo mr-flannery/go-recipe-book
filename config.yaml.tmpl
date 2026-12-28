@@ -23,3 +23,11 @@ imprint:
   address: ""
   email: ""
   phone: ""
+# Relaxed for local development, because the browser tests log in and register many
+# times from a single IP. Remove this section to use the strict defaults.
+rate_limits:
+  login: 10000/1m
+  register: 10000/1m
+  forgot_password: 10000/1m
+  forgot_password_email: 10000/1m
+  reset_password: 10000/1m

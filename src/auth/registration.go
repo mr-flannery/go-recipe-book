@@ -25,7 +25,7 @@ func CreateRegistrationRequest(ctx context.Context, authStore store.AuthStore, u
 		return fmt.Errorf("password validation failed: %w", err)
 	}
 
-	passwordHash, err := HashPassword(password)
+	passwordHash, err := HashPasswordContext(ctx, password)
 	if err != nil {
 		return fmt.Errorf("failed to hash password: %w", err)
 	}
@@ -137,7 +137,7 @@ func CreateSeedAdmin(ctx context.Context, authStore store.AuthStore, username, e
 		return nil
 	}
 
-	passwordHash, err := HashPassword(password)
+	passwordHash, err := HashPasswordContext(ctx, password)
 	if err != nil {
 		return fmt.Errorf("failed to hash admin password: %w", err)
 	}

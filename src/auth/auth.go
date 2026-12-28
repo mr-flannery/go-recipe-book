@@ -37,7 +37,7 @@ func Authenticate(ctx context.Context, authStore store.AuthStore, email string, 
 		return nil, fmt.Errorf("invalid email or password")
 	}
 
-	if err := VerifyPassword(password, passwordHash); err != nil {
+	if err := VerifyPasswordContext(ctx, password, passwordHash); err != nil {
 		return nil, fmt.Errorf("invalid email or password")
 	}
 

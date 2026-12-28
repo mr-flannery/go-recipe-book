@@ -60,6 +60,8 @@ func statusTitle(code int) string {
 		return "Access Denied"
 	case http.StatusNotFound:
 		return "Not Found"
+	case http.StatusTooManyRequests:
+		return "Too Many Requests"
 	case http.StatusInternalServerError:
 		return "Something Went Wrong"
 	default:

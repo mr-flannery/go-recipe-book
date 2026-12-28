@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/mr-flannery/go-recipe-book/src/config"
@@ -146,17 +147,14 @@ func GetSessionFromRequest(r *http.Request) (string, error) {
 	return cookie.Value, nil
 }
 
+// GetClientIP trusts only X-Real-IP, the header Railway documents for the client's
+// remote IP and overwrites at its edge. X-Forwarded-For is ignored on purpose:
+// Railway does not document which of its entries can be trusted. Without the edge
+// proxy (local development) the connection's own address is used.
+// https://docs.railway.com/networking/public-networking/specs-and-limits
 func GetClientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		if ip := net.ParseIP(xff); ip != nil {
-			return ip.String()
-		}
-	}
-
-	if xri := r.Header.Get("X-Real-IP"); xri != "" {
-		if ip := net.ParseIP(xri); ip != nil {
-			return ip.String()
-		}
+	if ip := net.ParseIP(strings.TrimSpace(r.Header.Get("X-Real-IP"))); ip != nil {
+		return ip.String()
 	}
 
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
