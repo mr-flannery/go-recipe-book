@@ -60,17 +60,6 @@ The file does not manage the database or any variables. Secrets are still set by
 
 To preview changes locally, install the [Railway CLI](https://docs.railway.com/cli), then run `railway login`, `railway link` and `railway config plan`.
 
-### Staging
-
-Adding the `staging` label to a pull request deploys it to the `staging` environment of the Railway project, and so does every push while it has the label. There is only one staging environment, so the last deploy wins. Emails are written to the log instead of being sent.
-
-Setup:
-1. In Railway, create an environment called `staging` by duplicating `production`. Don't deploy the staged changes before step 2 is done.
-2. In `staging`, check that `DATABASE_PUBLIC_URL` of `recipe-book` is a reference (`${{Postgres.DATABASE_PUBLIC_URL}}`). A copied plain value would point at the production database. The workflow refuses to deploy in that case.
-3. Remove `BASE_URL` in `staging` if it is set to the production address, and generate a Railway domain for `recipe-book`.
-4. Create a project token for `staging` in the Railway project settings, and save it as the GitHub secret `RAILWAY_STAGING_TOKEN`.
-5. If the database service is not called `Postgres`, set the GitHub variable `RAILWAY_DATABASE_SERVICE_NAME`.
-
 ## Dependency Updates
 
 Dependabot (`.github/dependabot.yml`) opens weekly pull requests for releases that are at least a week old. `.github/workflows/dependabot-merge.yml` merges them once CI passes, and starts the CI run on `main` that deploys them.
