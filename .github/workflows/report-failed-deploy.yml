@@ -1,0 +1,36 @@
+name: Report failed deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  # Sent by the Railway GitHub app.
+  deployment_status:
+
+permissions: {}
+
+jobs:
+  report:
+    name: Create issue
+    if: >-
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'failure') ||
+      (github.event_name == 'deployment_status' &&
+      endsWith(github.event.deployment_status.environment, 'production') &&
+      contains(fromJSON('["failure", "error"]'), github.event.deployment_status.state))
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Create issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          COMMIT: ${{ github.event.workflow_run.head_sha || github.event.deployment.sha }}
+          DETAILS_URL: ${{ github.event.workflow_run.html_url || github.event.deployment_status.target_url }}
+        run: |
+          gh issue create --assignee "$OWNER" --title "CI or deploy failed on main" \
+            --body "$COMMIT was not deployed: $DETAILS_URL"

@@ -5,7 +5,6 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -134,21 +133,23 @@ jobs:
         working-directory: railway-cli
         run: npm audit
 
-      # The deploy job is the only place that uses these, so this at least finds
-      # versions that don't install or compile.
+      # Only railway-config uses these, so this at least finds versions that don't
+      # install or compile.
       - name: Check Railway CLI and SDK
         if: always()
         run: |
           railway-cli/install.sh "$RUNNER_TEMP/bin"
           cd .railway && go vet ./...
 
-  deploy:
-    name: Deploy to Railway
+  # Railway deploys main itself once this workflow has passed ("Wait for CI"). That way,
+  # the configuration is applied before the deploy, and a failure here prevents it.
+  # Nothing in this workflow may wait for the deploy, because the deploy waits for it.
+  railway-config:
+    name: Apply Railway configuration
     runs-on: ubuntu-latest
-    needs: [browser-tests]
-    # dependabot-merge.yml starts this with workflow_dispatch.
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    concurrency: deploy
+    needs: [browser-tests, vulnerability-scan]
+    if: github.event_name == 'push'
+    concurrency: railway-config
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -170,87 +171,3 @@ jobs:
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
         run: railway config apply --yes
-
-      - name: Set Railway environment variables
-        env:
-          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-        run: |
-          set_variables() {
-            railway variables set --skip-deploys MAIL_API_KEY="${{ secrets.MAIL_API_KEY }}" --service ${{ vars.RAILWAY_SERVICE_NAME }} && \
-            railway variables set --skip-deploys MAIL_DOMAIN="${{ secrets.MAIL_DOMAIN }}" --service ${{ vars.RAILWAY_SERVICE_NAME }} && \
-            railway variables set --skip-deploys DB_ADMIN_USERNAME="${{ secrets.INITIAL_ADMIN_USERNAME }}" --service ${{ vars.RAILWAY_SERVICE_NAME }} && \
-            railway variables set --skip-deploys DB_ADMIN_EMAIL="${{ secrets.INITIAL_ADMIN_EMAIL }}" --service ${{ vars.RAILWAY_SERVICE_NAME }} && \
-            railway variables set --skip-deploys DB_ADMIN_PASSWORD="${{ secrets.INITIAL_ADMIN_PASSWORD }}" --service ${{ vars.RAILWAY_SERVICE_NAME }} && \
-            railway variables set --skip-deploys RAILWAY_DEPLOYMENT_DRAINING_SECONDS="30" --service ${{ vars.RAILWAY_SERVICE_NAME }} && \
-            railway variables set --skip-deploys OTEL_SERVICE_NAME="recipe-book" --service ${{ vars.RAILWAY_SERVICE_NAME }} && \
-            railway variables set --skip-deploys OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf" --service ${{ vars.RAILWAY_SERVICE_NAME }} && \
-            railway variables set --skip-deploys OTEL_EXPORTER_OTLP_ENDPOINT="https://api.eu1.honeycomb.io" --service ${{ vars.RAILWAY_SERVICE_NAME }} && \
-            railway variables set --skip-deploys OTEL_EXPORTER_OTLP_HEADERS="x-honeycomb-team=${{ secrets.HONEYCOMB_API_KEY }}" --service ${{ vars.RAILWAY_SERVICE_NAME }} && \
-            railway variables set --skip-deploys API_ENCRYPTION_KEY="${{ secrets.API_ENCRYPTION_KEY }}" --service ${{ vars.RAILWAY_SERVICE_NAME }} && \
-            railway variables set --skip-deploys OPENROUTER_API_KEY="${{ secrets.OPENROUTER_API_KEY }}" --service ${{ vars.RAILWAY_SERVICE_NAME }} && \
-            { [ -z "${{ secrets.YOUTUBE_API_KEY }}" ] || railway variables set --skip-deploys YOUTUBE_API_KEY="${{ secrets.YOUTUBE_API_KEY }}" --service ${{ vars.RAILWAY_SERVICE_NAME }}; } && \
-            railway variables set --skip-deploys COMMIT_HASH="${{ github.sha }}" --service ${{ vars.RAILWAY_SERVICE_NAME }}
-          }
-          
-          MAX_ATTEMPTS=3
-          DELAY=10
-          
-          for attempt in $(seq 1 $MAX_ATTEMPTS); do
-            echo "Setting variables attempt $attempt of $MAX_ATTEMPTS"
-            
-            if set_variables; then
-              echo "Variables set successfully"
-              exit 0
-            fi
-            
-            if [ $attempt -lt $MAX_ATTEMPTS ]; then
-              echo "Failed to set variables. Waiting ${DELAY}s before retry..."
-              sleep $DELAY
-              DELAY=$((DELAY * 2))
-            fi
-          done
-          
-          echo "Failed to set variables after $MAX_ATTEMPTS attempts"
-          exit 1
-
-      - name: Deploy to Railway
-        env:
-          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-        run: |
-          MAX_ATTEMPTS=5
-          DELAY=60
-          
-          for attempt in $(seq 1 $MAX_ATTEMPTS); do
-            echo "Deployment attempt $attempt of $MAX_ATTEMPTS"
-            
-            if output=$(railway up --verbose --service ${{ vars.RAILWAY_SERVICE_NAME }} 2>&1); then
-              echo "Deployment successful"
-              echo "$output"
-              exit 0
-            fi
-            
-            exit_code=$?
-            echo "Deployment failed (exit code: $exit_code)"
-            echo "Output:"
-            echo "$output"
-            
-            if echo "$output" | grep -qi "rate limit"; then
-              if [ $attempt -lt $MAX_ATTEMPTS ]; then
-                echo "Rate limited. Waiting ${DELAY}s before retry..."
-                sleep $DELAY
-                DELAY=$((DELAY * 2))
-                if [ $DELAY -gt 480 ]; then
-                  DELAY=480
-                fi
-              else
-                echo "Max retry attempts reached"
-                exit 1
-              fi
-            else
-              echo "Non-rate-limit error, failing immediately"
-              exit 1
-            fi
-          done
-          
-          echo "Deployment failed after $MAX_ATTEMPTS attempts"
-          exit 1

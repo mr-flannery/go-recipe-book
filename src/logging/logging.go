@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mr-flannery/go-recipe-book/src/utils"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -200,7 +201,7 @@ func GetEnvContext() map[string]any {
 	envContextOnce.Do(func() {
 		envContext = map[string]any{
 			"service.name":    getEnvOrDefault("OTEL_SERVICE_NAME", "recipe-book"),
-			"service.version": getEnvOrDefault("RAILWAY_GIT_COMMIT_SHA", getEnvOrDefault("GIT_COMMIT", "unknown")),
+			"service.version": utils.GetCommitHash(),
 			"environment":     getEnvOrDefault("RAILWAY_ENVIRONMENT", getEnvOrDefault("ENVIRONMENT", "development")),
 		}
 
