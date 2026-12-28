@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/mr-flannery/go-recipe-book/src/frontend"
 	"github.com/mr-flannery/go-recipe-book/src/markdown"
 	"github.com/mr-flannery/go-recipe-book/src/models"
 	"github.com/mr-flannery/go-recipe-book/src/utils"
@@ -34,6 +35,7 @@ func stylesheetForTheme(theme string) string {
 
 var funcMap = template.FuncMap{
 	"stylesheet": stylesheetForTheme,
+	"npmAsset":   frontend.AssetURL,
 	"dict": func(values ...any) map[string]any {
 		if len(values)%2 != 0 {
 			panic("dict requires even number of arguments")

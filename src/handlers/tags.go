@@ -51,8 +51,8 @@ func (h *Handler) SearchUserTagsHandler(w http.ResponseWriter, r *http.Request) 
 	ctx := r.Context()
 	query := r.URL.Query().Get("q")
 
-	user, err := auth.GetUserBySession(ctx, h.AuthStore, r)
-	if err != nil {
+	user := auth.GetUserFromContext(ctx)
+	if user == nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
 		json.NewEncoder(w).Encode(TagResponse{Success: false, Error: "Unauthorized"})
@@ -96,8 +96,8 @@ func (h *Handler) AddTagToRecipeHandler(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	user, err := auth.GetUserBySession(ctx, h.AuthStore, r)
-	if err != nil {
+	user := auth.GetUserFromContext(ctx)
+	if user == nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
 		json.NewEncoder(w).Encode(TagResponse{Success: false, Error: "Unauthorized"})
@@ -196,8 +196,8 @@ func (h *Handler) RemoveTagFromRecipeHandler(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	user, err := auth.GetUserBySession(ctx, h.AuthStore, r)
-	if err != nil {
+	user := auth.GetUserFromContext(ctx)
+	if user == nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
 		json.NewEncoder(w).Encode(TagResponse{Success: false, Error: "Unauthorized"})
@@ -261,8 +261,8 @@ func (h *Handler) AddUserTagToRecipeHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	user, err := auth.GetUserBySession(ctx, h.AuthStore, r)
-	if err != nil {
+	user := auth.GetUserFromContext(ctx)
+	if user == nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
 		json.NewEncoder(w).Encode(TagResponse{Success: false, Error: "Unauthorized"})
@@ -330,8 +330,8 @@ func (h *Handler) RemoveUserTagHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, err := auth.GetUserBySession(ctx, h.AuthStore, r)
-	if err != nil {
+	user := auth.GetUserFromContext(ctx)
+	if user == nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
 		json.NewEncoder(w).Encode(TagResponse{Success: false, Error: "Unauthorized"})

@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:15
+    image: postgres:17 # Same major version as production, see docs/postgres-upgrade.md
     environment:
       POSTGRES_USER: recipeuser
       POSTGRES_PASSWORD: recipepass
@@ -8,7 +8,7 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata17:/var/lib/postgresql/data
     profiles: ["dev", "ci"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U recipeuser -d recipebook"]
@@ -47,4 +47,4 @@ services:
     profiles: ["ci"]
 
 volumes:
-  pgdata:
+  pgdata17:

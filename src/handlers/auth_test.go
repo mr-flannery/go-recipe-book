@@ -872,12 +872,6 @@ func TestApproveRegistrationHandler_SendsApprovalEmailOnSuccess(t *testing.T) {
 	}
 
 	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return &store.Session{ID: sessionID, UserID: 1}, nil
-		},
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{ID: 1, Username: "admin", IsAdmin: true}, nil
-		},
 		GetPendingRegistrationsFunc: func(ctx context.Context) ([]store.RegistrationRequest, error) {
 			return []store.RegistrationRequest{
 				{ID: 1, Username: "newuser", Email: "new@example.com", Status: "pending"},
@@ -898,7 +892,6 @@ func TestApproveRegistrationHandler_SendsApprovalEmailOnSuccess(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/admin/registrations/1/approve", nil)
 	req.SetPathValue("id", "1")
-	req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
 	userInfo := &auth.UserInfo{IsLoggedIn: true, IsAdmin: true, UserID: 1, Username: "admin"}
 	req = req.WithContext(auth.ContextWithUserInfo(req.Context(), userInfo))
 	rec := httptest.NewRecorder()
@@ -926,12 +919,6 @@ func TestApproveRegistrationHandler_SucceedsEvenWhenEmailFails(t *testing.T) {
 	}
 
 	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return &store.Session{ID: sessionID, UserID: 1}, nil
-		},
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{ID: 1, Username: "admin", IsAdmin: true}, nil
-		},
 		GetPendingRegistrationsFunc: func(ctx context.Context) ([]store.RegistrationRequest, error) {
 			return []store.RegistrationRequest{
 				{ID: 1, Username: "newuser", Email: "new@example.com", Status: "pending"},
@@ -952,7 +939,6 @@ func TestApproveRegistrationHandler_SucceedsEvenWhenEmailFails(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/admin/registrations/1/approve", nil)
 	req.SetPathValue("id", "1")
-	req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
 	userInfo := &auth.UserInfo{IsLoggedIn: true, IsAdmin: true, UserID: 1, Username: "admin"}
 	req = req.WithContext(auth.ContextWithUserInfo(req.Context(), userInfo))
 	rec := httptest.NewRecorder()

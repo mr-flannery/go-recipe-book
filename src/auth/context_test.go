@@ -28,7 +28,7 @@ func TestUserContextMiddleware_PopulatesContextWhenSessionIsValid(t *testing.T) 
 	}
 	mockPrefsStore := &mocks.MockUserPreferencesStore{
 		GetFunc: func(ctx context.Context, userID int) (*models.UserPreferences, error) {
-			return &models.UserPreferences{Theme: models.ThemeEditorial}, nil
+			return &models.UserPreferences{Theme: models.ThemeEditorial, PageSize: 50, ViewMode: models.ViewModeList}, nil
 		},
 	}
 
@@ -61,8 +61,16 @@ func TestUserContextMiddleware_PopulatesContextWhenSessionIsValid(t *testing.T) 
 	if capturedUserInfo.UserID != 1 {
 		t.Errorf("expected UserID 1, got %d", capturedUserInfo.UserID)
 	}
-	if capturedUserInfo.Theme != models.ThemeEditorial{
+	if capturedUserInfo.Theme != models.ThemeEditorial {
 		t.Errorf("expected theme '%s', got %s", models.ThemeEditorial, capturedUserInfo.Theme)
+	}
+
+	if capturedUserInfo.PageSize != 50 {
+		t.Errorf("expected page size 50, got %d", capturedUserInfo.PageSize)
+	}
+
+	if capturedUserInfo.ViewMode != models.ViewModeList {
+		t.Errorf("expected view mode '%s', got %s", models.ViewModeList, capturedUserInfo.ViewMode)
 	}
 }
 

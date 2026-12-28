@@ -1,0 +1,96 @@
+# Version updates skip releases that are less than a week old, because compromised
+# packages are usually discovered within days. Security updates ignore the cooldown.
+# dependabot-merge.yml relies on the "routine-" prefix: it only merges those groups, and
+# assigns every other pull request to the repository owner. Never use it for security updates.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    # Includes indirect dependencies, which are skipped by default.
+    allow:
+      - dependency-type: all
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      routine-minor:
+        update-types: [minor, patch]
+      routine-major:
+        update-types: [major]
+
+  - package-ecosystem: gomod
+    directory: /.railway
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      routine:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /src/frontend
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      routine-minor:
+        update-types: [minor, patch]
+      routine-major:
+        update-types: [major]
+
+  - package-ecosystem: npm
+    directory: /railway-cli
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      routine-minor:
+        update-types: [minor, patch]
+      routine-major:
+        update-types: [major]
+
+  - package-ecosystem: npm
+    directory: /browser-tests
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      routine-minor:
+        update-types: [minor, patch]
+      routine-major:
+        update-types: [major]
+
+  - package-ecosystem: pip
+    directory: /yt-dlp
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      routine:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      routine:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

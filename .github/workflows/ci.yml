@@ -7,26 +7,31 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   unit-and-integration-tests:
     name: All Tests (unit and integration) with Coverage
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Create config.yaml from template
         run: cp config.yaml.tmpl config.yaml
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: "1.24"
+          go-version-file: go.mod
 
       - name: Run all tests with coverage
         run: go test -v -race -coverprofile=coverage.out -covermode=atomic ./...
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-report
           path: coverage.out
@@ -36,25 +41,27 @@ jobs:
     runs-on: ubuntu-latest
     needs: [unit-and-integration-tests]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Create config.yaml from template
         run: cp config.yaml.tmpl config.yaml
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: "1.24"
+          go-version-file: go.mod
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "20"
 
       - name: Install Playwright dependencies
         working-directory: browser-tests
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npx playwright install --with-deps chromium firefox webkit
 
       - name: Start services with Docker Compose
@@ -81,7 +88,7 @@ jobs:
 
       - name: Upload browser test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: browser-test-results
           path: |
@@ -93,22 +100,70 @@ jobs:
         if: always()
         run: docker compose --profile ci down
 
+  vulnerability-scan:
+    name: Vulnerability Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      # Only fails for vulnerabilities in code that is actually called.
+      - name: Scan Go dependencies
+        if: always()
+        run: go tool govulncheck ./...
+
+      - name: Scan browser libraries
+        if: always()
+        working-directory: src/frontend
+        run: npm audit
+
+      - name: Scan browser test dependencies
+        if: always()
+        working-directory: browser-tests
+        run: npm audit
+
+      - name: Scan Railway CLI
+        if: always()
+        working-directory: railway-cli
+        run: npm audit
+
+      # The deploy job is the only place that uses these, so this at least finds
+      # versions that don't install or compile.
+      - name: Check Railway CLI and SDK
+        if: always()
+        run: |
+          railway-cli/install.sh "$RUNNER_TEMP/bin"
+          cd .railway && go vet ./...
+
   deploy:
     name: Deploy to Railway
     runs-on: ubuntu-latest
     needs: [browser-tests]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    # dependabot-merge.yml starts this with workflow_dispatch.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    concurrency: deploy
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: "1.24"
+          go-version-file: go.mod
           cache-dependency-path: .railway/go.sum
 
       - name: Install Railway CLI
-        run: npm install -g @railway/cli@5.91.2
+        run: |
+          railway-cli/install.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       # Fails instead of deleting anything, because --confirm-destructive is not set.
       - name: Apply Railway configuration

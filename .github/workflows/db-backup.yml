@@ -5,6 +5,12 @@ on:
     - cron: "0 3 * * *" # Daily at 3 AM UTC
   workflow_dispatch: # Allow manual trigger
 
+permissions: {}
+
+env:
+  # pg_dump refuses to dump a server with a newer major version than its own.
+  PG_IMAGE: postgres:17-alpine
+
 jobs:
   backup:
     name: Backup PostgreSQL Database
@@ -13,8 +19,6 @@ jobs:
       - name: Create backup
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          # pg_dump refuses to dump a server with a newer major version than its own.
-          PG_IMAGE: postgres:18-alpine
         run: |
           set -euo pipefail
           : "${DATABASE_URL:?repository secret DATABASE_URL is not set}"
@@ -44,3 +48,16 @@ jobs:
           : "${S3_BUCKET:?repository variable BACKUP_S3_BUCKET is not set}"
           aws s3 cp "$FILENAME" "s3://${S3_BUCKET}/db-backups/$FILENAME"
           echo "Uploaded $FILENAME to s3://${S3_BUCKET}/db-backups/"
+
+      # Runs last, so that the backup is stored either way.
+      - name: Check that the repository uses the production version
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          production=$(docker run --rm -e DATABASE_URL "$PG_IMAGE" sh -c 'psql "$DATABASE_URL" -Atc "SHOW server_version_num"')
+          major=$((production / 10000))
+          if [ "$PG_IMAGE" != "postgres:$major-alpine" ]; then
+            echo "::error::Production runs Postgres $major, but the repository uses $PG_IMAGE. See docs/postgres-upgrade.md"
+            exit 1
+          fi

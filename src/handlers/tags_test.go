@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/mr-flannery/go-recipe-book/src/models"
-	"github.com/mr-flannery/go-recipe-book/src/store"
 	"github.com/mr-flannery/go-recipe-book/src/store/mocks"
 )
 
@@ -100,13 +99,7 @@ func TestSearchTagsHandler_SearchesTagsByQuery(t *testing.T) {
 
 func TestSearchUserTagsHandler_SearchesUserSpecificTags(t *testing.T) {
 	t.Run("returns unauthorized when session is invalid", func(t *testing.T) {
-		mockAuthStore := &mocks.MockAuthStore{
-			GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-				return nil, errors.New("session not found")
-			},
-		}
-
-		h := &Handler{AuthStore: mockAuthStore}
+		h := &Handler{}
 		req := httptest.NewRequest(http.MethodGet, "/api/tags/user/search?q=test", nil)
 		rec := httptest.NewRecorder()
 
@@ -118,23 +111,15 @@ func TestSearchUserTagsHandler_SearchesUserSpecificTags(t *testing.T) {
 	})
 
 	t.Run("returns matching user tags when authenticated", func(t *testing.T) {
-		mockAuthStore := &mocks.MockAuthStore{
-			GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-				return &store.Session{ID: sessionID, UserID: 1}, nil
-			},
-			GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-				return &store.AuthUser{ID: userID, Username: "testuser"}, nil
-			},
-		}
 		mockUserTagStore := &mocks.MockUserTagStore{
 			SearchFunc: func(ctx context.Context, userID int, query string) ([]string, error) {
 				return []string{"favorite", "family"}, nil
 			},
 		}
 
-		h := &Handler{AuthStore: mockAuthStore, UserTagStore: mockUserTagStore}
+		h := &Handler{UserTagStore: mockUserTagStore}
 		req := httptest.NewRequest(http.MethodGet, "/api/tags/user/search?q=fa", nil)
-		req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+		req = withUser(req, 1, "testuser")
 		rec := httptest.NewRecorder()
 
 		h.SearchUserTagsHandler(rec, req)
@@ -180,13 +165,7 @@ func TestAddTagToRecipeHandler_AddsTagToRecipe(t *testing.T) {
 	})
 
 	t.Run("returns unauthorized when session is invalid", func(t *testing.T) {
-		mockAuthStore := &mocks.MockAuthStore{
-			GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-				return nil, errors.New("session not found")
-			},
-		}
-
-		h := &Handler{AuthStore: mockAuthStore}
+		h := &Handler{}
 		req := httptest.NewRequest(http.MethodPost, "/recipes/1/tags", nil)
 		req.SetPathValue("id", "1")
 		rec := httptest.NewRecorder()
@@ -199,24 +178,16 @@ func TestAddTagToRecipeHandler_AddsTagToRecipe(t *testing.T) {
 	})
 
 	t.Run("returns not found when recipe does not exist", func(t *testing.T) {
-		mockAuthStore := &mocks.MockAuthStore{
-			GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-				return &store.Session{ID: sessionID, UserID: 1}, nil
-			},
-			GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-				return &store.AuthUser{ID: userID, Username: "testuser"}, nil
-			},
-		}
 		mockRecipeStore := &mocks.MockRecipeStore{
 			GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
 				return models.Recipe{}, errors.New("not found")
 			},
 		}
 
-		h := &Handler{AuthStore: mockAuthStore, RecipeStore: mockRecipeStore}
+		h := &Handler{RecipeStore: mockRecipeStore}
 		req := httptest.NewRequest(http.MethodPost, "/recipes/999/tags", nil)
 		req.SetPathValue("id", "999")
-		req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+		req = withUser(req, 1, "testuser")
 		rec := httptest.NewRecorder()
 
 		h.AddTagToRecipeHandler(rec, req)
@@ -227,24 +198,16 @@ func TestAddTagToRecipeHandler_AddsTagToRecipe(t *testing.T) {
 	})
 
 	t.Run("returns forbidden when user is not the recipe author", func(t *testing.T) {
-		mockAuthStore := &mocks.MockAuthStore{
-			GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-				return &store.Session{ID: sessionID, UserID: 2}, nil
-			},
-			GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-				return &store.AuthUser{ID: userID, Username: "testuser"}, nil
-			},
-		}
 		mockRecipeStore := &mocks.MockRecipeStore{
 			GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
 				return models.Recipe{ID: 1, AuthorID: 1}, nil
 			},
 		}
 
-		h := &Handler{AuthStore: mockAuthStore, RecipeStore: mockRecipeStore}
+		h := &Handler{RecipeStore: mockRecipeStore}
 		req := httptest.NewRequest(http.MethodPost, "/recipes/1/tags", nil)
 		req.SetPathValue("id", "1")
-		req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+		req = withUser(req, 2, "testuser")
 		rec := httptest.NewRecorder()
 
 		h.AddTagToRecipeHandler(rec, req)
@@ -255,27 +218,19 @@ func TestAddTagToRecipeHandler_AddsTagToRecipe(t *testing.T) {
 	})
 
 	t.Run("returns error when tag name is empty", func(t *testing.T) {
-		mockAuthStore := &mocks.MockAuthStore{
-			GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-				return &store.Session{ID: sessionID, UserID: 1}, nil
-			},
-			GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-				return &store.AuthUser{ID: userID, Username: "testuser"}, nil
-			},
-		}
 		mockRecipeStore := &mocks.MockRecipeStore{
 			GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
 				return models.Recipe{ID: 1, AuthorID: 1}, nil
 			},
 		}
 
-		h := &Handler{AuthStore: mockAuthStore, RecipeStore: mockRecipeStore}
+		h := &Handler{RecipeStore: mockRecipeStore}
 		form := url.Values{}
 		form.Add("tag", "")
 		req := httptest.NewRequest(http.MethodPost, "/recipes/1/tags", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.SetPathValue("id", "1")
-		req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+		req = withUser(req, 1, "testuser")
 		rec := httptest.NewRecorder()
 
 		h.AddTagToRecipeHandler(rec, req)
@@ -286,14 +241,6 @@ func TestAddTagToRecipeHandler_AddsTagToRecipe(t *testing.T) {
 	})
 
 	t.Run("adds tag and returns success when all checks pass", func(t *testing.T) {
-		mockAuthStore := &mocks.MockAuthStore{
-			GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-				return &store.Session{ID: sessionID, UserID: 1}, nil
-			},
-			GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-				return &store.AuthUser{ID: userID, Username: "testuser"}, nil
-			},
-		}
 		mockRecipeStore := &mocks.MockRecipeStore{
 			GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
 				return models.Recipe{ID: 1, AuthorID: 1}, nil
@@ -309,7 +256,6 @@ func TestAddTagToRecipeHandler_AddsTagToRecipe(t *testing.T) {
 		}
 
 		h := &Handler{
-			AuthStore:   mockAuthStore,
 			RecipeStore: mockRecipeStore,
 			TagStore:    mockTagStore,
 		}
@@ -318,7 +264,7 @@ func TestAddTagToRecipeHandler_AddsTagToRecipe(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/recipes/1/tags", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.SetPathValue("id", "1")
-		req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+		req = withUser(req, 1, "testuser")
 		rec := httptest.NewRecorder()
 
 		h.AddTagToRecipeHandler(rec, req)
@@ -351,14 +297,6 @@ func TestRemoveTagFromRecipeHandler_RemovesTagFromRecipe(t *testing.T) {
 	})
 
 	t.Run("removes tag and returns success when authorized", func(t *testing.T) {
-		mockAuthStore := &mocks.MockAuthStore{
-			GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-				return &store.Session{ID: sessionID, UserID: 1}, nil
-			},
-			GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-				return &store.AuthUser{ID: userID, Username: "testuser"}, nil
-			},
-		}
 		mockRecipeStore := &mocks.MockRecipeStore{
 			GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
 				return models.Recipe{ID: 1, AuthorID: 1}, nil
@@ -371,14 +309,13 @@ func TestRemoveTagFromRecipeHandler_RemovesTagFromRecipe(t *testing.T) {
 		}
 
 		h := &Handler{
-			AuthStore:   mockAuthStore,
 			RecipeStore: mockRecipeStore,
 			TagStore:    mockTagStore,
 		}
 		req := httptest.NewRequest(http.MethodDelete, "/recipes/1/tags/5", nil)
 		req.SetPathValue("id", "1")
 		req.SetPathValue("tagId", "5")
-		req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+		req = withUser(req, 1, "testuser")
 		rec := httptest.NewRecorder()
 
 		h.RemoveTagFromRecipeHandler(rec, req)
@@ -397,14 +334,6 @@ func TestRemoveTagFromRecipeHandler_RemovesTagFromRecipe(t *testing.T) {
 
 func TestAddUserTagToRecipeHandler_AddsPersonalTagToRecipe(t *testing.T) {
 	t.Run("adds user tag and returns success when authenticated", func(t *testing.T) {
-		mockAuthStore := &mocks.MockAuthStore{
-			GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-				return &store.Session{ID: sessionID, UserID: 1}, nil
-			},
-			GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-				return &store.AuthUser{ID: userID, Username: "testuser"}, nil
-			},
-		}
 		mockRecipeStore := &mocks.MockRecipeStore{
 			GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
 				return models.Recipe{ID: 1, AuthorID: 2}, nil
@@ -417,7 +346,6 @@ func TestAddUserTagToRecipeHandler_AddsPersonalTagToRecipe(t *testing.T) {
 		}
 
 		h := &Handler{
-			AuthStore:    mockAuthStore,
 			RecipeStore:  mockRecipeStore,
 			UserTagStore: mockUserTagStore,
 		}
@@ -426,7 +354,7 @@ func TestAddUserTagToRecipeHandler_AddsPersonalTagToRecipe(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/recipes/1/user-tags", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.SetPathValue("id", "1")
-		req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+		req = withUser(req, 1, "testuser")
 		rec := httptest.NewRecorder()
 
 		h.AddUserTagToRecipeHandler(rec, req)
@@ -452,14 +380,6 @@ func TestRemoveUserTagHandler_RemovesPersonalTagFromRecipe(t *testing.T) {
 	})
 
 	t.Run("removes user tag and returns success when authenticated", func(t *testing.T) {
-		mockAuthStore := &mocks.MockAuthStore{
-			GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-				return &store.Session{ID: sessionID, UserID: 1}, nil
-			},
-			GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-				return &store.AuthUser{ID: userID, Username: "testuser"}, nil
-			},
-		}
 		var removedUserID, removedTagID int
 		mockUserTagStore := &mocks.MockUserTagStore{
 			RemoveFunc: func(ctx context.Context, userID, tagID int) error {
@@ -470,12 +390,11 @@ func TestRemoveUserTagHandler_RemovesPersonalTagFromRecipe(t *testing.T) {
 		}
 
 		h := &Handler{
-			AuthStore:    mockAuthStore,
 			UserTagStore: mockUserTagStore,
 		}
 		req := httptest.NewRequest(http.MethodDelete, "/user-tags/10", nil)
 		req.SetPathValue("tagId", "10")
-		req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+		req = withUser(req, 1, "testuser")
 		rec := httptest.NewRecorder()
 
 		h.RemoveUserTagHandler(rec, req)

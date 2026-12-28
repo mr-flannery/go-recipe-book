@@ -50,7 +50,11 @@ func TestCommentStore_GetByRecipeID_ReturnsCommentsForRecipe(t *testing.T) {
 	}
 
 	if len(comments) != 2 {
-		t.Errorf("expected 2 comments, got %d", len(comments))
+		t.Fatalf("expected 2 comments, got %d", len(comments))
+	}
+
+	if comments[0].AuthorUsername != "testuser" {
+		t.Errorf("expected author 'testuser', got '%s'", comments[0].AuthorUsername)
 	}
 }
 

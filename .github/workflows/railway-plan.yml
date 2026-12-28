@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - ".railway/**"
+      - "railway-cli/**"
       - ".github/workflows/railway-plan.yml"
 
 permissions:
@@ -13,20 +14,26 @@ permissions:
 jobs:
   plan:
     name: Preview Railway changes
-    # Forks don't receive the token.
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    # Forks and Dependabot don't receive the token.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: "1.24"
+          go-version-file: go.mod
           cache-dependency-path: .railway/go.sum
 
       - name: Install Railway CLI
-        run: npm install -g @railway/cli@5.91.2
+        run: |
+          railway-cli/install.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - name: Plan
         env:

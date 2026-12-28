@@ -33,10 +33,12 @@ The browser tests exceed the defaults. `docker-compose.yml` and `config.yaml.tmp
 `.github/workflows/db-backup.yml` dumps the production database daily at 03:00 UTC and uploads it to `s3://<BACKUP_S3_BUCKET>/db-backups/backup-<timestamp>.sql.gz`. It can also be started manually from the Actions tab. The workflow does not delete old backups.
 
 Required repository settings in GitHub:
-- Secrets: `DATABASE_URL` (the public Railway connection URL, because `*.railway.internal` is not reachable from GitHub), `BACKUP_AWS_ACCESS_KEY_ID`, `BACKUP_AWS_SECRET_ACCESS_KEY`
+- Secrets: `DATABASE_URL` (the public Railway connection URL, because `*.railway.internal` is not reachable from GitHub), `BACKUP_AWS_ACCESS_KEY_ID`, `BACKUP_AWS_SECRET_ACCESS_KEY` (needs `s3:PutObject`, `s3:GetObject` and `s3:ListBucket`)
 - Variables: `BACKUP_S3_BUCKET`, `BACKUP_AWS_REGION` (default: `eu-central-1`)
 
-`PG_IMAGE` in the workflow must have at least the major version of the production server, otherwise `pg_dump` aborts and the run fails.
+`PG_IMAGE` in the workflow must have the major version of the production server, otherwise the run fails.
+
+`.github/workflows/db-restore-test.yml` restores the latest backup into a temporary database every week and starts the app against it.
 
 ### Restore
 Restore into an empty database before starting the app against it, because the app creates the tables on startup.
@@ -57,6 +59,28 @@ The dump sets `transaction_timeout`, which Postgres 16 and older reject, so `sed
 The file does not manage the database or any variables. Secrets are still set by the deploy job.
 
 To preview changes locally, install the [Railway CLI](https://docs.railway.com/cli), then run `railway login`, `railway link` and `railway config plan`.
+
+## Dependency Updates
+
+Dependabot (`.github/dependabot.yml`) opens weekly pull requests for releases that are at least a week old. `.github/workflows/dependabot-merge.yml` merges them once CI passes, and starts the CI run on `main` that deploys them.
+
+These pull requests are assigned to the repository owner instead, which sends a notification:
+
+- Security updates. Dependabot opens them as soon as a fixed version exists, even if it is less than a week old. Left alone, the weekly update includes the fix once it is old enough.
+- GitHub Actions updates, because CI doesn't test the deploy job. Actions must be pinned to a full commit SHA.
+- Updates that fail CI, which includes a vulnerability scan (`govulncheck` and `npm audit`). The scan blocks every pull request until the affected dependency is updated.
+
+If the CI run or deploy on `main` fails after a merge, an issue is created. This matters most for the Railway CLI (`railway-cli/`) and SDK (`.railway/go.mod`), because CI only checks that they install and compile.
+
+The browser libraries are npm packages in `src/frontend`. The Docker build copies the files listed there to `src/static/npm`, and `make dev` and `make run` do the same locally, which requires Node.js.
+
+Postgres is not covered, see [docs/postgres-upgrade.md](docs/postgres-upgrade.md).
+
+If YouTube downloads break and a newer yt-dlp fixes them, set the version in `yt-dlp/requirements.in` and run this in `yt-dlp/` instead of waiting:
+
+```sh
+pip-compile --generate-hashes --strip-extras requirements.in
+```
 
 ## Development
 

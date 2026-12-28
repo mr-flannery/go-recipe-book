@@ -72,3 +72,6 @@ config.yaml
 
 # misc/random
 recipes2.json
+
+# Copied from npm packages, see src/frontend
+/src/static/npm/
