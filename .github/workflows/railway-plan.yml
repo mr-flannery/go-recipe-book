@@ -1,0 +1,41 @@
+name: Railway plan
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".railway/**"
+      - ".github/workflows/railway-plan.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Preview Railway changes
+    # Forks don't receive the token.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: .railway/go.sum
+
+      - name: Install Railway CLI
+        run: npm install -g @railway/cli@5.91.2
+
+      - name: Plan
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          NO_COLOR: "1"
+        run: |
+          set -o pipefail
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          railway config plan --verbose 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || status=$?
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          exit $status

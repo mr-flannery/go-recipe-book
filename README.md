@@ -48,6 +48,16 @@ gunzip -c "$FILENAME" | sed '/^SET transaction_timeout/d' | psql --single-transa
 
 The dump sets `transaction_timeout`, which Postgres 16 and older reject, so `sed` removes it. If `psql` reports `invalid command \restrict`, update it to a current minor release.
 
+## Railway Configuration
+
+`.railway/railway.go` defines the build, health check and restart settings of the `recipe-book` service. Railway does not read it during deploys. Instead:
+- Pull requests that change `.railway/` run `railway config plan`, which shows the changes in the summary of the "Railway plan" workflow.
+- The deploy job in `ci.yml` runs `railway config apply` before `railway up`. This also reverts dashboard changes to these settings.
+
+The file does not manage the database or any variables. Secrets are still set by the deploy job.
+
+To preview changes locally, install the [Railway CLI](https://docs.railway.com/cli), then run `railway login`, `railway link` and `railway config plan`.
+
 ## Development
 
 ### Live Reloading with Air
