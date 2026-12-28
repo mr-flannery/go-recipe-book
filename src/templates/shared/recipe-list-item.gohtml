@@ -1,8 +1,8 @@
 {{define "recipe-list-item"}}
 <div class="recipe-list-item" onclick="navigateToRecipe(event, {{.Recipe.ID}})" style="cursor: pointer;">
     <div class="recipe-list-thumbnail">
-        {{if .Recipe.ImageBase64}}
-        <img src="data:image/jpeg;base64,{{.Recipe.ImageBase64}}" alt="{{.Recipe.Title}}" class="recipe-thumbnail-img">
+        {{if .Recipe.ThumbnailURL}}
+        <img src="{{.Recipe.ThumbnailURL}}" loading="lazy" alt="{{.Recipe.Title}}" class="recipe-thumbnail-img">
         {{else}}
         <div class="recipe-thumbnail-placeholder">No Image</div>
         {{end}}

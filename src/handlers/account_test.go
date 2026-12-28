@@ -252,7 +252,7 @@ func TestExportUserDataHandler_ExportsUserDataAsJSON(t *testing.T) {
 	}
 
 	mockRecipeStore := &mocks.MockRecipeStore{
-		GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.Recipe, error) {
+		GetByAuthorIDFunc: func(ctx context.Context, authorID int) ([]models.Recipe, error) {
 			return []models.Recipe{
 				{
 					ID:             1,
@@ -377,7 +377,7 @@ func TestExportUserDataHandler_HandlesEmptyData(t *testing.T) {
 	}
 
 	mockRecipeStore := &mocks.MockRecipeStore{
-		GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.Recipe, error) {
+		GetByAuthorIDFunc: func(ctx context.Context, authorID int) ([]models.Recipe, error) {
 			return []models.Recipe{}, nil
 		},
 	}

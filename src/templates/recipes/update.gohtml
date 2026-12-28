@@ -38,9 +38,9 @@
 
                 <div class="form-group">
                     <label for="image">Recipe Image</label>
-                    {{if .Recipe.ImageBase64}}
+                    {{if .Recipe.ImageURL}}
                     <div id="current-image-container" class="current-image">
-                        <img id="current-image" src="data:image/jpeg;base64,{{.Recipe.ImageBase64}}" alt="Current recipe image">
+                        <img id="current-image" src="{{.Recipe.ImageURL}}" alt="Current recipe image">
                         <div class="help-text">Current image - click "Change Image" to replace or crop</div>
                         <button type="button" id="change-image-btn" class="btn" style="margin-top: 10px;">Change Image</button>
                         <button type="button" id="crop-existing-btn" class="btn" style="margin-top: 10px;">Crop Current Image</button>
@@ -48,8 +48,8 @@
                     {{else}}
                     <div id="current-image-container" style="padding: 20px; border: 1px dashed var(--rule); color: var(--muted);">No current image</div>
                     {{end}}
-                    <input type="file" id="image" name="image" accept="image/*" style="margin-top: 15px; {{if .Recipe.ImageBase64}}display: none;{{end}}">
-                    <div id="upload-help" class="help-text" {{if .Recipe.ImageBase64}}style="display: none;"{{end}}>Upload an image of your finished dish (optional)</div>
+                    <input type="file" id="image" name="image" accept="image/*" style="margin-top: 15px; {{if .Recipe.ImageURL}}display: none;{{end}}">
+                    <div id="upload-help" class="help-text" {{if .Recipe.ImageURL}}style="display: none;"{{end}}>Upload an image of your finished dish (optional)</div>
                     
                     <div id="image-preview-section" class="image-preview-section">
                         <div id="preview-container" class="preview-container" style="display: none;">

@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mr-flannery/go-recipe-book/src/auth"
+	"github.com/mr-flannery/go-recipe-book/src/models"
 	"github.com/mr-flannery/go-recipe-book/src/store"
 )
 
@@ -97,5 +99,55 @@ func TestJobStatusFragment_ShowsQueuedWhenPendingWithoutRetry(t *testing.T) {
 	}
 	if strings.Contains(html, "Retry Now") {
 		t.Error("expected no retry button for a freshly queued job")
+	}
+}
+
+func TestRecipeTemplates_LinkToImageEndpointWhenRecipeHasImage(t *testing.T) {
+	updatedAt := time.UnixMicro(1000)
+	listItem := map[string]any{"Recipe": models.RecipeListItem{ID: 7, Title: "Soup", ImageUpdatedAt: &updatedAt}}
+	page := map[string]any{
+		"Recipe":     models.Recipe{ID: 7, Title: "Soup", ImageUpdatedAt: &updatedAt},
+		"UserInfo":   &auth.UserInfo{},
+		"IsAuthor":   false,
+		"IsLoggedIn": false,
+		"Comments":   []string{},
+		"UserTags":   nil,
+	}
+
+	tests := []struct {
+		template string
+		data     any
+		wantSrc  string
+	}{
+		{"recipe-card", listItem, `src="/recipes/7/image?v=1000&amp;size=thumb"`},
+		{"recipe-list-item", listItem, `src="/recipes/7/image?v=1000&amp;size=thumb"`},
+		{"view.gohtml", page, `src="/recipes/7/image?v=1000"`},
+		{"update.gohtml", page, `src="/recipes/7/image?v=1000"`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.template, func(t *testing.T) {
+			var out bytes.Buffer
+			if err := NewRenderer(Templates).Render(&out, tt.template, tt.data); err != nil {
+				t.Fatalf("failed to render: %v", err)
+			}
+			if !strings.Contains(out.String(), tt.wantSrc) {
+				t.Errorf("expected output to contain %s", tt.wantSrc)
+			}
+			if strings.Contains(out.String(), "data:image") {
+				t.Error("expected no inlined image")
+			}
+		})
+	}
+}
+
+func TestRecipeCard_ShowsPlaceholderWhenRecipeHasNoImage(t *testing.T) {
+	var out bytes.Buffer
+	data := map[string]any{"Recipe": models.RecipeListItem{ID: 7, Title: "Soup"}}
+	if err := NewRenderer(Templates).Render(&out, "recipe-card", data); err != nil {
+		t.Fatalf("failed to render: %v", err)
+	}
+	if strings.Contains(out.String(), "<img") || !strings.Contains(out.String(), "No Image Available") {
+		t.Errorf("expected placeholder instead of an image, got %s", out.String())
 	}
 }

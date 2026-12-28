@@ -86,8 +86,8 @@
         <article class="recipe-header">
             <h1>{{.Recipe.Title}}</h1>
             
-            {{if .Recipe.ImageBase64}}
-            <img src="data:image/jpeg;base64,{{.Recipe.ImageBase64}}" alt="{{.Recipe.Title}}" class="recipe-image-large">
+            {{if .Recipe.ImageURL}}
+            <img src="{{.Recipe.ImageURL}}" alt="{{.Recipe.Title}}" class="recipe-image-large">
             {{end}}
 
             <div class="recipe-sidebar">

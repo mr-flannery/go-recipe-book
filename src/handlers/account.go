@@ -163,7 +163,7 @@ func (h *Handler) ExportUserDataHandler(w http.ResponseWriter, r *http.Request) 
 		export.Preferences = prefs
 	}
 
-	recipes, err := h.RecipeStore.GetFiltered(ctx, models.FilterParams{AuthorID: userInfo.UserID, Limit: 10000})
+	recipes, err := h.RecipeStore.GetByAuthorID(ctx, userInfo.UserID)
 	if err == nil {
 		for _, recipe := range recipes {
 			tags := make([]string, len(recipe.Tags))
