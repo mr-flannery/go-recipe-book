@@ -162,6 +162,13 @@ func main() {
 	userContext := auth.UserContextMiddleware(authStore, userPreferencesStore)
 	requireAuth := auth.RequireAuth()
 	requireAPIKey := auth.RequireAPIKey(apiKeyStore, authStore)
+	limitLogin := middleware.LimitByClientIP(middleware.NewRateLimiter(config.RateLimits.Login), renderer)
+	limitRegister := middleware.LimitByClientIP(middleware.NewRateLimiter(config.RateLimits.Register), renderer)
+	limitForgotPassword := middleware.LimitByClientIP(middleware.NewRateLimiter(config.RateLimits.ForgotPassword), renderer)
+	limitResetPassword := middleware.LimitByClientIP(middleware.NewRateLimiter(config.RateLimits.ResetPassword), renderer)
+	limitForgotPasswordEmail := middleware.LimitByEmail(
+		middleware.NewRateLimiter(config.RateLimits.ForgotPasswordEmail),
+		http.HandlerFunc(h.ForgotPasswordSentHandler))
 
 	mux := http.NewServeMux()
 
@@ -189,14 +196,27 @@ func main() {
 	mux.Handle("/privacy", userContext(http.HandlerFunc(h.PrivacyHandler)))
 
 	mux.Handle("GET /login", userContext(http.HandlerFunc(h.GetLoginHandler)))
-	mux.Handle("POST /login", userContext(http.HandlerFunc(h.PostLoginHandler)))
+	mux.Handle("POST /login",
+		userContext(
+			limitLogin(
+				http.HandlerFunc(h.PostLoginHandler))))
 	mux.HandleFunc("GET /logout", h.LogoutHandler)
 	mux.Handle("GET /register", userContext(http.HandlerFunc(h.GetRegisterHandler)))
-	mux.Handle("POST /register", userContext(http.HandlerFunc(h.PostRegisterHandler)))
+	mux.Handle("POST /register",
+		userContext(
+			limitRegister(
+				http.HandlerFunc(h.PostRegisterHandler))))
 	mux.Handle("GET /forgot-password", userContext(http.HandlerFunc(h.GetForgotPasswordHandler)))
-	mux.Handle("POST /forgot-password", userContext(http.HandlerFunc(h.PostForgotPasswordHandler)))
+	mux.Handle("POST /forgot-password",
+		userContext(
+			limitForgotPassword(
+				limitForgotPasswordEmail(
+					http.HandlerFunc(h.PostForgotPasswordHandler)))))
 	mux.Handle("GET /reset-password", userContext(http.HandlerFunc(h.GetResetPasswordHandler)))
-	mux.Handle("POST /reset-password", userContext(http.HandlerFunc(h.PostResetPasswordHandler)))
+	mux.Handle("POST /reset-password",
+		userContext(
+			limitResetPassword(
+				http.HandlerFunc(h.PostResetPasswordHandler))))
 
 	mux.Handle("GET /account",
 		userContext(

@@ -19,6 +19,15 @@ The app will be available at http://localhost:8080
 - `DB_NAME` (default: recipebook)
 - `PORT` (default: 8080)
 
+Rate limits on the auth endpoints, written as `<requests>/<window>`:
+- `RATE_LIMIT_LOGIN` (default: 10/15m per client IP)
+- `RATE_LIMIT_REGISTER` (default: 10/1h per client IP)
+- `RATE_LIMIT_FORGOT_PASSWORD` (default: 5/1h per client IP)
+- `RATE_LIMIT_FORGOT_PASSWORD_EMAIL` (default: 3/1h per target email address)
+- `RATE_LIMIT_RESET_PASSWORD` (default: 10/1h per client IP)
+
+The browser tests exceed the defaults. `docker-compose.yml` and `config.yaml.tmpl` set higher limits; a `config.yaml` created earlier needs the `rate_limits` section copied from the template.
+
 ## Development
 
 ### Live Reloading with Air

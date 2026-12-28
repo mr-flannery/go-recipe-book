@@ -49,6 +49,7 @@ type Config struct {
 	Extraction struct {
 		OpenRouterAPIKey string `yaml:"openrouter_api_key"`
 	} `yaml:"extraction"`
+	RateLimits RateLimits `yaml:"rate_limits"`
 }
 
 var (
@@ -62,7 +63,7 @@ func GetConfig() Config {
 		return config
 	}
 
-	cfg := Config{}
+	cfg := Config{RateLimits: defaultRateLimits()}
 
 	configPath := filepath.Join(utils.GetBasePath(), "config.yaml")
 	file, err := os.Open(configPath)
@@ -144,4 +145,5 @@ func applyEnvOverrides(cfg *Config) {
 	if v := os.Getenv("OPENROUTER_API_KEY"); v != "" {
 		cfg.Extraction.OpenRouterAPIKey = v
 	}
+	applyRateLimitEnvOverrides(&cfg.RateLimits)
 }
