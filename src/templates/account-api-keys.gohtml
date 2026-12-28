@@ -24,9 +24,10 @@
         {{if .Error}}
         <div class="error" style="margin-bottom: 20px;">{{.Error}}</div>
         {{end}}
-        {{if and .Success (hasPrefix .Success "rb_")}}
+        {{if .NewKey}}
         <div class="success" style="margin-bottom: 20px;">
-            <strong>API key created!</strong> You can reveal it anytime from the list below.
+            <strong>API key created.</strong> Copy it now, it won't be shown again:
+            <code style="overflow-wrap: anywhere;">{{.NewKey}}</code>
         </div>
         {{else if .Success}}
         <div class="success" style="margin-bottom: 20px;">{{.Success}}</div>

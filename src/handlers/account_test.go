@@ -113,7 +113,7 @@ func TestGetAccountAPIKeysHandler_IncludesSuccessMessage(t *testing.T) {
 		APIKeyStore: mockAPIKeyStore,
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/account/api-keys?success=rb_testkey123", nil)
+	req := httptest.NewRequest(http.MethodGet, "/account/api-keys?success=API+key+deleted.", nil)
 	userInfo := &auth.UserInfo{IsLoggedIn: true, UserID: 1, Username: "testuser"}
 	req = req.WithContext(auth.ContextWithUserInfo(req.Context(), userInfo))
 	rec := httptest.NewRecorder()
@@ -125,8 +125,8 @@ func TestGetAccountAPIKeysHandler_IncludesSuccessMessage(t *testing.T) {
 		t.Fatal("expected capturedData to be AccountSettingsData")
 	}
 
-	if data.Success != "rb_testkey123" {
-		t.Errorf("expected success message 'rb_testkey123', got '%s'", data.Success)
+	if data.Success != "API key deleted." {
+		t.Errorf("expected success message 'API key deleted.', got '%s'", data.Success)
 	}
 }
 
@@ -252,7 +252,7 @@ func TestExportUserDataHandler_ExportsUserDataAsJSON(t *testing.T) {
 	}
 
 	mockRecipeStore := &mocks.MockRecipeStore{
-		GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.Recipe, error) {
+		GetByAuthorIDFunc: func(ctx context.Context, authorID int) ([]models.Recipe, error) {
 			return []models.Recipe{
 				{
 					ID:             1,
@@ -377,7 +377,7 @@ func TestExportUserDataHandler_HandlesEmptyData(t *testing.T) {
 	}
 
 	mockRecipeStore := &mocks.MockRecipeStore{
-		GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.Recipe, error) {
+		GetByAuthorIDFunc: func(ctx context.Context, authorID int) ([]models.Recipe, error) {
 			return []models.Recipe{}, nil
 		},
 	}
@@ -751,5 +751,61 @@ func TestDeleteOwnAccountHandler_RedirectsWhenDeleteFails(t *testing.T) {
 	location := rec.Header().Get("Location")
 	if !strings.Contains(location, "/account") || !strings.Contains(location, "error=") {
 		t.Errorf("expected redirect to /account with error, got %s", location)
+	}
+}
+
+func createAPIKey(t *testing.T, encryptionKey []byte) (*httptest.ResponseRecorder, *AccountSettingsData) {
+	t.Helper()
+	var rendered *AccountSettingsData
+	h := &Handler{
+		Renderer: &tmocks.MockRenderer{
+			RenderPageFunc: func(w http.ResponseWriter, name string, data any) {
+				settings := data.(AccountSettingsData)
+				rendered = &settings
+			},
+		},
+		APIKeyStore: &mocks.MockAPIKeyStore{
+			CreateFunc: func(ctx context.Context, userID int, name, keyHash, keyPrefix, encryptedKey string) (int, error) {
+				return 1, nil
+			},
+			GetByUserIDFunc: func(ctx context.Context, userID int) ([]store.APIKey, error) {
+				return []store.APIKey{}, nil
+			},
+		},
+		APIEncryptionKey: encryptionKey,
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/account/api-keys", strings.NewReader("name=script"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	userInfo := &auth.UserInfo{IsLoggedIn: true, UserID: 1, Username: "testuser"}
+	req = req.WithContext(auth.ContextWithUserInfo(req.Context(), userInfo))
+	rec := httptest.NewRecorder()
+	h.CreateAPIKeyHandler(rec, req)
+	return rec, rendered
+}
+
+func TestCreateAPIKeyHandler_RedirectsWithoutKeyInURLWhenKeyIsEncrypted(t *testing.T) {
+	rec, _ := createAPIKey(t, []byte("0123456789abcdef0123456789abcdef"))
+
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("expected status %d, got %d", http.StatusSeeOther, rec.Code)
+	}
+	location := rec.Header().Get("Location")
+	if !strings.HasPrefix(location, "/account/api-keys?success=") || strings.Contains(location, "rb_") {
+		t.Errorf("expected success redirect without the key, got %q", location)
+	}
+}
+
+func TestCreateAPIKeyHandler_ShowsKeyOnceInResponseWhenEncryptionIsNotConfigured(t *testing.T) {
+	rec, rendered := createAPIKey(t, nil)
+
+	if location := rec.Header().Get("Location"); location != "" {
+		t.Errorf("expected no redirect, got %q", location)
+	}
+	if rendered == nil || !strings.HasPrefix(rendered.NewKey, "rb_") {
+		t.Fatalf("expected the new key in the page data, got %+v", rendered)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("expected Cache-Control no-store, got %q", got)
 	}
 }

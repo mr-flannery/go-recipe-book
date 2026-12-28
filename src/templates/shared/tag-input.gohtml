@@ -56,7 +56,15 @@
                     const tagEl = document.createElement('span');
                     tagEl.className = `tag ${tagClass}`;
                     tagEl.setAttribute('data-tag', tagName);
-                    tagEl.innerHTML = `${tagName}<button type="button" class="tag-remove" data-tag="${tagName}">&times;</button>`;
+                    tagEl.textContent = tagName;
+
+                    const removeButton = document.createElement('button');
+                    removeButton.type = 'button';
+                    removeButton.className = 'tag-remove';
+                    removeButton.dataset.tag = tagName;
+                    removeButton.textContent = '×';
+                    tagEl.appendChild(removeButton);
+
                     container.insertBefore(tagEl, inputContainer);
                 });
 
@@ -112,6 +120,15 @@
                 suggestions.classList.remove('show');
             }
 
+            function createSuggestion(tagName, label, index) {
+                const item = document.createElement('div');
+                item.className = 'tag-suggestion';
+                item.dataset.index = index;
+                item.dataset.tag = tagName;
+                item.textContent = label;
+                return item;
+            }
+
             function renderSuggestions(tags, query) {
                 if (query.trim() === '') {
                     suggestions.classList.remove('show');
@@ -124,23 +141,22 @@
                 currentSuggestions = tags.filter(t => !selectedTags.includes(t));
                 selectedIndex = -1;
 
-                let html = '';
-                currentSuggestions.forEach((tag, i) => {
-                    html += `<div class="tag-suggestion" data-index="${i}" data-tag="${tag}">${tag}</div>`;
-                });
+                const items = currentSuggestions.map((tag, i) => createSuggestion(tag, tag, i));
 
                 const normalizedQuery = query.toLowerCase().trim();
                 if (normalizedQuery !== '' && !currentSuggestions.includes(normalizedQuery) && !selectedTags.includes(normalizedQuery)) {
-                    html += `<div class="tag-suggestion tag-suggestion-new" data-index="${currentSuggestions.length}" data-tag="${normalizedQuery}">Create "${normalizedQuery}"</div>`;
+                    const newItem = createSuggestion(normalizedQuery, `Create "${normalizedQuery}"`, currentSuggestions.length);
+                    newItem.classList.add('tag-suggestion-new');
+                    items.push(newItem);
                     currentSuggestions.push(normalizedQuery);
                 }
 
-                if (html === '') {
+                if (items.length === 0) {
                     suggestions.classList.remove('show');
                     return;
                 }
 
-                suggestions.innerHTML = html;
+                suggestions.replaceChildren(...items);
                 suggestions.classList.add('show');
             }
 

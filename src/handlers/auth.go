@@ -60,12 +60,7 @@ func (h *Handler) PostLoginHandler(w http.ResponseWriter, r *http.Request) {
 		"login.user_id": user.ID,
 	})
 
-	finalRedirectURL := "/"
-	if redirectURL != "" {
-		finalRedirectURL = redirectURL
-	}
-
-	http.Redirect(w, r, finalRedirectURL, http.StatusSeeOther)
+	http.Redirect(w, r, utils.SafeRedirectPath(redirectURL), http.StatusSeeOther)
 }
 
 func (h *Handler) LogoutHandler(w http.ResponseWriter, r *http.Request) {
@@ -408,8 +403,7 @@ func (h *Handler) PostForgotPasswordHandler(w http.ResponseWriter, r *http.Reque
 			"password_reset.email":        email,
 			"password_reset.user_existed": false,
 		})
-		data.Success = "If an account exists with that email, you will receive a password reset link shortly."
-		h.Renderer.RenderPage(w, "forgot-password.gohtml", data)
+		h.ForgotPasswordSentHandler(w, r)
 		return
 	}
 
@@ -434,8 +428,17 @@ func (h *Handler) PostForgotPasswordHandler(w http.ResponseWriter, r *http.Reque
 		"password_reset.user_existed": true,
 	})
 
-	data.Success = "If an account exists with that email, you will receive a password reset link shortly."
-	h.Renderer.RenderPage(w, "forgot-password.gohtml", data)
+	h.ForgotPasswordSentHandler(w, r)
+}
+
+// ForgotPasswordSentHandler renders the one response used for existing, unknown and
+// rate-limited addresses alike, so that it does not reveal whether an account exists.
+func (h *Handler) ForgotPasswordSentHandler(w http.ResponseWriter, r *http.Request) {
+	h.Renderer.RenderPage(w, "forgot-password.gohtml", ForgotPasswordData{
+		Email:    r.FormValue("email"),
+		Success:  "If an account exists with that email, you will receive a password reset link shortly.",
+		UserInfo: auth.GetUserInfoFromContext(r.Context()),
+	})
 }
 
 type ResetPasswordData struct {

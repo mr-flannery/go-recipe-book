@@ -270,7 +270,7 @@ func TestGetSessionFromRequest_ExtractsSessionIDFromCookie(t *testing.T) {
 	})
 }
 
-func TestGetClientIP_ExtractsIPFromHeadersOrRemoteAddr(t *testing.T) {
+func TestGetClientIP_UsesOnlyTrustedSources(t *testing.T) {
 	tests := []struct {
 		name       string
 		headers    map[string]string
@@ -278,32 +278,54 @@ func TestGetClientIP_ExtractsIPFromHeadersOrRemoteAddr(t *testing.T) {
 		expected   string
 	}{
 		{
-			name:       "returns IP from X-Forwarded-For header",
-			headers:    map[string]string{"X-Forwarded-For": "203.0.113.195"},
-			remoteAddr: "192.168.1.1:12345",
-			expected:   "203.0.113.195",
-		},
-		{
 			name:       "returns IP from X-Real-IP header",
 			headers:    map[string]string{"X-Real-IP": "198.51.100.178"},
 			remoteAddr: "192.168.1.1:12345",
 			expected:   "198.51.100.178",
 		},
 		{
-			name:       "returns IP from RemoteAddr when no headers",
-			headers:    map[string]string{},
-			remoteAddr: "10.0.0.1:54321",
-			expected:   "10.0.0.1",
-		},
-		{
-			name:       "prioritizes X-Forwarded-For over X-Real-IP",
+			name:       "ignores spoofed X-Forwarded-For when X-Real-IP is present",
 			headers:    map[string]string{"X-Forwarded-For": "1.2.3.4", "X-Real-IP": "5.6.7.8"},
 			remoteAddr: "192.168.1.1:12345",
-			expected:   "1.2.3.4",
+			expected:   "5.6.7.8",
 		},
 		{
-			name:       "strips port from RemoteAddr when used as fallback",
-			headers:    map[string]string{},
+			name:       "ignores spoofed X-Forwarded-For when X-Real-IP is missing",
+			headers:    map[string]string{"X-Forwarded-For": "1.2.3.4"},
+			remoteAddr: "192.168.1.1:12345",
+			expected:   "192.168.1.1",
+		},
+		{
+			name:       "ignores comma-separated X-Forwarded-For",
+			headers:    map[string]string{"X-Forwarded-For": "1.2.3.4, 5.6.7.8"},
+			remoteAddr: "192.168.1.1:12345",
+			expected:   "192.168.1.1",
+		},
+		{
+			name:       "falls back to RemoteAddr when X-Real-IP is comma-separated",
+			headers:    map[string]string{"X-Real-IP": "1.2.3.4, 5.6.7.8"},
+			remoteAddr: "192.168.1.1:12345",
+			expected:   "192.168.1.1",
+		},
+		{
+			name:       "falls back to RemoteAddr when X-Real-IP is not an IP",
+			headers:    map[string]string{"X-Real-IP": "not-an-ip"},
+			remoteAddr: "192.168.1.1:12345",
+			expected:   "192.168.1.1",
+		},
+		{
+			name:       "normalises IPv6 notation",
+			headers:    map[string]string{"X-Real-IP": "2001:DB8:0:0:0:0:0:1"},
+			remoteAddr: "192.168.1.1:12345",
+			expected:   "2001:db8::1",
+		},
+		{
+			name:       "strips port from IPv6 RemoteAddr",
+			remoteAddr: "[::1]:54321",
+			expected:   "::1",
+		},
+		{
+			name:       "returns RemoteAddr unchanged when it has no port",
 			remoteAddr: "127.0.0.1",
 			expected:   "127.0.0.1",
 		},

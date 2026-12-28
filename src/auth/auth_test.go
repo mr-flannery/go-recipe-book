@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/mr-flannery/go-recipe-book/src/store"
@@ -298,7 +299,7 @@ func TestRequireAuth_ControlsAccessBasedOnAuthenticationStatus(t *testing.T) {
 	middleware := RequireAuth()
 
 	t.Run("redirects to login when user not authenticated", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/protected?foo=bar", nil)
+		req := httptest.NewRequest(http.MethodGet, "/protected/a%2Fb?foo=bar&tag=x%26y", nil)
 		rec := httptest.NewRecorder()
 
 		handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -312,9 +313,16 @@ func TestRequireAuth_ControlsAccessBasedOnAuthenticationStatus(t *testing.T) {
 		}
 
 		location := rec.Header().Get("Location")
-		expected := "/login?redirect=/protected?foo=bar"
-		if location != expected {
-			t.Errorf("expected redirect to %s, got %s", expected, location)
+		loginURL, err := url.Parse(location)
+		if err != nil {
+			t.Fatalf("failed to parse location %q: %v", location, err)
+		}
+		if loginURL.Path != "/login" {
+			t.Errorf("expected redirect to /login, got %s", location)
+		}
+		expected := "/protected/a%2Fb?foo=bar&tag=x%26y"
+		if got := loginURL.Query().Get("redirect"); got != expected {
+			t.Errorf("expected redirect parameter %s, got %s", expected, got)
 		}
 	})
 

@@ -10,13 +10,20 @@ import (
 type RecipeStore interface {
 	Save(ctx context.Context, recipe models.Recipe) (int, error)
 	GetByID(ctx context.Context, id string) (models.Recipe, error)
+	// Update keeps the stored image if recipe.Image is empty.
 	Update(ctx context.Context, recipe models.Recipe) error
 	Delete(ctx context.Context, id string) error
 	GetAll(ctx context.Context) ([]models.Recipe, error)
-	GetFiltered(ctx context.Context, params models.FilterParams) ([]models.Recipe, error)
+	GetByAuthorID(ctx context.Context, authorID int) ([]models.Recipe, error)
+	GetFiltered(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error)
 	CountFiltered(ctx context.Context, params models.FilterParams) (int, error)
 	GetRandomID(ctx context.Context) (int, error)
 	SearchByTitle(ctx context.Context, query string, limit int) ([]models.RecipeSearchResult, error)
+	// The image methods return sql.ErrNoRows if the recipe does not exist or has no image.
+	GetImageUpdatedAt(ctx context.Context, recipeID int) (time.Time, error)
+	GetImage(ctx context.Context, recipeID int) (models.RecipeImage, error)
+	// GetThumbnail returns the original image if no thumbnail can be generated.
+	GetThumbnail(ctx context.Context, recipeID int) (models.RecipeImage, error)
 }
 
 type TagStore interface {

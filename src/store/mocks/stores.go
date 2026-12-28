@@ -2,21 +2,27 @@ package mocks
 
 import (
 	"context"
+	"database/sql"
+	"time"
 
 	"github.com/mr-flannery/go-recipe-book/src/models"
 	"github.com/mr-flannery/go-recipe-book/src/store"
 )
 
 type MockRecipeStore struct {
-	SaveFunc          func(ctx context.Context, recipe models.Recipe) (int, error)
-	GetByIDFunc       func(ctx context.Context, id string) (models.Recipe, error)
-	UpdateFunc        func(ctx context.Context, recipe models.Recipe) error
-	DeleteFunc        func(ctx context.Context, id string) error
-	GetAllFunc        func(ctx context.Context) ([]models.Recipe, error)
-	GetFilteredFunc   func(ctx context.Context, params models.FilterParams) ([]models.Recipe, error)
-	CountFilteredFunc func(ctx context.Context, params models.FilterParams) (int, error)
-	GetRandomIDFunc   func(ctx context.Context) (int, error)
-	SearchByTitleFunc func(ctx context.Context, query string, limit int) ([]models.RecipeSearchResult, error)
+	SaveFunc              func(ctx context.Context, recipe models.Recipe) (int, error)
+	GetByIDFunc           func(ctx context.Context, id string) (models.Recipe, error)
+	UpdateFunc            func(ctx context.Context, recipe models.Recipe) error
+	DeleteFunc            func(ctx context.Context, id string) error
+	GetAllFunc            func(ctx context.Context) ([]models.Recipe, error)
+	GetByAuthorIDFunc     func(ctx context.Context, authorID int) ([]models.Recipe, error)
+	GetFilteredFunc       func(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error)
+	CountFilteredFunc     func(ctx context.Context, params models.FilterParams) (int, error)
+	GetRandomIDFunc       func(ctx context.Context) (int, error)
+	SearchByTitleFunc     func(ctx context.Context, query string, limit int) ([]models.RecipeSearchResult, error)
+	GetImageUpdatedAtFunc func(ctx context.Context, recipeID int) (time.Time, error)
+	GetImageFunc          func(ctx context.Context, recipeID int) (models.RecipeImage, error)
+	GetThumbnailFunc      func(ctx context.Context, recipeID int) (models.RecipeImage, error)
 }
 
 func (m *MockRecipeStore) Save(ctx context.Context, recipe models.Recipe) (int, error) {
@@ -54,7 +60,14 @@ func (m *MockRecipeStore) GetAll(ctx context.Context) ([]models.Recipe, error) {
 	return nil, nil
 }
 
-func (m *MockRecipeStore) GetFiltered(ctx context.Context, params models.FilterParams) ([]models.Recipe, error) {
+func (m *MockRecipeStore) GetByAuthorID(ctx context.Context, authorID int) ([]models.Recipe, error) {
+	if m.GetByAuthorIDFunc != nil {
+		return m.GetByAuthorIDFunc(ctx, authorID)
+	}
+	return nil, nil
+}
+
+func (m *MockRecipeStore) GetFiltered(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error) {
 	if m.GetFilteredFunc != nil {
 		return m.GetFilteredFunc(ctx, params)
 	}
@@ -80,6 +93,27 @@ func (m *MockRecipeStore) SearchByTitle(ctx context.Context, query string, limit
 		return m.SearchByTitleFunc(ctx, query, limit)
 	}
 	return nil, nil
+}
+
+func (m *MockRecipeStore) GetImageUpdatedAt(ctx context.Context, recipeID int) (time.Time, error) {
+	if m.GetImageUpdatedAtFunc != nil {
+		return m.GetImageUpdatedAtFunc(ctx, recipeID)
+	}
+	return time.Time{}, sql.ErrNoRows
+}
+
+func (m *MockRecipeStore) GetImage(ctx context.Context, recipeID int) (models.RecipeImage, error) {
+	if m.GetImageFunc != nil {
+		return m.GetImageFunc(ctx, recipeID)
+	}
+	return models.RecipeImage{}, sql.ErrNoRows
+}
+
+func (m *MockRecipeStore) GetThumbnail(ctx context.Context, recipeID int) (models.RecipeImage, error) {
+	if m.GetThumbnailFunc != nil {
+		return m.GetThumbnailFunc(ctx, recipeID)
+	}
+	return models.RecipeImage{}, sql.ErrNoRows
 }
 
 type MockTagStore struct {

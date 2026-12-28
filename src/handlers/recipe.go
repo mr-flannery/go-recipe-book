@@ -274,7 +274,7 @@ func (h *Handler) ListRecipesHandler(w http.ResponseWriter, r *http.Request) {
 	})
 
 	data := struct {
-		Recipes     []models.Recipe
+		Recipes     []models.RecipeListItem
 		UserInfo    *auth.UserInfo
 		IsLoggedIn  bool
 		CurrentUser *auth.User
@@ -390,7 +390,7 @@ func (h *Handler) PostUpdateRecipeHandler(w http.ResponseWriter, r *http.Request
 		}
 	}
 
-	imageData := existingRecipe.Image
+	var imageData []byte
 	croppedImageData := r.FormValue("cropped_image_data")
 	if croppedImageData != "" {
 		if strings.HasPrefix(croppedImageData, "data:image/") {
@@ -1045,7 +1045,7 @@ func (h *Handler) FilterRecipesHTMXHandler(w http.ResponseWriter, r *http.Reques
 	w.Header().Set("HX-Replace-Url", filterState.ToURLQuery())
 
 	data := struct {
-		Recipes     []models.Recipe
+		Recipes     []models.RecipeListItem
 		IsLoggedIn  bool
 		CurrentUser *auth.User
 		ViewMode    string

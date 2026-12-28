@@ -94,7 +94,7 @@ func ValidateAndUseResetToken(ctx context.Context, authStore store.AuthStore, to
 }
 
 func ResetPassword(ctx context.Context, authStore store.AuthStore, userID int, newPassword string) error {
-	passwordHash, err := HashPassword(newPassword)
+	passwordHash, err := HashPasswordContext(ctx, newPassword)
 	if err != nil {
 		return fmt.Errorf("failed to hash password: %w", err)
 	}
@@ -113,7 +113,7 @@ func ResetPassword(ctx context.Context, authStore store.AuthStore, userID int, n
 }
 
 func ResetPasswordWithToken(ctx context.Context, authStore store.AuthStore, token string, newPassword string) (int, error) {
-	passwordHash, err := HashPassword(newPassword)
+	passwordHash, err := HashPasswordContext(ctx, newPassword)
 	if err != nil {
 		return 0, fmt.Errorf("failed to hash password: %w", err)
 	}

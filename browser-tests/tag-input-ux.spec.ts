@@ -177,6 +177,29 @@ test.describe.serial('Tag Input UX', () => {
     });
   });
 
+  test.describe('Tag Names Containing HTML', () => {
+    test('are shown as text in suggestions and selected tags', async ({ user1Api, user2Page }) => {
+      const tag = `<img src="x">${uniqueId().slice(-8)}`;
+      await createRecipe(user1Api, { title: `HTML Tag Recipe ${uniqueId()}`, tags: [tag] });
+      await user2Page.goto('/recipes/create');
+
+      const input = user2Page.locator('#tags-input');
+      const suggestions = user2Page.locator('#tags-suggestions');
+      const tagsContainer = user2Page.locator('#tags-container');
+
+      await input.fill(tag);
+      await expect(suggestions.locator('.tag-suggestion').first()).toHaveText(tag);
+      await expect(suggestions.locator('img')).toHaveCount(0);
+
+      await suggestions.locator('.tag-suggestion').first().click();
+      await expect(tagsContainer.locator('.tag')).toContainText(tag);
+      await expect(tagsContainer.locator('.tag img')).toHaveCount(0);
+
+      await tagsContainer.locator('.tag-remove').click();
+      await expect(tagsContainer.locator('.tag')).toHaveCount(0);
+    });
+  });
+
   test.describe('Remove Button', () => {
     test('clicking remove button deletes tag', async ({ user1Page }) => {
       await user1Page.goto('/recipes/create');

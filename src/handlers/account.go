@@ -24,6 +24,7 @@ type APIKeyDisplay struct {
 type AccountSettingsData struct {
 	UserInfo *auth.UserInfo
 	APIKeys  []APIKeyDisplay
+	NewKey   string
 	Success  string
 	Error    string
 }
@@ -37,10 +38,17 @@ func (h *Handler) GetAccountSettingsHandler(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *Handler) GetAccountAPIKeysHandler(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	userInfo := auth.GetUserInfoFromContext(ctx)
+	h.renderAPIKeysPage(w, r, AccountSettingsData{
+		Success: r.URL.Query().Get("success"),
+		Error:   r.URL.Query().Get("error"),
+	})
+}
 
-	apiKeys, err := h.APIKeyStore.GetByUserID(ctx, userInfo.UserID)
+func (h *Handler) renderAPIKeysPage(w http.ResponseWriter, r *http.Request, data AccountSettingsData) {
+	ctx := r.Context()
+	data.UserInfo = auth.GetUserInfoFromContext(ctx)
+
+	apiKeys, err := h.APIKeyStore.GetByUserID(ctx, data.UserInfo.UserID)
 	if err != nil {
 		logging.AddError(ctx, err, "Failed to fetch API keys")
 		apiKeys = []store.APIKey{}
@@ -59,12 +67,8 @@ func (h *Handler) GetAccountAPIKeysHandler(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
-	data := AccountSettingsData{
-		UserInfo: userInfo,
-		APIKeys:  displayKeys,
-		Success:  r.URL.Query().Get("success"),
-		Error:    r.URL.Query().Get("error"),
-	}
+	data.APIKeys = displayKeys
+	w.Header().Set("Cache-Control", "no-store")
 	h.Renderer.RenderPage(w, "account-api-keys.gohtml", data)
 }
 
@@ -163,7 +167,7 @@ func (h *Handler) ExportUserDataHandler(w http.ResponseWriter, r *http.Request) 
 		export.Preferences = prefs
 	}
 
-	recipes, err := h.RecipeStore.GetFiltered(ctx, models.FilterParams{AuthorID: userInfo.UserID, Limit: 10000})
+	recipes, err := h.RecipeStore.GetByAuthorID(ctx, userInfo.UserID)
 	if err == nil {
 		for _, recipe := range recipes {
 			tags := make([]string, len(recipe.Tags))
@@ -343,7 +347,13 @@ func (h *Handler) CreateAPIKeyHandler(w http.ResponseWriter, r *http.Request) {
 		"api_key.prefix": keyPrefix,
 	})
 
-	http.Redirect(w, r, "/account/api-keys?success="+rawKey, http.StatusSeeOther)
+	if encryptedKey == "" {
+		// Without an encryption key only the hash is stored, so this response is the only chance to show the key.
+		h.renderAPIKeysPage(w, r, AccountSettingsData{NewKey: rawKey})
+		return
+	}
+
+	http.Redirect(w, r, "/account/api-keys?success=API key created. You can reveal it anytime from the list below.", http.StatusSeeOther)
 }
 
 func (h *Handler) DeleteAPIKeyHandler(w http.ResponseWriter, r *http.Request) {

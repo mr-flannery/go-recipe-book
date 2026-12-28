@@ -14,19 +14,63 @@ var gzipWriterPool = sync.Pool{
 	},
 }
 
+// gzipResponseWriter decides on the first header write whether to compress,
+// because only then the handler has set the status and Content-Type.
 type gzipResponseWriter struct {
 	http.ResponseWriter
-	writer *gzip.Writer
+	writer      *gzip.Writer
+	wroteHeader bool
+}
+
+func (g *gzipResponseWriter) WriteHeader(statusCode int) {
+	if !g.wroteHeader {
+		g.wroteHeader = true
+		if isCompressible(statusCode, g.Header()) {
+			g.Header().Set("Content-Encoding", "gzip")
+			g.Header().Del("Content-Length")
+			g.writer = gzipWriterPool.Get().(*gzip.Writer)
+			g.writer.Reset(g.ResponseWriter)
+		}
+	}
+	g.ResponseWriter.WriteHeader(statusCode)
+}
+
+func isCompressible(statusCode int, header http.Header) bool {
+	switch statusCode {
+	case http.StatusNoContent, http.StatusNotModified, http.StatusPartialContent:
+		return false
+	}
+	contentType := header.Get("Content-Type")
+	isRasterImage := strings.HasPrefix(contentType, "image/") && !strings.HasPrefix(contentType, "image/svg")
+	return !isRasterImage && header.Get("Content-Encoding") == ""
 }
 
 func (g *gzipResponseWriter) Write(b []byte) (int, error) {
+	if !g.wroteHeader {
+		g.WriteHeader(http.StatusOK)
+	}
+	if g.writer == nil {
+		return g.ResponseWriter.Write(b)
+	}
 	return g.writer.Write(b)
 }
 
 func (g *gzipResponseWriter) Flush() {
-	g.writer.Flush()
+	if !g.wroteHeader {
+		g.WriteHeader(http.StatusOK)
+	}
+	if g.writer != nil {
+		g.writer.Flush()
+	}
 	if flusher, ok := g.ResponseWriter.(http.Flusher); ok {
 		flusher.Flush()
+	}
+}
+
+func (g *gzipResponseWriter) close() {
+	if g.writer != nil {
+		g.writer.Close()
+		gzipWriterPool.Put(g.writer)
 	}
 }
 
@@ -49,16 +93,10 @@ func Gzip(next http.Handler) http.Handler {
 			return
 		}
 
-		gz := gzipWriterPool.Get().(*gzip.Writer)
-		defer gzipWriterPool.Put(gz)
-		gz.Reset(w)
-
-		w.Header().Set("Content-Encoding", "gzip")
-		w.Header().Del("Content-Length")
 		w.Header().Add("Vary", "Accept-Encoding")
 
-		grw := &gzipResponseWriter{ResponseWriter: w, writer: gz}
+		grw := &gzipResponseWriter{ResponseWriter: w}
 		next.ServeHTTP(grw, r)
-		gz.Close()
+		grw.close()
 	})
 }

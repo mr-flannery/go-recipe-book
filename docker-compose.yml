@@ -33,6 +33,12 @@ services:
       API_KEYS: test-api-key-32-characters-here
       MAIL_DOMAIN: ${MAIL_DOMAIN:-test.example.com}
       MAIL_API_KEY: ${MAIL_API_KEY:-testkey}
+      # The browser tests log in and register many times from a single IP.
+      RATE_LIMIT_LOGIN: 10000/1m
+      RATE_LIMIT_REGISTER: 10000/1m
+      RATE_LIMIT_FORGOT_PASSWORD: 10000/1m
+      RATE_LIMIT_FORGOT_PASSWORD_EMAIL: 10000/1m
+      RATE_LIMIT_RESET_PASSWORD: 10000/1m
     ports:
       - "8080:8080"
     depends_on:
