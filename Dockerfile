@@ -8,9 +8,13 @@ RUN CGO_ENABLED=0 go build -o recipe-book ./src/main.go
 FROM alpine:latest
 WORKDIR /app
 
-# Install ffmpeg and python/pip for yt-dlp (needed for video audio extraction)
-RUN apk add --no-cache ffmpeg python3 py3-pip && \
-    pip3 install --no-cache-dir --break-system-packages yt-dlp
+# yt-dlp (video audio extraction) needs ffmpeg, plus deno and the [default] extras
+# to solve YouTube's JS challenges. YouTube regularly breaks old releases (HTTP 403
+# on download). Bump the version to fix that: an unpinned install stays stale in the
+# Docker layer cache.
+ARG YT_DLP_VERSION=2026.12.12
+RUN apk add --no-cache ffmpeg python3 py3-pip deno && \
+    pip3 install --no-cache-dir --break-system-packages "yt-dlp[default]==${YT_DLP_VERSION}"
 
 COPY --from=builder /app/recipe-book .
 COPY src/templates ./src/templates

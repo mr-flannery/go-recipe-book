@@ -27,7 +27,10 @@ func DownloadYouTubeAudio(videoURL string) (*AudioDownloadResult, error) {
 	cmd := exec.Command("yt-dlp",
 		"-x",
 		"--audio-format", "mp3",
-		"--audio-quality", "128K",
+		// The LLM provider rejects request bodies over 20 MB. 48 kbps mono is
+		// enough for speech and fits roughly 40 minutes of audio.
+		"--audio-quality", "48K",
+		"--postprocessor-args", "ExtractAudio:-ac 1",
 		"-o", outputPath,
 		"--no-playlist",
 		"--no-warnings",
