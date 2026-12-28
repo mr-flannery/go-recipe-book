@@ -15,6 +15,8 @@ import (
 var (
 	ErrInvalidURL      = errors.New("invalid URL")
 	ErrFetchFailed     = errors.New("failed to fetch website")
+	ErrPageNotFound    = errors.New("page not found")
+	ErrNotHTML         = errors.New("not an HTML page")
 	ErrContentTooLarge = errors.New("content too large")
 	ErrNoArchive       = errors.New("no archive found")
 )
@@ -98,6 +100,9 @@ func fetchURL(websiteURL string) (string, error) {
 	}
 
 	if resp.StatusCode != http.StatusOK {
+		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
+			return "", fmt.Errorf("%w %s: %w (status %d)", ErrFetchFailed, urlContext, ErrPageNotFound, resp.StatusCode)
+		}
 		if resp.StatusCode >= 400 && resp.StatusCode < 500 {
 			return "", fmt.Errorf("%w %s: status %d", ErrFetchFailed, urlContext, resp.StatusCode)
 		}
@@ -106,7 +111,7 @@ func fetchURL(websiteURL string) (string, error) {
 
 	contentType := resp.Header.Get("Content-Type")
 	if !strings.Contains(contentType, "text/html") && !strings.Contains(contentType, "application/xhtml") {
-		return "", fmt.Errorf("%w %s: not an HTML page (content-type: %s)", ErrFetchFailed, urlContext, contentType)
+		return "", fmt.Errorf("%w %s: %w (content-type: %s)", ErrFetchFailed, urlContext, ErrNotHTML, contentType)
 	}
 
 	limitedReader := io.LimitReader(resp.Body, maxContentSize+1)

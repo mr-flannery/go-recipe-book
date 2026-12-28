@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -24,6 +25,15 @@ var tracer = otel.Tracer("extraction")
 
 const maxAutoRetries = 1
 
+const (
+	// After the first attempt and this many retries, video jobs stop relying on
+	// captions and audio, and send the video link to the LLM instead.
+	videoSourceRetries = 5
+	// Every video link attempt can cost several cents, so these are capped.
+	maxVideoLinkAttempts = 3
+	maxVideoAttempts     = 1 + videoSourceRetries + maxVideoLinkAttempts
+)
+
 // Transient failures (rate limits, upstream outages) usually clear within
 // minutes, so retry quickly at first and back off to hourly.
 var technicalRetryDelays = []time.Duration{
@@ -33,9 +43,33 @@ var technicalRetryDelays = []time.Duration{
 	1 * time.Hour,
 }
 
-func technicalRetryDelay(attempt int) time.Duration {
-	i := min(max(attempt-1, 0), len(technicalRetryDelays)-1)
-	return technicalRetryDelays[i]
+// Shorter than technicalRetryDelays, because video jobs have the video link to
+// fall back on once these retries are used up.
+var videoRetryDelays = []time.Duration{
+	1 * time.Minute,
+	2 * time.Minute,
+	5 * time.Minute,
+	10 * time.Minute,
+	15 * time.Minute,
+}
+
+func technicalRetryDelay(jobType string, attempt int) time.Duration {
+	delays := technicalRetryDelays
+	if jobType == "video" {
+		delays = videoRetryDelays
+	}
+	return delays[min(max(attempt-1, 0), len(delays)-1)]
+}
+
+const dailyRetryHourUTC = 4
+
+func nextDailyRetry(now time.Time) time.Time {
+	now = now.UTC()
+	next := time.Date(now.Year(), now.Month(), now.Day(), dailyRetryHourUTC, 0, 0, 0, time.UTC)
+	if !next.After(now) {
+		next = next.AddDate(0, 0, 1)
+	}
+	return next
 }
 
 // TechnicalError wraps errors that are caused by transient infrastructure
@@ -52,10 +86,30 @@ func technicalErrorf(format string, args ...any) error {
 	return &TechnicalError{cause: fmt.Errorf(format, args...)}
 }
 
+// Retrying these can't succeed, or would pay for another LLM answer about the
+// same content. Everything else is retried daily.
+var permanentErrors = []error{
+	ErrInvalidYouTubeURL,
+	ErrVideoNotFound,
+	ErrInvalidURL,
+	ErrPageNotFound,
+	ErrNotHTML,
+	ErrContentTooLarge,
+	ErrNoRecipe,
+	ErrInvalidLLMResponse,
+}
+
+func isPermanentFailure(err error) bool {
+	return slices.ContainsFunc(permanentErrors, func(permanent error) bool {
+		return errors.Is(err, permanent)
+	})
+}
+
 type WorkerConfig struct {
 	Concurrency      int
 	PollInterval     time.Duration
 	OpenRouterAPIKey string
+	YouTubeAPIKey    string
 	BaseURL          string
 }
 
@@ -98,6 +152,9 @@ func (w *Worker) Start() {
 		w.wg.Add(1)
 		go w.workerLoop(i)
 	}
+
+	w.wg.Add(1)
+	go w.dailyRetryLoop()
 }
 
 func (w *Worker) Stop() {
@@ -121,6 +178,38 @@ func (w *Worker) workerLoop(workerID int) {
 			w.processNextJob(workerID)
 		}
 	}
+}
+
+func (w *Worker) dailyRetryLoop() {
+	defer w.wg.Done()
+
+	for {
+		timer := time.NewTimer(time.Until(nextDailyRetry(time.Now())))
+		select {
+		case <-w.stopCh:
+			timer.Stop()
+			return
+		case <-timer.C:
+			w.requeueFailedJobs()
+		}
+	}
+}
+
+// Attempt counts are kept, so each requeued job usually gets a single attempt
+// before it fails again.
+func (w *Worker) requeueFailedJobs() {
+	ctx, span := tracer.Start(context.Background(), "extraction.requeue_failed_jobs")
+	defer span.End()
+
+	count, err := w.jobStore.RequeueFailed(ctx)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		slog.Error("Failed to requeue failed jobs", "error", err)
+		return
+	}
+	span.SetAttributes(attribute.Int("jobs.requeued", count))
+	slog.Info("Requeued failed extraction jobs", "count", count)
 }
 
 func (w *Worker) processNextJob(workerID int) {
@@ -210,43 +299,7 @@ func (w *Worker) processJob(ctx context.Context, job *store.ExtractionJob) error
 			return errors.New("video job missing input URL")
 		}
 
-		_, metaSpan := tracer.Start(ctx, "extraction.fetch_video_metadata")
-		metadata, metaErr := FetchVideoMetadata(*job.InputURL)
-		metaSpan.End()
-		if metaErr != nil && !errors.Is(metaErr, ErrVideoUnavailable) {
-			slog.Warn("Failed to fetch video metadata", "job_id", job.ID, "error", metaErr)
-		}
-
-		var additionalContext string
-		if metadata != nil {
-			additionalContext = w.buildVideoContext(ctx, metadata)
-		}
-
-		_, transcriptSpan := tracer.Start(ctx, "extraction.fetch_transcript")
-		content, err = FetchYouTubeTranscript(*job.InputURL, []string{"en", "de"})
-		transcriptSpan.End()
-		if err != nil {
-			if errors.Is(err, ErrNoCaptions) {
-				slog.Info("No captions available, falling back to audio extraction", "job_id", job.ID)
-
-				audioCtx, audioSpan := tracer.Start(ctx, "extraction.audio_extract")
-				llmInput, recipe, err = w.extractFromAudio(audioCtx, job, additionalContext)
-				audioSpan.End()
-				if err != nil {
-					return fmt.Errorf("audio extraction failed: %w", err)
-				}
-			} else {
-				return fmt.Errorf("failed to fetch transcript: %w", err)
-			}
-		} else {
-			if additionalContext != "" {
-				content = content + "\n\n---\n\nAdditional context from video description:\n" + additionalContext
-			}
-			llmCtx, llmSpan := tracer.Start(ctx, "extraction.llm_extract")
-			llmSpan.SetAttributes(attribute.String("extraction.source", "transcript"))
-			llmInput, recipe, err = w.llmClient.ExtractRecipeFromText(llmCtx, "transcript", content)
-			llmSpan.End()
-		}
+		llmInput, recipe, err = w.extractFromVideo(ctx, job)
 
 	case "image":
 		if len(job.InputData) == 0 {
@@ -334,8 +387,9 @@ func (w *Worker) handleJobFailure(ctx context.Context, job *store.ExtractionJob,
 	)
 
 	var techErr *TechnicalError
-	if errors.As(jobErr, &techErr) {
-		delay := technicalRetryDelay(job.AttemptCount + 1)
+	videoAttemptsExhausted := job.JobType == "video" && job.AttemptCount+1 >= maxVideoAttempts
+	if errors.As(jobErr, &techErr) && !videoAttemptsExhausted {
+		delay := technicalRetryDelay(job.JobType, job.AttemptCount+1)
 		retryAt := time.Now().Add(delay)
 		slog.Info("Technical failure, scheduling retry",
 			"job_id", job.ID,
@@ -363,11 +417,15 @@ func (w *Worker) handleJobFailure(ctx context.Context, job *store.ExtractionJob,
 	}
 
 	errMsg := jobErr.Error()
-	if err := w.jobStore.UpdateStatus(ctx, job.ID, "failed", &errMsg); err != nil {
-		slog.Error("Failed to update job status", "job_id", job.ID, "error", err)
+	permanent := isPermanentFailure(jobErr)
+	logging.Add(ctx, "extraction.failed_permanently", permanent)
+	if err := w.jobStore.MarkFailed(ctx, job.ID, errMsg, permanent); err != nil {
+		slog.Error("Failed to mark job failed", "job_id", job.ID, "error", err)
 	}
 
-	w.sendFailureNotification(ctx, job, errMsg)
+	if job.FailureNotifiedAt == nil {
+		w.sendFailureNotification(ctx, job, errMsg)
+	}
 }
 
 func (w *Worker) sendSuccessNotification(ctx context.Context, job *store.ExtractionJob, recipeTitle string, recipeID int) {
@@ -393,15 +451,101 @@ func (w *Worker) sendFailureNotification(ctx context.Context, job *store.Extract
 	jobURL := fmt.Sprintf("%s/account/jobs/%d", w.config.BaseURL, job.ID)
 	if err := mail.SendExtractionFailureNotification(ctx, w.mailClient, user.Email, user.Username, errorMessage, jobURL); err != nil {
 		slog.Error("Failed to send failure notification", "job_id", job.ID, "error", err)
+		return
+	}
+	if err := w.jobStore.MarkFailureNotified(ctx, job.ID); err != nil {
+		slog.Error("Failed to mark failure as notified", "job_id", job.ID, "error", err)
 	}
 }
 
-func (w *Worker) buildVideoContext(ctx context.Context, metadata *VideoMetadata) string {
-	var parts []string
-
-	if metadata.Description != "" {
-		parts = append(parts, "Video description:\n"+metadata.Description)
+func (w *Worker) extractFromVideo(ctx context.Context, job *store.ExtractionJob) (string, *ExtractedRecipe, error) {
+	videoID, err := ExtractVideoID(*job.InputURL)
+	if err != nil {
+		return "", nil, err
 	}
+
+	_, metaSpan := tracer.Start(ctx, "extraction.fetch_video_metadata")
+	metadata, err := FetchVideoMetadata(videoID, w.config.YouTubeAPIKey)
+	metaSpan.End()
+	if errors.Is(err, ErrVideoNotFound) {
+		return "", nil, err
+	}
+	if err != nil {
+		slog.Warn("Failed to fetch video metadata", "job_id", job.ID, "error", err)
+	}
+
+	var videoContext string
+	if metadata != nil {
+		videoContext = w.buildVideoContext(ctx, metadata)
+	}
+
+	var llmInput string
+	var recipe *ExtractedRecipe
+	if job.AttemptCount > videoSourceRetries {
+		slog.Info("Captions and audio kept failing, sending video link to LLM", "job_id", job.ID)
+		llmCtx, llmSpan := tracer.Start(ctx, "extraction.llm_extract")
+		llmSpan.SetAttributes(attribute.String("extraction.source", "video_link"))
+		llmInput, recipe, err = w.llmClient.ExtractRecipeFromYouTubeURL(llmCtx, videoID, videoContext)
+		llmSpan.End()
+		if errors.Is(err, ErrNoRecipe) {
+			return llmInput, nil, err
+		}
+	} else {
+		llmInput, recipe, err = w.extractFromCaptionsOrAudio(ctx, job, videoContext)
+	}
+
+	// Other failures must stay retryable, or the job would never reach the
+	// video link fallback.
+	var techErr *TechnicalError
+	if err != nil && !errors.As(err, &techErr) {
+		err = &TechnicalError{cause: err}
+	}
+	return llmInput, recipe, err
+}
+
+func (w *Worker) extractFromCaptionsOrAudio(ctx context.Context, job *store.ExtractionJob, videoContext string) (string, *ExtractedRecipe, error) {
+	_, transcriptSpan := tracer.Start(ctx, "extraction.fetch_transcript")
+	transcript, err := FetchYouTubeTranscript(*job.InputURL, []string{"en", "de"})
+	transcriptSpan.End()
+
+	if errors.Is(err, ErrNoCaptions) {
+		slog.Info("No captions available, falling back to audio extraction", "job_id", job.ID)
+
+		audioCtx, audioSpan := tracer.Start(ctx, "extraction.audio_extract")
+		defer audioSpan.End()
+		llmInput, recipe, err := w.extractFromAudio(audioCtx, job, videoContext)
+		if err != nil {
+			return llmInput, nil, fmt.Errorf("audio extraction failed: %w", err)
+		}
+		return llmInput, recipe, nil
+	}
+	if err != nil {
+		return "", nil, fmt.Errorf("failed to fetch transcript: %w", err)
+	}
+
+	content := transcript
+	if videoContext != "" {
+		content = videoContext + "\n\n---\n\nVideo transcript:\n" + transcript
+	}
+	llmCtx, llmSpan := tracer.Start(ctx, "extraction.llm_extract")
+	defer llmSpan.End()
+	llmSpan.SetAttributes(attribute.String("extraction.source", "transcript"))
+	return w.llmClient.ExtractRecipeFromText(llmCtx, "transcript", content)
+}
+
+const videoContextGuidance = `The video description below is the primary source. If it contains a recipe, use its ingredients, quantities and steps, and prefer them where the sources disagree. Use what is said or shown in the video to add details the description lacks, such as techniques, timings, visual cues and tips. Ignore advertising and links.`
+
+func (w *Worker) buildVideoContext(ctx context.Context, metadata *VideoMetadata) string {
+	if metadata.Description == "" {
+		return ""
+	}
+
+	parts := []string{videoContextGuidance}
+
+	if metadata.Title != "" {
+		parts = append(parts, "Video title: "+metadata.Title)
+	}
+	parts = append(parts, "Video description:\n"+metadata.Description)
 
 	if len(metadata.RecipeLinks) > 0 {
 		for _, link := range metadata.RecipeLinks {

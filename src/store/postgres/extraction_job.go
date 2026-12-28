@@ -135,13 +135,15 @@ func (s *ExtractionJobStore) ClaimPendingJob(ctx context.Context) (*store.Extrac
 			FOR UPDATE SKIP LOCKED
 		)
 		RETURNING id, user_id, job_type, input_url, input_data, status, error_message,
-		          llm_input, llm_output, recipe_id, attempt_count, created_at, updated_at, completed_at, retry_after`
+		          llm_input, llm_output, recipe_id, attempt_count, created_at, updated_at, completed_at, retry_after,
+		          failure_notified_at`
 
 	var job store.ExtractionJob
 	err := s.db.QueryRowContext(ctx, query).Scan(
 		&job.ID, &job.UserID, &job.JobType, &job.InputURL, &job.InputData,
 		&job.Status, &job.ErrorMessage, &job.LLMInput, &job.LLMOutput,
 		&job.RecipeID, &job.AttemptCount, &job.CreatedAt, &job.UpdatedAt, &job.CompletedAt, &job.RetryAfter,
+		&job.FailureNotifiedAt,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -199,7 +201,7 @@ func (s *ExtractionJobStore) IncrementAttemptCount(ctx context.Context, id int) 
 }
 
 func (s *ExtractionJobStore) ResetForRetry(ctx context.Context, id int) error {
-	query := `UPDATE extraction_jobs SET status = 'pending', error_message = NULL, retry_after = NULL, updated_at = NOW() WHERE id = $1`
+	query := `UPDATE extraction_jobs SET status = 'pending', error_message = NULL, retry_after = NULL, failure_notified_at = NULL, failed_permanently = FALSE, updated_at = NOW() WHERE id = $1`
 	_, err := s.db.ExecContext(ctx, query, id)
 	if err != nil {
 		return fmt.Errorf("failed to reset job for retry: %w", err)
@@ -212,6 +214,49 @@ func (s *ExtractionJobStore) ScheduleRetry(ctx context.Context, id int, retryAft
 	_, err := s.db.ExecContext(ctx, query, id, retryAfter, errorMessage)
 	if err != nil {
 		return fmt.Errorf("failed to schedule job retry: %w", err)
+	}
+	return nil
+}
+
+func (s *ExtractionJobStore) MarkFailed(ctx context.Context, id int, errorMessage string, permanent bool) error {
+	query := `UPDATE extraction_jobs SET status = 'failed', error_message = $2, failed_permanently = $3, updated_at = NOW() WHERE id = $1`
+	_, err := s.db.ExecContext(ctx, query, id, errorMessage, permanent)
+	if err != nil {
+		return fmt.Errorf("failed to mark job failed: %w", err)
+	}
+	return nil
+}
+
+// RequeueFailed skips permanent failures, and jobs whose URL the same user has
+// since extracted with another job, so that it doesn't create duplicate recipes.
+func (s *ExtractionJobStore) RequeueFailed(ctx context.Context) (int, error) {
+	query := `
+		UPDATE extraction_jobs ej
+		SET status = 'pending', retry_after = NULL, updated_at = NOW()
+		WHERE ej.status = 'failed'
+		  AND NOT ej.failed_permanently
+		  AND NOT EXISTS (
+			SELECT 1 FROM extraction_jobs done
+			WHERE done.user_id = ej.user_id
+			  AND done.input_url = ej.input_url
+			  AND done.status = 'completed'
+		  )`
+	result, err := s.db.ExecContext(ctx, query)
+	if err != nil {
+		return 0, fmt.Errorf("failed to requeue failed jobs: %w", err)
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("failed to count requeued jobs: %w", err)
+	}
+	return int(count), nil
+}
+
+func (s *ExtractionJobStore) MarkFailureNotified(ctx context.Context, id int) error {
+	query := `UPDATE extraction_jobs SET failure_notified_at = NOW() WHERE id = $1`
+	_, err := s.db.ExecContext(ctx, query, id)
+	if err != nil {
+		return fmt.Errorf("failed to mark job failure as notified: %w", err)
 	}
 	return nil
 }
