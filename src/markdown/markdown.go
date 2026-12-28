@@ -2,9 +2,11 @@ package markdown
 
 import (
 	"bytes"
+	stdhtml "html"
 	"regexp"
 	"strings"
 
+	"github.com/microcosm-cc/bluemonday"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
@@ -35,9 +37,45 @@ func init() {
 		goldmark.WithRendererOptions(
 			html.WithHardWraps(),
 			html.WithXHTML(),
+			// Needed for the ingredient spans; Render sanitizes the output.
 			html.WithUnsafe(),
 		),
 	)
+}
+
+var policy = newPolicy()
+
+// newPolicy is an explicit allowlist rather than bluemonday.UGCPolicy, which
+// permits id on every element (letting a recipe shadow ids the page scripts
+// look up) and drops the start attribute of ordered lists.
+func newPolicy() *bluemonday.Policy {
+	p := bluemonday.NewPolicy()
+
+	p.AllowElements(
+		"h1", "h2", "h3", "h4", "h5", "h6",
+		"p", "br", "hr", "div", "span", "blockquote", "pre", "code",
+		"strong", "em", "b", "i", "u", "s", "del", "ins", "mark", "small", "sub", "sup", "kbd",
+		"details", "summary",
+	)
+	p.AllowAttrs("id").Matching(regexp.MustCompile(`^[\p{L}\p{N}_-]+$`)).OnElements("h1", "h2", "h3", "h4", "h5", "h6")
+
+	p.AllowAttrs("class").Matching(regexp.MustCompile(`^ingredient$`)).OnElements("span")
+	p.AllowAttrs("data-name").OnElements("span")
+
+	p.AllowLists()
+	p.AllowAttrs("start").Matching(bluemonday.Integer).OnElements("ol")
+	p.AllowTables()
+
+	p.AllowAttrs("type").Matching(regexp.MustCompile(`^checkbox$`)).OnElements("input")
+	p.AllowAttrs("checked", "disabled").Matching(regexp.MustCompile(`^$`)).OnElements("input")
+
+	p.AllowStandardURLs()
+	p.RequireNoFollowOnLinks(false)
+	p.AllowAttrs("href", "title").OnElements("a")
+	p.AllowAttrs("src", "alt", "title").OnElements("img")
+	p.AllowAttrs("width", "height").Matching(bluemonday.NumberOrPercent).OnElements("img")
+
+	return p
 }
 
 func Render(source string) (string, error) {
@@ -48,7 +86,7 @@ func Render(source string) (string, error) {
 		return "", err
 	}
 
-	return buf.String(), nil
+	return policy.SanitizeReader(&buf).String(), nil
 }
 
 var ingredientRegex = regexp.MustCompile(`@ingredient\{([^|]+)\|([^}]+)\}`)
@@ -59,8 +97,8 @@ func processIngredients(source string) string {
 		if len(parts) != 3 {
 			return match
 		}
-		name := strings.TrimSpace(parts[1])
-		quantity := strings.TrimSpace(parts[2])
+		name := stdhtml.EscapeString(strings.TrimSpace(parts[1]))
+		quantity := stdhtml.EscapeString(strings.TrimSpace(parts[2]))
 		return `<span class="ingredient" data-name="` + name + `">` + quantity + " " + name + `</span>`
 	})
 }
