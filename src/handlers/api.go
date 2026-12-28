@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 
 	"github.com/mr-flannery/go-recipe-book/src/auth"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
 	"github.com/mr-flannery/go-recipe-book/src/models"
+	"github.com/mr-flannery/go-recipe-book/src/utils"
 )
 
 // Using models.RecipeSearchResult for recipe search results
@@ -182,11 +182,6 @@ func APIHealthHandlerWithReadiness(readiness ReadinessChecker) http.HandlerFunc 
 			return
 		}
 
-		commit := os.Getenv("COMMIT_HASH")
-		if commit == "" {
-			commit = "dev"
-		}
-
 		ready := true
 		if readiness != nil {
 			ready = readiness.IsReady()
@@ -206,7 +201,7 @@ func APIHealthHandlerWithReadiness(readiness ReadinessChecker) http.HandlerFunc 
 			"success": ready,
 			"message": message,
 			"version": "1.0.0",
-			"commit":  commit,
+			"commit":  utils.GetCommitHash(),
 			"ready":   ready,
 		}
 

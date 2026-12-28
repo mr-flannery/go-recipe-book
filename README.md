@@ -50,27 +50,58 @@ gunzip -c "$FILENAME" | sed '/^SET transaction_timeout/d' | psql --single-transa
 
 The dump sets `transaction_timeout`, which Postgres 16 and older reject, so `sed` removes it. If `psql` reports `invalid command \restrict`, update it to a current minor release.
 
+## Deployment
+
+Railway deploys every commit on `main` through its GitHub integration, after CI has passed. This depends on settings that only exist in the Railway dashboard, in the `recipe-book` service of the `production` environment:
+- Source: this repository, branch `main`, with autodeploy enabled.
+- "Wait for CI" enabled. Railway then waits for all GitHub Actions workflows on the commit and skips the deploy if one fails. That includes the vulnerability scan. To deploy anyway, use "Deploy Latest Commit" in Railway's command palette.
+
+`/api/health` shows the deployed commit. If CI or the Railway deploy fails on `main`, `.github/workflows/report-failed-deploy.yml` creates an issue. For Railway deploys, this relies on the deployment status that Railway's GitHub app sends to GitHub.
+
+### Variables
+
+Variables are maintained in the Railway dashboard:
+- `DATABASE_PUBLIC_URL`: must be a reference to the Postgres service, not a copied URL, see below.
+- `MAIL_API_KEY`, `MAIL_DOMAIN`
+- `DB_ADMIN_USERNAME`, `DB_ADMIN_EMAIL`, `DB_ADMIN_PASSWORD`: only used to create the first admin.
+- `API_ENCRYPTION_KEY`: exactly 32 bytes. Changing it makes stored API keys unreadable.
+- `OPENROUTER_API_KEY`, `YOUTUBE_API_KEY` (optional)
+- `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`
+- `RAILWAY_DEPLOYMENT_DRAINING_SECONDS`: must be higher than the shutdown timeout in `src/main.go`.
+
+### Pull request environments
+
+If PR environments are enabled in the Railway project settings, each pull request gets a temporary environment, which Railway deletes when the pull request is merged or closed.
+
+- **The app runs its migrations on startup.** If `DATABASE_PUBLIC_URL` is a plain URL instead of a reference such as `${{Postgres.DATABASE_PUBLIC_URL}}`, a pull request environment could migrate and change the production database. The app can't detect this.
+- Emails are only sent in the environment named `production`. Everywhere else they are written to the log, including password reset links. Renaming that environment stops all emails.
+- Railway doesn't copy [sealed variables](https://docs.railway.com/variables#sealed-variables) to these environments.
+- Keep "Enable Bot PR Environments" disabled. Otherwise, dependency versions that nobody has reviewed run with any secrets that were copied.
+- Changes to `.railway/railway.go` are not applied to them.
+
 ## Railway Configuration
 
 `.railway/railway.go` defines the build, health check and restart settings of the `recipe-book` service. Railway does not read it during deploys. Instead:
 - Pull requests that change `.railway/` run `railway config plan`, which shows the changes in the summary of the "Railway plan" workflow.
-- The deploy job in `ci.yml` runs `railway config apply` before `railway up`. This also reverts dashboard changes to these settings.
+- On `main`, the last job in `ci.yml` runs `railway config apply`. Because Railway waits for CI, this happens before the deploy. It also reverts dashboard changes to these settings.
 
-The file does not manage the database or any variables. Secrets are still set by the deploy job.
+The file does not manage the database, any variables or the GitHub source.
 
 To preview changes locally, install the [Railway CLI](https://docs.railway.com/cli), then run `railway login`, `railway link` and `railway config plan`.
 
 ## Dependency Updates
 
-Dependabot (`.github/dependabot.yml`) opens weekly pull requests for releases that are at least a week old. `.github/workflows/dependabot-merge.yml` merges them once CI passes, and starts the CI run on `main` that deploys them.
+Dependabot (`.github/dependabot.yml`) opens weekly pull requests for releases that are at least a week old. `.github/workflows/dependabot-merge.yml` merges them once CI passes, and Railway deploys them like any other commit.
+
+Merging requires the repository secret `DEPENDABOT_MERGE_TOKEN`, a fine-grained personal access token for this repository with write access to "Contents". Merges made with the default `GITHUB_TOKEN` don't start CI on `main`, and it is not documented what "Wait for CI" does then. If the token is missing or expired, pull requests are assigned instead of merged.
 
 These pull requests are assigned to the repository owner instead, which sends a notification:
 
 - Security updates. Dependabot opens them as soon as a fixed version exists, even if it is less than a week old. Left alone, the weekly update includes the fix once it is old enough.
-- GitHub Actions updates, because CI doesn't test the deploy job. Actions must be pinned to a full commit SHA.
+- GitHub Actions updates, because CI on pull requests doesn't run the job that applies the Railway configuration. Actions must be pinned to a full commit SHA.
 - Updates that fail CI, which includes a vulnerability scan (`govulncheck` and `npm audit`). The scan blocks every pull request until the affected dependency is updated.
 
-If the CI run or deploy on `main` fails after a merge, an issue is created. This matters most for the Railway CLI (`railway-cli/`) and SDK (`.railway/go.mod`), because CI only checks that they install and compile.
+Failures on `main` after a merge matter most for the Railway CLI (`railway-cli/`) and SDK (`.railway/go.mod`), because CI only checks that they install and compile.
 
 The browser libraries are npm packages in `src/frontend`. The Docker build copies the files listed there to `src/static/npm`, and `make dev` and `make run` do the same locally, which requires Node.js.
 

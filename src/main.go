@@ -32,7 +32,7 @@ import (
 const (
 	readHeaderTimeout = 10 * time.Second
 	idleTimeout       = 2 * time.Minute
-	// Must stay below RAILWAY_DEPLOYMENT_DRAINING_SECONDS, which the deploy workflow sets.
+	// Must stay below RAILWAY_DEPLOYMENT_DRAINING_SECONDS, which is set in Railway.
 	// The telemetry flushes come on top of it.
 	shutdownTimeout       = 20 * time.Second
 	telemetryFlushTimeout = 3 * time.Second
@@ -98,8 +98,8 @@ func main() {
 	renderer := templates.NewRenderer(templates.Templates)
 
 	var mailClient mail.MailClient
-	if config.Environment.Mode == "development" {
-		slog.Info("Using logging mail client (dev mode)")
+	if !config.SendsRealEmails() {
+		slog.Warn("Emails are only logged, not sent", "environment", config.Environment.RailwayName, "mode", config.Environment.Mode)
 		mailClient = mail.NewLoggingMailClient()
 	} else {
 		var err error

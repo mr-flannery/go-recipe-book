@@ -30,7 +30,8 @@ type Config struct {
 		Port int `yaml:"port"`
 	} `yaml:"server"`
 	Environment struct {
-		Mode string `yaml:"mode"`
+		Mode        string `yaml:"mode"`
+		RailwayName string `yaml:"-"`
 	} `yaml:"environment"`
 	Api struct {
 		Keys          []string `yaml:"keys"`
@@ -51,6 +52,12 @@ type Config struct {
 		YouTubeAPIKey    string `yaml:"youtube_api_key"`
 	} `yaml:"extraction"`
 	RateLimits RateLimits `yaml:"rate_limits"`
+}
+
+// SendsRealEmails requires the Railway environment to be the production one, because
+// pull request environments may have copies of production's variables and users.
+func (c Config) SendsRealEmails() bool {
+	return c.Environment.RailwayName == "production" && c.Environment.Mode != "development"
 }
 
 var (
@@ -118,6 +125,9 @@ func applyEnvOverrides(cfg *Config) {
 	}
 	if v := os.Getenv("ENVIRONMENT_MODE"); v != "" {
 		cfg.Environment.Mode = v
+	}
+	if v := os.Getenv("RAILWAY_ENVIRONMENT_NAME"); v != "" {
+		cfg.Environment.RailwayName = v
 	}
 	if v := os.Getenv("API_KEYS"); v != "" {
 		cfg.Api.Keys = strings.Split(v, ",")
