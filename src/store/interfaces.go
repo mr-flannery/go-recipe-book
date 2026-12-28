@@ -61,10 +61,6 @@ type CommentStore interface {
 	GetLatestByUserAndRecipe(ctx context.Context, userID, recipeID int) (models.Comment, error)
 }
 
-type UserStore interface {
-	GetUsernameByID(ctx context.Context, userID int) (string, error)
-}
-
 type IngredientStore interface {
 	Search(ctx context.Context, query string, limit int) ([]string, error)
 	GetOrCreate(ctx context.Context, name string) (int, error)
@@ -179,11 +175,8 @@ type ExtractionJob struct {
 	Username     string
 	JobType      string
 	InputURL     *string
-	InputData    []byte
 	Status       string
 	ErrorMessage *string
-	LLMInput     *string
-	LLMOutput    *string
 	RecipeID     *int
 	RecipeTitle  *string
 	AttemptCount int
@@ -191,7 +184,10 @@ type ExtractionJob struct {
 	UpdatedAt    time.Time
 	CompletedAt  *time.Time
 	RetryAfter   *time.Time
-	// Only populated by ClaimPendingJob.
+	// Only populated by ClaimPendingJob, because the first three can be large.
+	InputData         []byte
+	LLMInput          *string
+	LLMOutput         *string
 	FailureNotifiedAt *time.Time
 }
 

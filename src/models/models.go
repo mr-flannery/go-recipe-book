@@ -136,6 +136,8 @@ type Comment struct {
 	ContentMD string
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	// Only populated by CommentStore.GetByRecipeID.
+	AuthorUsername string
 }
 
 type ProposedChange struct {

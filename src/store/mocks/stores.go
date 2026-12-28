@@ -285,17 +285,6 @@ func (m *MockCommentStore) GetLatestByUserAndRecipe(ctx context.Context, userID,
 	return models.Comment{}, nil
 }
 
-type MockUserStore struct {
-	GetUsernameByIDFunc func(ctx context.Context, userID int) (string, error)
-}
-
-func (m *MockUserStore) GetUsernameByID(ctx context.Context, userID int) (string, error) {
-	if m.GetUsernameByIDFunc != nil {
-		return m.GetUsernameByIDFunc(ctx, userID)
-	}
-	return "", nil
-}
-
 type MockIngredientStore struct {
 	SearchFunc      func(ctx context.Context, query string, limit int) ([]string, error)
 	GetOrCreateFunc func(ctx context.Context, name string) (int, error)

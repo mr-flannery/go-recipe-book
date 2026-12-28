@@ -13,7 +13,6 @@ import (
 
 	"github.com/mr-flannery/go-recipe-book/src/auth"
 	"github.com/mr-flannery/go-recipe-book/src/models"
-	"github.com/mr-flannery/go-recipe-book/src/store"
 	"github.com/mr-flannery/go-recipe-book/src/store/mocks"
 	tmocks "github.com/mr-flannery/go-recipe-book/src/templates/mocks"
 )
@@ -123,12 +122,6 @@ func TestViewRecipeHandler_ReturnsRecipeWhenFound(t *testing.T) {
 		},
 	}
 
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return nil, errors.New("no session")
-		},
-	}
-
 	var capturedData any
 	mockRenderer := &tmocks.MockRenderer{
 		RenderPageFunc: func(w http.ResponseWriter, name string, data any) {
@@ -141,7 +134,6 @@ func TestViewRecipeHandler_ReturnsRecipeWhenFound(t *testing.T) {
 		RecipeStore:  mockRecipeStore,
 		TagStore:     mockTagStore,
 		CommentStore: mockCommentStore,
-		AuthStore:    mockAuthStore,
 		Renderer:     mockRenderer,
 	}
 
@@ -216,15 +208,7 @@ func TestViewRecipeHandler_ReturnsBadRequestWhenIDMissing(t *testing.T) {
 }
 
 func TestPostCreateRecipeHandler_RedirectsToLoginWhenNotAuthenticated(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return nil, errors.New("no session")
-		},
-	}
-
-	h := &Handler{
-		AuthStore: mockAuthStore,
-	}
+	h := &Handler{}
 
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
@@ -250,15 +234,6 @@ func TestPostCreateRecipeHandler_RedirectsToLoginWhenNotAuthenticated(t *testing
 }
 
 func TestPostCreateRecipeHandler_CreatesRecipeWhenAuthenticated(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return &store.Session{ID: sessionID, UserID: 1}, nil
-		},
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{ID: 1, Username: "testuser", Email: "test@test.com"}, nil
-		},
-	}
-
 	var capturedRecipe models.Recipe
 	mockRecipeStore := &mocks.MockRecipeStore{
 		SaveFunc: func(ctx context.Context, recipe models.Recipe) (int, error) {
@@ -274,7 +249,6 @@ func TestPostCreateRecipeHandler_CreatesRecipeWhenAuthenticated(t *testing.T) {
 	}
 
 	h := &Handler{
-		AuthStore:   mockAuthStore,
 		RecipeStore: mockRecipeStore,
 		TagStore:    mockTagStore,
 	}
@@ -294,7 +268,7 @@ func TestPostCreateRecipeHandler_CreatesRecipeWhenAuthenticated(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/recipes/create", body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
-	req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+	req = withUser(req, 1, "testuser")
 	rec := httptest.NewRecorder()
 
 	h.PostCreateRecipeHandler(rec, req)
@@ -344,18 +318,7 @@ func TestPostCreateRecipeHandler_ReturnsBadRequestWhenFormInvalid(t *testing.T) 
 }
 
 func TestPostCreateRecipeHandler_ReturnsBadRequestWhenPrepTimeInvalid(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return &store.Session{ID: sessionID, UserID: 1}, nil
-		},
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{ID: 1, Username: "testuser"}, nil
-		},
-	}
-
-	h := &Handler{
-		AuthStore: mockAuthStore,
-	}
+	h := &Handler{}
 
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
@@ -367,7 +330,7 @@ func TestPostCreateRecipeHandler_ReturnsBadRequestWhenPrepTimeInvalid(t *testing
 
 	req := httptest.NewRequest(http.MethodPost, "/recipes/create", body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
-	req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+	req = withUser(req, 1, "testuser")
 	rec := httptest.NewRecorder()
 
 	h.PostCreateRecipeHandler(rec, req)
@@ -378,15 +341,6 @@ func TestPostCreateRecipeHandler_ReturnsBadRequestWhenPrepTimeInvalid(t *testing
 }
 
 func TestPostUpdateRecipeHandler_UpdatesRecipeWhenUserIsAuthor(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return &store.Session{ID: sessionID, UserID: 1}, nil
-		},
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{ID: 1, Username: "testuser"}, nil
-		},
-	}
-
 	var updatedRecipe models.Recipe
 	mockRecipeStore := &mocks.MockRecipeStore{
 		GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
@@ -405,7 +359,6 @@ func TestPostUpdateRecipeHandler_UpdatesRecipeWhenUserIsAuthor(t *testing.T) {
 	}
 
 	h := &Handler{
-		AuthStore:   mockAuthStore,
 		RecipeStore: mockRecipeStore,
 		TagStore:    mockTagStore,
 	}
@@ -423,7 +376,7 @@ func TestPostUpdateRecipeHandler_UpdatesRecipeWhenUserIsAuthor(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/recipes/1/update", body)
 	req.SetPathValue("id", "1")
 	req.Header.Set("Content-Type", writer.FormDataContentType())
-	req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+	req = withUser(req, 1, "testuser")
 	rec := httptest.NewRecorder()
 
 	h.PostUpdateRecipeHandler(rec, req)
@@ -446,15 +399,6 @@ func TestPostUpdateRecipeHandler_UpdatesRecipeWhenUserIsAuthor(t *testing.T) {
 }
 
 func TestPostUpdateRecipeHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return &store.Session{ID: sessionID, UserID: 2}, nil
-		},
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{ID: 2, Username: "otheruser"}, nil
-		},
-	}
-
 	mockRecipeStore := &mocks.MockRecipeStore{
 		GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
 			return models.Recipe{ID: 1, AuthorID: 1, Title: "Original"}, nil
@@ -462,7 +406,6 @@ func TestPostUpdateRecipeHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.
 	}
 
 	h := &Handler{
-		AuthStore:   mockAuthStore,
 		RecipeStore: mockRecipeStore,
 	}
 
@@ -474,7 +417,7 @@ func TestPostUpdateRecipeHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.
 	req := httptest.NewRequest(http.MethodPost, "/recipes/1/update", body)
 	req.SetPathValue("id", "1")
 	req.Header.Set("Content-Type", writer.FormDataContentType())
-	req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+	req = withUser(req, 2, "otheruser")
 	rec := httptest.NewRecorder()
 
 	h.PostUpdateRecipeHandler(rec, req)
@@ -485,15 +428,6 @@ func TestPostUpdateRecipeHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.
 }
 
 func TestDeleteRecipeHandler_DeletesRecipeWhenUserIsAuthor(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return &store.Session{ID: sessionID, UserID: 1}, nil
-		},
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{ID: 1, Username: "testuser"}, nil
-		},
-	}
-
 	deleteCalled := false
 	mockRecipeStore := &mocks.MockRecipeStore{
 		GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
@@ -506,13 +440,12 @@ func TestDeleteRecipeHandler_DeletesRecipeWhenUserIsAuthor(t *testing.T) {
 	}
 
 	h := &Handler{
-		AuthStore:   mockAuthStore,
 		RecipeStore: mockRecipeStore,
 	}
 
 	req := httptest.NewRequest(http.MethodDelete, "/recipes/1/delete", nil)
 	req.SetPathValue("id", "1")
-	req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+	req = withUser(req, 1, "testuser")
 	rec := httptest.NewRecorder()
 
 	h.DeleteRecipeHandler(rec, req)
@@ -527,15 +460,6 @@ func TestDeleteRecipeHandler_DeletesRecipeWhenUserIsAuthor(t *testing.T) {
 }
 
 func TestDeleteRecipeHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return &store.Session{ID: sessionID, UserID: 2}, nil
-		},
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{ID: 2, Username: "otheruser"}, nil
-		},
-	}
-
 	mockRecipeStore := &mocks.MockRecipeStore{
 		GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
 			return models.Recipe{ID: 1, AuthorID: 1}, nil
@@ -543,13 +467,12 @@ func TestDeleteRecipeHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T) {
 	}
 
 	h := &Handler{
-		AuthStore:   mockAuthStore,
 		RecipeStore: mockRecipeStore,
 	}
 
 	req := httptest.NewRequest(http.MethodDelete, "/recipes/1/delete", nil)
 	req.SetPathValue("id", "1")
-	req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+	req = withUser(req, 2, "otheruser")
 	rec := httptest.NewRecorder()
 
 	h.DeleteRecipeHandler(rec, req)
@@ -560,15 +483,7 @@ func TestDeleteRecipeHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T) {
 }
 
 func TestDeleteRecipeHandler_ReturnsUnauthorizedWhenNotLoggedIn(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return nil, errors.New("no session")
-		},
-	}
-
-	h := &Handler{
-		AuthStore: mockAuthStore,
-	}
+	h := &Handler{}
 
 	req := httptest.NewRequest(http.MethodDelete, "/recipes/1/delete", nil)
 	req.SetPathValue("id", "1")
@@ -582,15 +497,6 @@ func TestDeleteRecipeHandler_ReturnsUnauthorizedWhenNotLoggedIn(t *testing.T) {
 }
 
 func TestCommentHTMXHandler_AddsCommentWhenAuthenticated(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return &store.Session{ID: sessionID, UserID: 1}, nil
-		},
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{ID: 1, Username: "testuser"}, nil
-		},
-	}
-
 	var capturedComment models.Comment
 	mockCommentStore := &mocks.MockCommentStore{
 		SaveFunc: func(ctx context.Context, comment models.Comment) error {
@@ -609,7 +515,6 @@ func TestCommentHTMXHandler_AddsCommentWhenAuthenticated(t *testing.T) {
 	}
 
 	h := &Handler{
-		AuthStore:    mockAuthStore,
 		CommentStore: mockCommentStore,
 		Renderer:     mockRenderer,
 	}
@@ -620,7 +525,7 @@ func TestCommentHTMXHandler_AddsCommentWhenAuthenticated(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/recipes/1/comment", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.SetPathValue("id", "1")
-	req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+	req = withUser(req, 1, "testuser")
 	rec := httptest.NewRecorder()
 
 	h.CommentHTMXHandler(rec, req)
@@ -639,15 +544,7 @@ func TestCommentHTMXHandler_AddsCommentWhenAuthenticated(t *testing.T) {
 }
 
 func TestCommentHTMXHandler_ReturnsUnauthorizedWhenNotLoggedIn(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return nil, errors.New("no session")
-		},
-	}
-
-	h := &Handler{
-		AuthStore: mockAuthStore,
-	}
+	h := &Handler{}
 
 	form := url.Values{}
 	form.Set("comment", "Test comment")
@@ -665,18 +562,7 @@ func TestCommentHTMXHandler_ReturnsUnauthorizedWhenNotLoggedIn(t *testing.T) {
 }
 
 func TestCommentHTMXHandler_ReturnsBadRequestWhenCommentEmpty(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return &store.Session{ID: sessionID, UserID: 1}, nil
-		},
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{ID: 1, Username: "testuser"}, nil
-		},
-	}
-
-	h := &Handler{
-		AuthStore: mockAuthStore,
-	}
+	h := &Handler{}
 
 	form := url.Values{}
 	form.Set("comment", "")
@@ -684,7 +570,7 @@ func TestCommentHTMXHandler_ReturnsBadRequestWhenCommentEmpty(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/recipes/1/comment", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.SetPathValue("id", "1")
-	req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+	req = withUser(req, 1, "testuser")
 	rec := httptest.NewRecorder()
 
 	h.CommentHTMXHandler(rec, req)
@@ -695,15 +581,6 @@ func TestCommentHTMXHandler_ReturnsBadRequestWhenCommentEmpty(t *testing.T) {
 }
 
 func TestUpdateCommentHandler_UpdatesCommentWhenUserIsAuthor(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return &store.Session{ID: sessionID, UserID: 1}, nil
-		},
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{ID: 1, Username: "testuser"}, nil
-		},
-	}
-
 	mockCommentStore := &mocks.MockCommentStore{
 		GetByIDFunc: func(ctx context.Context, commentID int) (models.Comment, error) {
 			return models.Comment{ID: commentID, AuthorID: 1, ContentMD: "Original"}, nil
@@ -720,7 +597,6 @@ func TestUpdateCommentHandler_UpdatesCommentWhenUserIsAuthor(t *testing.T) {
 	}
 
 	h := &Handler{
-		AuthStore:    mockAuthStore,
 		CommentStore: mockCommentStore,
 		Renderer:     mockRenderer,
 	}
@@ -731,7 +607,7 @@ func TestUpdateCommentHandler_UpdatesCommentWhenUserIsAuthor(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPut, "/comments/1", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.SetPathValue("id", "1")
-	req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+	req = withUser(req, 1, "testuser")
 	rec := httptest.NewRecorder()
 
 	h.UpdateCommentHandler(rec, req)
@@ -742,15 +618,6 @@ func TestUpdateCommentHandler_UpdatesCommentWhenUserIsAuthor(t *testing.T) {
 }
 
 func TestUpdateCommentHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return &store.Session{ID: sessionID, UserID: 2}, nil
-		},
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{ID: 2, Username: "otheruser"}, nil
-		},
-	}
-
 	mockCommentStore := &mocks.MockCommentStore{
 		GetByIDFunc: func(ctx context.Context, commentID int) (models.Comment, error) {
 			return models.Comment{ID: commentID, AuthorID: 1, ContentMD: "Original"}, nil
@@ -758,7 +625,6 @@ func TestUpdateCommentHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T) 
 	}
 
 	h := &Handler{
-		AuthStore:    mockAuthStore,
 		CommentStore: mockCommentStore,
 	}
 
@@ -768,7 +634,7 @@ func TestUpdateCommentHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T) 
 	req := httptest.NewRequest(http.MethodPut, "/comments/1", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.SetPathValue("id", "1")
-	req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+	req = withUser(req, 2, "otheruser")
 	rec := httptest.NewRecorder()
 
 	h.UpdateCommentHandler(rec, req)
@@ -779,15 +645,6 @@ func TestUpdateCommentHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T) 
 }
 
 func TestDeleteCommentHandler_DeletesCommentWhenUserIsAuthor(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return &store.Session{ID: sessionID, UserID: 1}, nil
-		},
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{ID: 1, Username: "testuser"}, nil
-		},
-	}
-
 	deleteCalled := false
 	mockCommentStore := &mocks.MockCommentStore{
 		GetByIDFunc: func(ctx context.Context, commentID int) (models.Comment, error) {
@@ -800,13 +657,12 @@ func TestDeleteCommentHandler_DeletesCommentWhenUserIsAuthor(t *testing.T) {
 	}
 
 	h := &Handler{
-		AuthStore:    mockAuthStore,
 		CommentStore: mockCommentStore,
 	}
 
 	req := httptest.NewRequest(http.MethodDelete, "/comments/1", nil)
 	req.SetPathValue("id", "1")
-	req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+	req = withUser(req, 1, "testuser")
 	rec := httptest.NewRecorder()
 
 	h.DeleteCommentHandler(rec, req)
@@ -821,15 +677,6 @@ func TestDeleteCommentHandler_DeletesCommentWhenUserIsAuthor(t *testing.T) {
 }
 
 func TestDeleteCommentHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return &store.Session{ID: sessionID, UserID: 2}, nil
-		},
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{ID: 2, Username: "otheruser"}, nil
-		},
-	}
-
 	mockCommentStore := &mocks.MockCommentStore{
 		GetByIDFunc: func(ctx context.Context, commentID int) (models.Comment, error) {
 			return models.Comment{ID: commentID, AuthorID: 1}, nil
@@ -837,13 +684,12 @@ func TestDeleteCommentHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T) 
 	}
 
 	h := &Handler{
-		AuthStore:    mockAuthStore,
 		CommentStore: mockCommentStore,
 	}
 
 	req := httptest.NewRequest(http.MethodDelete, "/comments/1", nil)
 	req.SetPathValue("id", "1")
-	req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+	req = withUser(req, 2, "otheruser")
 	rec := httptest.NewRecorder()
 
 	h.DeleteCommentHandler(rec, req)
@@ -880,15 +726,6 @@ func TestRandomRecipeHandler_RedirectsToRandomRecipe(t *testing.T) {
 }
 
 func TestGetUpdateRecipeHandler_RendersPageWhenUserIsAuthor(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return &store.Session{ID: sessionID, UserID: 1}, nil
-		},
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{ID: 1, Username: "testuser"}, nil
-		},
-	}
-
 	mockRecipeStore := &mocks.MockRecipeStore{
 		GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
 			return models.Recipe{ID: 1, AuthorID: 1, Title: "My Recipe"}, nil
@@ -910,7 +747,6 @@ func TestGetUpdateRecipeHandler_RendersPageWhenUserIsAuthor(t *testing.T) {
 	}
 
 	h := &Handler{
-		AuthStore:   mockAuthStore,
 		RecipeStore: mockRecipeStore,
 		TagStore:    mockTagStore,
 		Renderer:    mockRenderer,
@@ -918,9 +754,7 @@ func TestGetUpdateRecipeHandler_RendersPageWhenUserIsAuthor(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/recipes/1/update", nil)
 	req.SetPathValue("id", "1")
-	req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
-	userInfo := &auth.UserInfo{IsLoggedIn: true, Username: "testuser"}
-	req = req.WithContext(auth.ContextWithUserInfo(req.Context(), userInfo))
+	req = withUser(req, 1, "testuser")
 	rec := httptest.NewRecorder()
 
 	h.GetUpdateRecipeHandler(rec, req)
@@ -935,15 +769,6 @@ func TestGetUpdateRecipeHandler_RendersPageWhenUserIsAuthor(t *testing.T) {
 }
 
 func TestGetUpdateRecipeHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return &store.Session{ID: sessionID, UserID: 2}, nil
-		},
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{ID: 2, Username: "otheruser"}, nil
-		},
-	}
-
 	mockRecipeStore := &mocks.MockRecipeStore{
 		GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
 			return models.Recipe{ID: 1, AuthorID: 1, Title: "Someone Else's Recipe"}, nil
@@ -957,16 +782,13 @@ func TestGetUpdateRecipeHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T
 	}
 
 	h := &Handler{
-		AuthStore:   mockAuthStore,
 		RecipeStore: mockRecipeStore,
 		Renderer:    mockRenderer,
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/recipes/1/update", nil)
 	req.SetPathValue("id", "1")
-	req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
-	userInfo := &auth.UserInfo{IsLoggedIn: true, Username: "otheruser"}
-	req = req.WithContext(auth.ContextWithUserInfo(req.Context(), userInfo))
+	req = withUser(req, 2, "otheruser")
 	rec := httptest.NewRecorder()
 
 	h.GetUpdateRecipeHandler(rec, req)
@@ -1003,12 +825,6 @@ func TestRandomRecipeHandler_RedirectsToListWhenNoRecipes(t *testing.T) {
 }
 
 func TestFilterRecipesHTMXHandler_FiltersRecipesBySearchQuery(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return nil, errors.New("no session")
-		},
-	}
-
 	var capturedParams models.FilterParams
 	mockRecipeStore := &mocks.MockRecipeStore{
 		GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error) {
@@ -1033,7 +849,6 @@ func TestFilterRecipesHTMXHandler_FiltersRecipesBySearchQuery(t *testing.T) {
 	}
 
 	h := &Handler{
-		AuthStore:   mockAuthStore,
 		RecipeStore: mockRecipeStore,
 		TagStore:    mockTagStore,
 		Renderer:    mockRenderer,
@@ -1058,12 +873,6 @@ func TestFilterRecipesHTMXHandler_FiltersRecipesBySearchQuery(t *testing.T) {
 }
 
 func TestFilterRecipesHTMXHandler_FiltersRecipesByTags(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return nil, errors.New("no session")
-		},
-	}
-
 	var capturedParams models.FilterParams
 	mockRecipeStore := &mocks.MockRecipeStore{
 		GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error) {
@@ -1088,7 +897,6 @@ func TestFilterRecipesHTMXHandler_FiltersRecipesByTags(t *testing.T) {
 	}
 
 	h := &Handler{
-		AuthStore:   mockAuthStore,
 		RecipeStore: mockRecipeStore,
 		TagStore:    mockTagStore,
 		Renderer:    mockRenderer,
@@ -1113,12 +921,6 @@ func TestFilterRecipesHTMXHandler_FiltersRecipesByTags(t *testing.T) {
 }
 
 func TestFilterRecipesHTMXHandler_FiltersRecipesByNumericValues(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return nil, errors.New("no session")
-		},
-	}
-
 	var capturedParams models.FilterParams
 	mockRecipeStore := &mocks.MockRecipeStore{
 		GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error) {
@@ -1143,7 +945,6 @@ func TestFilterRecipesHTMXHandler_FiltersRecipesByNumericValues(t *testing.T) {
 	}
 
 	h := &Handler{
-		AuthStore:   mockAuthStore,
 		RecipeStore: mockRecipeStore,
 		TagStore:    mockTagStore,
 		Renderer:    mockRenderer,
@@ -1179,12 +980,6 @@ func TestFilterRecipesHTMXHandler_FiltersRecipesByNumericValues(t *testing.T) {
 }
 
 func TestFilterRecipesHTMXHandler_HandlesPagination(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return nil, errors.New("no session")
-		},
-	}
-
 	var capturedParams models.FilterParams
 	mockRecipeStore := &mocks.MockRecipeStore{
 		GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error) {
@@ -1209,7 +1004,6 @@ func TestFilterRecipesHTMXHandler_HandlesPagination(t *testing.T) {
 	}
 
 	h := &Handler{
-		AuthStore:   mockAuthStore,
 		RecipeStore: mockRecipeStore,
 		TagStore:    mockTagStore,
 		Renderer:    mockRenderer,
@@ -1250,12 +1044,6 @@ func TestFilterRecipesHTMXHandler_SetsViewModeWhenValidParamProvided(t *testing.
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			mockAuthStore := &mocks.MockAuthStore{
-				GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-					return nil, errors.New("no session")
-				},
-			}
-
 			mockRecipeStore := &mocks.MockRecipeStore{
 				GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error) {
 					return []models.RecipeListItem{}, nil
@@ -1288,7 +1076,6 @@ func TestFilterRecipesHTMXHandler_SetsViewModeWhenValidParamProvided(t *testing.
 			}
 
 			h := &Handler{
-				AuthStore:   mockAuthStore,
 				RecipeStore: mockRecipeStore,
 				TagStore:    mockTagStore,
 				Renderer:    mockRenderer,
@@ -1326,12 +1113,6 @@ func TestFilterRecipesHTMXHandler_UsesDefaultViewModeWhenInvalidParamProvided(t 
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			mockAuthStore := &mocks.MockAuthStore{
-				GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-					return nil, errors.New("no session")
-				},
-			}
-
 			mockRecipeStore := &mocks.MockRecipeStore{
 				GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error) {
 					return []models.RecipeListItem{}, nil
@@ -1364,7 +1145,6 @@ func TestFilterRecipesHTMXHandler_UsesDefaultViewModeWhenInvalidParamProvided(t 
 			}
 
 			h := &Handler{
-				AuthStore:   mockAuthStore,
 				RecipeStore: mockRecipeStore,
 				TagStore:    mockTagStore,
 				Renderer:    mockRenderer,
@@ -1393,15 +1173,6 @@ func TestFilterRecipesHTMXHandler_UsesDefaultViewModeWhenInvalidParamProvided(t 
 }
 
 func TestFilterRecipesHTMXHandler_PersistsViewModeForLoggedInUser(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return &store.Session{ID: sessionID, UserID: 1}, nil
-		},
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{ID: 1, Username: "testuser"}, nil
-		},
-	}
-
 	mockRecipeStore := &mocks.MockRecipeStore{
 		GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error) {
 			return []models.RecipeListItem{}, nil
@@ -1443,7 +1214,6 @@ func TestFilterRecipesHTMXHandler_PersistsViewModeForLoggedInUser(t *testing.T) 
 	}
 
 	h := &Handler{
-		AuthStore:            mockAuthStore,
 		RecipeStore:          mockRecipeStore,
 		TagStore:             mockTagStore,
 		UserTagStore:         mockUserTagStore,
@@ -1456,7 +1226,7 @@ func TestFilterRecipesHTMXHandler_PersistsViewModeForLoggedInUser(t *testing.T) 
 
 	req := httptest.NewRequest(http.MethodPost, "/recipes/filter", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+	req = withUser(req, 1, "testuser")
 	rec := httptest.NewRecorder()
 
 	h.FilterRecipesHTMXHandler(rec, req)
@@ -1475,15 +1245,6 @@ func TestFilterRecipesHTMXHandler_PersistsViewModeForLoggedInUser(t *testing.T) 
 }
 
 func TestFilterRecipesHTMXHandler_UsesStoredPreferenceWhenNoViewModeParam(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return &store.Session{ID: sessionID, UserID: 1}, nil
-		},
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{ID: 1, Username: "testuser"}, nil
-		},
-	}
-
 	mockRecipeStore := &mocks.MockRecipeStore{
 		GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error) {
 			return []models.RecipeListItem{}, nil
@@ -1521,22 +1282,11 @@ func TestFilterRecipesHTMXHandler_UsesStoredPreferenceWhenNoViewModeParam(t *tes
 		},
 	}
 
-	mockPrefsStore := &MockUserPreferencesStore{
-		GetFunc: func(ctx context.Context, userID int) (*models.UserPreferences, error) {
-			return &models.UserPreferences{
-				PageSize: models.DefaultPageSize,
-				ViewMode: "list",
-			}, nil
-		},
-	}
-
 	h := &Handler{
-		AuthStore:            mockAuthStore,
-		RecipeStore:          mockRecipeStore,
-		TagStore:             mockTagStore,
-		UserTagStore:         mockUserTagStore,
-		Renderer:             mockRenderer,
-		UserPreferencesStore: mockPrefsStore,
+		RecipeStore:  mockRecipeStore,
+		TagStore:     mockTagStore,
+		UserTagStore: mockUserTagStore,
+		Renderer:     mockRenderer,
 	}
 
 	form := url.Values{}
@@ -1544,7 +1294,8 @@ func TestFilterRecipesHTMXHandler_UsesStoredPreferenceWhenNoViewModeParam(t *tes
 
 	req := httptest.NewRequest(http.MethodPost, "/recipes/filter", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+	userInfo := &auth.UserInfo{IsLoggedIn: true, UserID: 1, ViewMode: models.ViewModeList}
+	req = req.WithContext(auth.ContextWithUserInfo(req.Context(), userInfo))
 	rec := httptest.NewRecorder()
 
 	h.FilterRecipesHTMXHandler(rec, req)
@@ -1569,15 +1320,6 @@ func TestSetViewModeHandler_ReturnsOKWhenValidMode(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			mockAuthStore := &mocks.MockAuthStore{
-				GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-					return &store.Session{ID: sessionID, UserID: 1}, nil
-				},
-				GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-					return &store.AuthUser{ID: 1, Username: "testuser"}, nil
-				},
-			}
-
 			var savedViewMode string
 			mockPrefsStore := &MockUserPreferencesStore{
 				SetViewModeFunc: func(ctx context.Context, userID int, viewMode string) error {
@@ -1587,7 +1329,6 @@ func TestSetViewModeHandler_ReturnsOKWhenValidMode(t *testing.T) {
 			}
 
 			h := &Handler{
-				AuthStore:            mockAuthStore,
 				UserPreferencesStore: mockPrefsStore,
 			}
 
@@ -1596,7 +1337,7 @@ func TestSetViewModeHandler_ReturnsOKWhenValidMode(t *testing.T) {
 
 			req := httptest.NewRequest(http.MethodPost, "/api/preferences/view-mode", strings.NewReader(form.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+			req = withUser(req, 1, "testuser")
 			rec := httptest.NewRecorder()
 
 			h.SetViewModeHandler(rec, req)
@@ -1624,15 +1365,6 @@ func TestSetViewModeHandler_ReturnsBadRequestWhenInvalidMode(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			mockAuthStore := &mocks.MockAuthStore{
-				GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-					return &store.Session{ID: sessionID, UserID: 1}, nil
-				},
-				GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-					return &store.AuthUser{ID: 1, Username: "testuser"}, nil
-				},
-			}
-
 			setViewModeCalled := false
 			mockPrefsStore := &MockUserPreferencesStore{
 				SetViewModeFunc: func(ctx context.Context, userID int, viewMode string) error {
@@ -1642,7 +1374,6 @@ func TestSetViewModeHandler_ReturnsBadRequestWhenInvalidMode(t *testing.T) {
 			}
 
 			h := &Handler{
-				AuthStore:            mockAuthStore,
 				UserPreferencesStore: mockPrefsStore,
 			}
 
@@ -1651,7 +1382,7 @@ func TestSetViewModeHandler_ReturnsBadRequestWhenInvalidMode(t *testing.T) {
 
 			req := httptest.NewRequest(http.MethodPost, "/api/preferences/view-mode", strings.NewReader(form.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req.AddCookie(&http.Cookie{Name: "session", Value: "test-session"})
+			req = withUser(req, 1, "testuser")
 			rec := httptest.NewRecorder()
 
 			h.SetViewModeHandler(rec, req)
@@ -1668,12 +1399,6 @@ func TestSetViewModeHandler_ReturnsBadRequestWhenInvalidMode(t *testing.T) {
 }
 
 func TestSetViewModeHandler_ReturnsUnauthorizedWhenNotLoggedIn(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return nil, errors.New("no session")
-		},
-	}
-
 	setViewModeCalled := false
 	mockPrefsStore := &MockUserPreferencesStore{
 		SetViewModeFunc: func(ctx context.Context, userID int, viewMode string) error {
@@ -1683,7 +1408,6 @@ func TestSetViewModeHandler_ReturnsUnauthorizedWhenNotLoggedIn(t *testing.T) {
 	}
 
 	h := &Handler{
-		AuthStore:            mockAuthStore,
 		UserPreferencesStore: mockPrefsStore,
 	}
 

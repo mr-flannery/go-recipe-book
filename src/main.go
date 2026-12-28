@@ -90,7 +90,6 @@ func main() {
 	tagStore := postgres.NewTagStore(database)
 	userTagStore := postgres.NewUserTagStore(database)
 	commentStore := postgres.NewCommentStore(database)
-	userStore := postgres.NewUserStore(database)
 	ingredientStore := postgres.NewIngredientStore(database)
 	userPreferencesStore := postgres.NewUserPreferencesStore(database)
 	apiKeyStore := postgres.NewAPIKeyStore(database)
@@ -125,7 +124,7 @@ func main() {
 		baseURL = "http://localhost:8080"
 	}
 
-	h := handlers.NewHandler(database, recipeStore, tagStore, userTagStore, commentStore, userStore, authStore, ingredientStore, userPreferencesStore, apiKeyStore, extractionJobStore, extractionFeedbackStore, renderer, mailClient, apiEncryptionKey, baseURL)
+	h := handlers.NewHandler(database, recipeStore, tagStore, userTagStore, commentStore, authStore, ingredientStore, userPreferencesStore, apiKeyStore, extractionJobStore, extractionFeedbackStore, renderer, mailClient, apiEncryptionKey, baseURL)
 	h.ShuttingDown = shutdownSignal.Done()
 
 	var runningWorker atomic.Pointer[extraction.Worker]
@@ -468,7 +467,8 @@ func main() {
 
 	slog.Info("Ready to serve!")
 
-	handler := otelhttp.NewHandler(middleware.WideEventMiddleware(middleware.SecurityHeaders(middleware.Gzip(readiness.Gate(mux)))), "recipe-book")
+	blockCrossOrigin := middleware.BlockCrossOrigin(renderer)
+	handler := otelhttp.NewHandler(middleware.WideEventMiddleware(middleware.SecurityHeaders(middleware.Gzip(readiness.Gate(blockCrossOrigin(mux))))), "recipe-book")
 	server := &http.Server{
 		Addr:    addr,
 		Handler: handler,

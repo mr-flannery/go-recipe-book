@@ -1,0 +1,43 @@
+name: Database Restore Test
+
+# Restores the latest backup into a throwaway database on the runner. Run it manually
+# with a newer version to prepare an upgrade, see docs/postgres-upgrade.md.
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      postgres_version:
+        description: Postgres major version to restore into
+        default: "17"
+
+permissions:
+  contents: read
+
+jobs:
+  restore:
+    name: Restore latest backup
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Download latest backup
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ vars.BACKUP_AWS_REGION || 'eu-central-1' }}
+          S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
+        run: |
+          set -euo pipefail
+          : "${S3_BUCKET:?repository variable BACKUP_S3_BUCKET is not set}"
+          # The file names contain the date, so the last one is the newest.
+          latest=$(aws s3 ls "s3://${S3_BUCKET}/db-backups/" | awk '{print $4}' | grep '^backup-' | sort | tail -n 1)
+          echo "Testing $latest"
+          aws s3 cp --only-show-errors "s3://${S3_BUCKET}/db-backups/$latest" "$RUNNER_TEMP/backup.sql.gz"
+
+      - name: Restore and start the app
+        env:
+          POSTGRES_VERSION: ${{ inputs.postgres_version || '17' }}
+        run: scripts/test-backup-restore.sh "$RUNNER_TEMP/backup.sql.gz" "$POSTGRES_VERSION"

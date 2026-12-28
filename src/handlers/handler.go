@@ -14,7 +14,6 @@ type Handler struct {
 	TagStore                store.TagStore
 	UserTagStore            store.UserTagStore
 	CommentStore            store.CommentStore
-	UserStore               store.UserStore
 	AuthStore               store.AuthStore
 	IngredientStore         store.IngredientStore
 	UserPreferencesStore    store.UserPreferencesStore
@@ -30,14 +29,13 @@ type Handler struct {
 	ShuttingDown <-chan struct{}
 }
 
-func NewHandler(db *sql.DB, recipeStore store.RecipeStore, tagStore store.TagStore, userTagStore store.UserTagStore, commentStore store.CommentStore, userStore store.UserStore, authStore store.AuthStore, ingredientStore store.IngredientStore, userPreferencesStore store.UserPreferencesStore, apiKeyStore store.APIKeyStore, extractionJobStore store.ExtractionJobStore, extractionFeedbackStore store.ExtractionFeedbackStore, renderer templates.Renderer, mailClient mail.MailClient, apiEncryptionKey []byte, baseURL string) *Handler {
+func NewHandler(db *sql.DB, recipeStore store.RecipeStore, tagStore store.TagStore, userTagStore store.UserTagStore, commentStore store.CommentStore, authStore store.AuthStore, ingredientStore store.IngredientStore, userPreferencesStore store.UserPreferencesStore, apiKeyStore store.APIKeyStore, extractionJobStore store.ExtractionJobStore, extractionFeedbackStore store.ExtractionFeedbackStore, renderer templates.Renderer, mailClient mail.MailClient, apiEncryptionKey []byte, baseURL string) *Handler {
 	return &Handler{
 		DB:                      db,
 		RecipeStore:             recipeStore,
 		TagStore:                tagStore,
 		UserTagStore:            userTagStore,
 		CommentStore:            commentStore,
-		UserStore:               userStore,
 		AuthStore:               authStore,
 		IngredientStore:         ingredientStore,
 		UserPreferencesStore:    userPreferencesStore,

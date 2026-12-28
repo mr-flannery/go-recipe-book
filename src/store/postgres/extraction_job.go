@@ -35,8 +35,8 @@ func (s *ExtractionJobStore) Create(ctx context.Context, userID int, jobType str
 func (s *ExtractionJobStore) GetByID(ctx context.Context, id int) (*store.ExtractionJob, error) {
 	query := `
 		SELECT 
-			ej.id, ej.user_id, u.username, ej.job_type, ej.input_url, ej.input_data,
-			ej.status, ej.error_message, ej.llm_input, ej.llm_output,
+			ej.id, ej.user_id, u.username, ej.job_type, ej.input_url,
+			ej.status, ej.error_message,
 			ej.recipe_id, r.title, ej.attempt_count, ej.created_at, ej.updated_at, ej.completed_at, ej.retry_after
 		FROM extraction_jobs ej
 		JOIN users u ON ej.user_id = u.id
@@ -45,8 +45,8 @@ func (s *ExtractionJobStore) GetByID(ctx context.Context, id int) (*store.Extrac
 
 	var job store.ExtractionJob
 	err := s.db.QueryRowContext(ctx, query, id).Scan(
-		&job.ID, &job.UserID, &job.Username, &job.JobType, &job.InputURL, &job.InputData,
-		&job.Status, &job.ErrorMessage, &job.LLMInput, &job.LLMOutput,
+		&job.ID, &job.UserID, &job.Username, &job.JobType, &job.InputURL,
+		&job.Status, &job.ErrorMessage,
 		&job.RecipeID, &job.RecipeTitle, &job.AttemptCount, &job.CreatedAt, &job.UpdatedAt, &job.CompletedAt, &job.RetryAfter,
 	)
 	if err != nil {
@@ -62,8 +62,8 @@ func (s *ExtractionJobStore) GetByID(ctx context.Context, id int) (*store.Extrac
 func (s *ExtractionJobStore) GetByUserID(ctx context.Context, userID int, limit, offset int) ([]store.ExtractionJob, error) {
 	query := `
 		SELECT 
-			ej.id, ej.user_id, u.username, ej.job_type, ej.input_url, NULL,
-			ej.status, ej.error_message, NULL, NULL,
+			ej.id, ej.user_id, u.username, ej.job_type, ej.input_url,
+			ej.status, ej.error_message,
 			ej.recipe_id, r.title, ej.attempt_count, ej.created_at, ej.updated_at, ej.completed_at, ej.retry_after
 		FROM extraction_jobs ej
 		JOIN users u ON ej.user_id = u.id
@@ -94,8 +94,8 @@ func (s *ExtractionJobStore) CountByUserID(ctx context.Context, userID int) (int
 func (s *ExtractionJobStore) GetAll(ctx context.Context, limit, offset int) ([]store.ExtractionJob, error) {
 	query := `
 		SELECT 
-			ej.id, ej.user_id, u.username, ej.job_type, ej.input_url, NULL,
-			ej.status, ej.error_message, NULL, NULL,
+			ej.id, ej.user_id, u.username, ej.job_type, ej.input_url,
+			ej.status, ej.error_message,
 			ej.recipe_id, r.title, ej.attempt_count, ej.created_at, ej.updated_at, ej.completed_at, ej.retry_after
 		FROM extraction_jobs ej
 		JOIN users u ON ej.user_id = u.id
@@ -298,8 +298,8 @@ func scanJobs(rows *sql.Rows) ([]store.ExtractionJob, error) {
 	for rows.Next() {
 		var job store.ExtractionJob
 		err := rows.Scan(
-			&job.ID, &job.UserID, &job.Username, &job.JobType, &job.InputURL, &job.InputData,
-			&job.Status, &job.ErrorMessage, &job.LLMInput, &job.LLMOutput,
+			&job.ID, &job.UserID, &job.Username, &job.JobType, &job.InputURL,
+			&job.Status, &job.ErrorMessage,
 			&job.RecipeID, &job.RecipeTitle, &job.AttemptCount, &job.CreatedAt, &job.UpdatedAt, &job.CompletedAt, &job.RetryAfter,
 		)
 		if err != nil {

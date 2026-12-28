@@ -1,0 +1,90 @@
+name: Handle Dependabot pull requests
+
+# Runs with write access, so it must never check out or execute code from the pull request.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  handle:
+    name: Merge or assign
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      OWNER: ${{ github.repository_owner }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      TESTED_COMMIT: ${{ github.event.workflow_run.head_sha }}
+      CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+    steps:
+      - name: Merge or assign pull request
+        id: merge
+        run: |
+          set -euo pipefail
+          pr=$(gh pr list --head "$BRANCH" --base main --author "app/dependabot" --json number --jq '.[0].number // empty')
+          if [ -z "$pr" ] || [ "$CONCLUSION" = cancelled ]; then
+            echo "::notice::Nothing to do for $BRANCH"
+            exit 0
+          fi
+
+          assign() {
+            echo "::notice::#$pr needs attention: $1"
+            gh api "repos/$GH_REPO/issues/$pr/assignees" -f "assignees[]=$OWNER" --silent
+            exit 0
+          }
+
+          if [ "$CONCLUSION" != success ]; then
+            assign "CI finished with $CONCLUSION"
+          fi
+
+          # Everything else is a security update, which may be less than a week old.
+          if ! [[ "$BRANCH" =~ /routine(-minor|-major)?-[0-9a-f]+$ ]]; then
+            assign "not a routine update"
+          fi
+
+          # Workflow changes are left out: CI doesn't cover the deploy job, and this
+          # token isn't allowed to merge them.
+          other_files=$(gh pr diff "$pr" --name-only | grep -vxE '(\.railway/)?go\.(mod|sum)|Dockerfile|yt-dlp/requirements\.(in|txt)|(browser-tests|railway-cli|src/frontend)/package(-lock)?\.json' || true)
+          if [ -n "$other_files" ]; then
+            assign "it changes ${other_files//$'\n'/, }"
+          fi
+
+          gh pr merge "$pr" --merge --match-head-commit "$TESTED_COMMIT"
+          echo "merged=true" >> "$GITHUB_OUTPUT"
+
+      # Merges made with GITHUB_TOKEN don't trigger the push event that normally deploys.
+      - name: Test and deploy main
+        if: steps.merge.outputs.merged == 'true'
+        run: gh workflow run ci.yml --ref main
+
+  # GitHub doesn't notify anyone about failed runs that were started by GITHUB_TOKEN.
+  report-failed-deploy:
+    name: Report failed deploy
+    if: >-
+      github.event.workflow_run.event == 'workflow_dispatch' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Create issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          gh issue create --assignee "$OWNER" --title "CI or deploy failed on main after a dependency update" \
+            --body "$RUN_URL"

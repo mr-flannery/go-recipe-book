@@ -1,0 +1,11 @@
+{
+  "name": "railway-cli",
+  "private": true,
+  "description": "Pins the Railway CLI version that install.sh downloads. Dependabot updates it.",
+  "dependencies": {
+    "@railway/cli": "5.91.2"
+  },
+  "overrides": {
+    "tar": "^8.0.2"
+  }
+}

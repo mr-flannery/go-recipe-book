@@ -18,7 +18,12 @@ func NewCommentStore(db *sql.DB) *CommentStore {
 }
 
 func (s *CommentStore) GetByRecipeID(ctx context.Context, recipeID string) ([]models.Comment, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id, recipe_id, author_id, content_md, created_at, updated_at FROM comments WHERE recipe_id = $1 ORDER BY created_at DESC", recipeID)
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT c.id, c.recipe_id, c.author_id, c.content_md, c.created_at, c.updated_at, u.username
+		FROM comments c
+		JOIN users u ON c.author_id = u.id
+		WHERE c.recipe_id = $1
+		ORDER BY c.created_at DESC`, recipeID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch comments: %v", err)
 	}
@@ -27,7 +32,7 @@ func (s *CommentStore) GetByRecipeID(ctx context.Context, recipeID string) ([]mo
 	var comments []models.Comment
 	for rows.Next() {
 		var comment models.Comment
-		if err := rows.Scan(&comment.ID, &comment.RecipeID, &comment.AuthorID, &comment.ContentMD, &comment.CreatedAt, &comment.UpdatedAt); err != nil {
+		if err := rows.Scan(&comment.ID, &comment.RecipeID, &comment.AuthorID, &comment.ContentMD, &comment.CreatedAt, &comment.UpdatedAt, &comment.AuthorUsername); err != nil {
 			return nil, fmt.Errorf("failed to scan comment: %v", err)
 		}
 		comments = append(comments, comment)

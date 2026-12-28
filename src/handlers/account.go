@@ -438,9 +438,9 @@ func (h *Handler) GetThemeSettingsHandler(w http.ResponseWriter, r *http.Request
 	ctx := r.Context()
 	userInfo := auth.GetUserInfoFromContext(ctx)
 
-	currentTheme := models.DefaultTheme
-	if prefs, err := h.UserPreferencesStore.Get(ctx, userInfo.UserID); err == nil && prefs.Theme != "" {
-		currentTheme = prefs.Theme
+	currentTheme := userInfo.Theme
+	if currentTheme == "" {
+		currentTheme = models.DefaultTheme
 	}
 
 	data := ThemeSettingsData{

@@ -31,8 +31,8 @@ func (h *Handler) PostCreateRecipeHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	user, err := auth.GetUserBySession(ctx, h.AuthStore, r)
-	if err != nil {
+	user := auth.GetUserFromContext(ctx)
+	if user == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
@@ -136,22 +136,22 @@ func (h *Handler) PostCreateRecipeHandler(w http.ResponseWriter, r *http.Request
 	http.Redirect(w, r, fmt.Sprintf("/recipes/%d", recipeID), http.StatusSeeOther)
 }
 
+func listPreferences(userInfo *auth.UserInfo) (pageSize int, viewMode string) {
+	pageSize, viewMode = models.DefaultPageSize, models.DefaultViewMode
+	if userInfo.PageSize > 0 {
+		pageSize = userInfo.PageSize
+	}
+	if userInfo.ViewMode != "" {
+		viewMode = userInfo.ViewMode
+	}
+	return pageSize, viewMode
+}
+
 func (h *Handler) ListRecipesHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	userInfo := auth.GetUserInfoFromContext(ctx)
-	var currentUser *auth.User
-	pageSize := models.DefaultPageSize
-	viewMode := models.DefaultViewMode
-
-	if userInfo.IsLoggedIn {
-		currentUser, _ = auth.GetUserBySession(ctx, h.AuthStore, r)
-		if prefs, err := h.UserPreferencesStore.Get(ctx, currentUser.ID); err == nil {
-			pageSize = prefs.PageSize
-			if prefs.ViewMode != "" {
-				viewMode = prefs.ViewMode
-			}
-		}
-	}
+	currentUser := auth.GetUserFromContext(ctx)
+	pageSize, viewMode := listPreferences(userInfo)
 
 	query := r.URL.Query()
 
@@ -303,8 +303,8 @@ func (h *Handler) GetUpdateRecipeHandler(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	currentUser, err := auth.GetUserBySession(ctx, h.AuthStore, r)
-	if err != nil {
+	currentUser := auth.GetUserFromContext(ctx)
+	if currentUser == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
@@ -344,8 +344,8 @@ func (h *Handler) PostUpdateRecipeHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	user, err := auth.GetUserBySession(ctx, h.AuthStore, r)
-	if err != nil {
+	user := auth.GetUserFromContext(ctx)
+	if user == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
@@ -475,8 +475,8 @@ func (h *Handler) ViewRecipeHandler(w http.ResponseWriter, r *http.Request) {
 	recipeIDInt, _ := strconv.Atoi(recipeID)
 
 	userInfo := auth.GetUserInfoFromContext(ctx)
-	currentUser, err := auth.GetUserBySession(ctx, h.AuthStore, r)
-	isLoggedIn := err == nil
+	currentUser := auth.GetUserFromContext(ctx)
+	isLoggedIn := currentUser != nil
 
 	type recipeResult struct {
 		recipe models.Recipe
@@ -565,33 +565,12 @@ func (h *Handler) ViewRecipeHandler(w http.ResponseWriter, r *http.Request) {
 	isRecipeAuthor := isLoggedIn && currentUser.ID == recipe.AuthorID
 
 	var commentsWithUsernames []CommentTemplateData
-	if len(commentsRes.comments) > 0 {
-		authorIDs := make([]int, 0, len(commentsRes.comments))
-		seen := make(map[int]bool)
-		for _, c := range commentsRes.comments {
-			if !seen[c.AuthorID] {
-				authorIDs = append(authorIDs, c.AuthorID)
-				seen[c.AuthorID] = true
-			}
-		}
-
-		usernameMap := make(map[int]string)
-		for _, authorID := range authorIDs {
-			username, err := h.UserStore.GetUsernameByID(ctx, authorID)
-			if err != nil {
-				username = "Unknown User"
-			}
-			usernameMap[authorID] = username
-		}
-
-		for _, comment := range commentsRes.comments {
-			isCommentAuthor := isLoggedIn && currentUser.ID == comment.AuthorID
-			commentsWithUsernames = append(commentsWithUsernames, CommentTemplateData{
-				Comment:  comment,
-				Username: usernameMap[comment.AuthorID],
-				IsAuthor: isCommentAuthor,
-			})
-		}
+	for _, comment := range commentsRes.comments {
+		commentsWithUsernames = append(commentsWithUsernames, CommentTemplateData{
+			Comment:  comment,
+			Username: comment.AuthorUsername,
+			IsAuthor: isLoggedIn && currentUser.ID == comment.AuthorID,
+		})
 	}
 
 	data := struct {
@@ -623,8 +602,8 @@ func (h *Handler) CommentHTMXHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, err := auth.GetUserBySession(ctx, h.AuthStore, r)
-	if err != nil {
+	user := auth.GetUserFromContext(ctx)
+	if user == nil {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -704,8 +683,8 @@ func (h *Handler) UpdateCommentHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, err := auth.GetUserBySession(ctx, h.AuthStore, r)
-	if err != nil {
+	user := auth.GetUserFromContext(ctx)
+	if user == nil {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -777,8 +756,8 @@ func (h *Handler) DeleteCommentHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, err := auth.GetUserBySession(ctx, h.AuthStore, r)
-	if err != nil {
+	user := auth.GetUserFromContext(ctx)
+	if user == nil {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -824,8 +803,8 @@ func (h *Handler) DeleteRecipeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	currentUser, err := auth.GetUserBySession(ctx, h.AuthStore, r)
-	if err != nil {
+	currentUser := auth.GetUserFromContext(ctx)
+	if currentUser == nil {
 		logging.AddMany(ctx, map[string]any{
 			"action":    "recipe.delete",
 			"recipe.id": recipeID,
@@ -901,18 +880,13 @@ func (h *Handler) FilterRecipesHTMXHandler(w http.ResponseWriter, r *http.Reques
 	ctx := r.Context()
 	r.ParseForm()
 
-	currentUser, err := auth.GetUserBySession(ctx, h.AuthStore, r)
-	isLoggedIn := err == nil
+	currentUser := auth.GetUserFromContext(ctx)
+	isLoggedIn := currentUser != nil
 
-	pageSize := models.DefaultPageSize
-	viewMode := models.DefaultViewMode
+	pageSize, viewMode := listPreferences(auth.GetUserInfoFromContext(ctx))
 	if pageSizeStr := r.FormValue("page_size"); pageSizeStr != "" {
 		if ps, err := strconv.Atoi(pageSizeStr); err == nil && ps > 0 && ps <= 100 {
 			pageSize = ps
-		}
-	} else if isLoggedIn {
-		if prefs, err := h.UserPreferencesStore.Get(ctx, currentUser.ID); err == nil {
-			pageSize = prefs.PageSize
 		}
 	}
 
@@ -920,10 +894,6 @@ func (h *Handler) FilterRecipesHTMXHandler(w http.ResponseWriter, r *http.Reques
 		viewMode = vm
 		if isLoggedIn {
 			h.UserPreferencesStore.SetViewMode(ctx, currentUser.ID, vm)
-		}
-	} else if isLoggedIn {
-		if prefs, err := h.UserPreferencesStore.Get(ctx, currentUser.ID); err == nil && prefs.ViewMode != "" {
-			viewMode = prefs.ViewMode
 		}
 	}
 
@@ -1063,8 +1033,8 @@ func (h *Handler) FilterRecipesHTMXHandler(w http.ResponseWriter, r *http.Reques
 
 func (h *Handler) SetPageSizeHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	currentUser, err := auth.GetUserBySession(ctx, h.AuthStore, r)
-	if err != nil {
+	currentUser := auth.GetUserFromContext(ctx)
+	if currentUser == nil {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -1093,8 +1063,8 @@ func (h *Handler) SetPageSizeHandler(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) SetViewModeHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	currentUser, err := auth.GetUserBySession(ctx, h.AuthStore, r)
-	if err != nil {
+	currentUser := auth.GetUserFromContext(ctx)
+	if currentUser == nil {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}

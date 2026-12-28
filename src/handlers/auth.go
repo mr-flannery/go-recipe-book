@@ -219,8 +219,8 @@ func (h *Handler) ApproveRegistrationHandler(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	user, err := auth.GetUserBySession(ctx, h.AuthStore, r)
-	if err != nil {
+	user := auth.GetUserFromContext(ctx)
+	if user == nil {
 		h.Renderer.RenderError(w, r, http.StatusUnauthorized, "You must be logged in to perform this action.")
 		return
 	}
@@ -268,8 +268,8 @@ func (h *Handler) DenyRegistrationHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	user, err := auth.GetUserBySession(ctx, h.AuthStore, r)
-	if err != nil {
+	user := auth.GetUserFromContext(ctx)
+	if user == nil {
 		h.Renderer.RenderError(w, r, http.StatusUnauthorized, "You must be logged in to perform this action.")
 		return
 	}

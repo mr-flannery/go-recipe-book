@@ -22,6 +22,8 @@ type UserInfo struct {
 	Username   string
 	UserID     int
 	Theme      string
+	PageSize   int
+	ViewMode   string
 }
 
 func UserContextMiddleware(authStore store.AuthStore, prefsStore store.UserPreferencesStore) func(http.Handler) http.Handler {
@@ -42,9 +44,13 @@ func UserContextMiddleware(authStore store.AuthStore, prefsStore store.UserPrefe
 			} else {
 				slog.Debug("User context middleware found valid session", "username", user.Username, "userID", user.ID)
 
-				theme := models.DefaultTheme
-				if prefs, prefsErr := prefsStore.Get(ctx, user.ID); prefsErr == nil && prefs.Theme != "" {
-					theme = prefs.Theme
+				prefs, prefsErr := prefsStore.Get(ctx, user.ID)
+				if prefsErr != nil {
+					prefs = &models.UserPreferences{}
+				}
+				theme := prefs.Theme
+				if theme == "" {
+					theme = models.DefaultTheme
 				}
 
 				userInfo := &UserInfo{
@@ -53,6 +59,8 @@ func UserContextMiddleware(authStore store.AuthStore, prefsStore store.UserPrefe
 					Username:   user.Username,
 					UserID:     user.ID,
 					Theme:      theme,
+					PageSize:   prefs.PageSize,
+					ViewMode:   prefs.ViewMode,
 				}
 				ctx = context.WithValue(ctx, userInfoKey, userInfo)
 				r = r.WithContext(ctx)

@@ -1,7 +1,8 @@
-.PHONY: dev run build test test-unit test-integration test-coverage test-browser test-browser-full test-browser-medium test-browser-minimal test-browser-ui test-browser-full-ui clean db-start db-connect migrate ci-local qr help
+.PHONY: assets dev run build test test-unit test-integration test-coverage test-browser test-browser-full test-browser-medium test-browser-minimal test-browser-ui test-browser-full-ui clean db-start db-connect migrate ci-local qr help
 
 help:
 	@echo "Available commands:"
+	@echo "  make assets               - Copy the browser libraries from npm to src/static/npm"
 	@echo "  make dev                  - Start development server with hot reload"
 	@echo "  make run                  - Run the server directly (no hot reload)"
 	@echo "  make build                - Build the binary to bin/app"
@@ -21,10 +22,16 @@ help:
 	@echo "  make ci-local             - Run GitHub Actions CI pipeline locally using act"
 	@echo "  make qr                   - Show QR code to access server from mobile"
 
-dev:
+assets: src/static/npm
+
+src/static/npm: src/frontend/package.json src/frontend/package-lock.json src/frontend/copy-assets.mjs
+	cd src/frontend && npm ci --ignore-scripts && node copy-assets.mjs
+	@touch $@
+
+dev: assets
 	air
 
-run:
+run: assets
 	go run ./src/main.go
 
 build:

@@ -41,7 +41,7 @@ func SetupSharedTestDatabase() *TestDatabase {
 
 		log.Println("Starting shared PostgreSQL container...")
 		container, err := tcpostgres.Run(ctx,
-			"postgres:16-alpine",
+			"postgres:17-alpine",
 			tcpostgres.WithDatabase("testdb"),
 			tcpostgres.WithUsername("testuser"),
 			tcpostgres.WithPassword("testpass"),
