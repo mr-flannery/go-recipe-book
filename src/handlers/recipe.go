@@ -11,6 +11,7 @@ import (
 	"github.com/mr-flannery/go-recipe-book/src/auth"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
 	"github.com/mr-flannery/go-recipe-book/src/models"
+	"github.com/mr-flannery/go-recipe-book/src/recipes"
 )
 
 func (h *Handler) GetCreateRecipeHandler(w http.ResponseWriter, r *http.Request) {
@@ -113,19 +114,11 @@ func (h *Handler) PostCreateRecipeHandler(w http.ResponseWriter, r *http.Request
 		AuthorID:       user.ID,
 	}
 
-	recipeID, err := h.RecipeStore.Save(ctx, recipe)
+	recipeID, err := recipes.Create(ctx, h.RecipeStore, h.TagStore, recipe, strings.Split(r.FormValue("tags"), ","))
 	if err != nil {
 		logging.AddError(ctx, err, "Failed to save recipe")
 		http.Error(w, "Failed to save recipe", http.StatusInternalServerError)
 		return
-	}
-
-	tagsStr := r.FormValue("tags")
-	if tagsStr != "" {
-		tagNames := strings.Split(tagsStr, ",")
-		if err := h.TagStore.SetRecipeTags(ctx, recipeID, tagNames); err != nil {
-			logging.AddError(ctx, err, "Failed to set recipe tags")
-		}
 	}
 
 	logging.AddMany(ctx, map[string]any{
@@ -438,22 +431,10 @@ func (h *Handler) PostUpdateRecipeHandler(w http.ResponseWriter, r *http.Request
 		AuthorID:       user.ID,
 	}
 
-	if err := h.RecipeStore.Update(ctx, updatedRecipe); err != nil {
+	if err := recipes.Update(ctx, h.RecipeStore, h.TagStore, updatedRecipe, strings.Split(r.FormValue("tags"), ",")); err != nil {
 		logging.AddError(ctx, err, "Failed to update recipe")
 		http.Error(w, "Failed to update recipe", http.StatusInternalServerError)
 		return
-	}
-
-	tagsStr := r.FormValue("tags")
-	if tagsStr != "" {
-		tagNames := strings.Split(tagsStr, ",")
-		if err := h.TagStore.SetRecipeTags(ctx, recipeID, tagNames); err != nil {
-			logging.AddError(ctx, err, "Failed to set recipe tags")
-		}
-	} else {
-		if err := h.TagStore.SetRecipeTags(ctx, recipeID, []string{}); err != nil {
-			logging.AddError(ctx, err, "Failed to clear recipe tags")
-		}
 	}
 
 	logging.AddMany(ctx, map[string]any{

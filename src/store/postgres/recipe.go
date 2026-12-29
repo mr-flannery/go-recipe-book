@@ -42,7 +42,9 @@ func scanRecipe(row interface{ Scan(dest ...any) error }) (models.Recipe, error)
 	return recipe, nil
 }
 
-func (s *RecipeStore) Save(ctx context.Context, recipe models.Recipe) (int, error) {
+const assignTagQuery = "INSERT INTO recipe_tags (recipe_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING"
+
+func (s *RecipeStore) Save(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error) {
 	query := `INSERT INTO recipes (title, description, ingredients_md, instructions_md, prep_time, cook_time, calories, source, author_id, parent_id, created_at, updated_at, image, image_thumbnail, image_updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`
 
@@ -56,20 +58,42 @@ func (s *RecipeStore) Save(ctx context.Context, recipe models.Recipe) (int, erro
 		image, thumbnail, imageUpdatedAt = recipe.Image, generated, now
 	}
 
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
 	var id int
-	err := s.db.QueryRowContext(ctx, query, recipe.Title, recipe.Description, recipe.IngredientsMD, recipe.InstructionsMD, recipe.PrepTime, recipe.CookTime, recipe.Calories, recipe.Source, recipe.AuthorID, recipe.ParentID, now, now, image, thumbnail, imageUpdatedAt).Scan(&id)
+	err = tx.QueryRowContext(ctx, query, recipe.Title, recipe.Description, recipe.IngredientsMD, recipe.InstructionsMD, recipe.PrepTime, recipe.CookTime, recipe.Calories, recipe.Source, recipe.AuthorID, recipe.ParentID, now, now, image, thumbnail, imageUpdatedAt).Scan(&id)
 	if err != nil {
 		return 0, err
 	}
 
+	if err := assignTags(ctx, tx, id, tags); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("failed to commit transaction: %w", err)
+	}
+
 	return id, nil
+}
+
+func assignTags(ctx context.Context, tx *sql.Tx, recipeID int, tags []models.Tag) error {
+	for _, tag := range tags {
+		if _, err := tx.ExecContext(ctx, assignTagQuery, recipeID, tag.ID); err != nil {
+			return fmt.Errorf("failed to assign tag to recipe: %w", err)
+		}
+	}
+	return nil
 }
 
 func (s *RecipeStore) GetByID(ctx context.Context, id string) (models.Recipe, error) {
 	return scanRecipe(s.db.QueryRowContext(ctx, "SELECT "+recipeColumns+" FROM recipes r WHERE r.id = $1", id))
 }
 
-func (s *RecipeStore) Update(ctx context.Context, recipe models.Recipe) error {
+func (s *RecipeStore) Update(ctx context.Context, recipe models.Recipe, tags []models.Tag) error {
 	now := time.Now()
 	query := "UPDATE recipes SET title = $1, description = $2, ingredients_md = $3, instructions_md = $4, prep_time = $5, cook_time = $6, calories = $7, source = $8, updated_at = $9"
 	args := []any{recipe.Title, recipe.Description, recipe.IngredientsMD, recipe.InstructionsMD, recipe.PrepTime, recipe.CookTime, recipe.Calories, recipe.Source, now, recipe.ID}
@@ -83,8 +107,40 @@ func (s *RecipeStore) Update(ctx context.Context, recipe models.Recipe) error {
 		args = append(args, recipe.Image, thumbnail, now)
 	}
 
-	_, err := s.db.ExecContext(ctx, query+" WHERE id = $10", args...)
-	return err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	// Updating the recipe first locks its row. Otherwise, concurrent updates could mix their tags.
+	if _, err := tx.ExecContext(ctx, query+" WHERE id = $10", args...); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM recipe_tags WHERE recipe_id = $1", recipe.ID); err != nil {
+		return fmt.Errorf("failed to clear existing tags: %w", err)
+	}
+	if err := assignTags(ctx, tx, recipe.ID, tags); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit transaction: %w", err)
+	}
+	return nil
+}
+
+func (s *RecipeStore) AssignTag(ctx context.Context, recipeID, tagID int) error {
+	if _, err := s.db.ExecContext(ctx, assignTagQuery, recipeID, tagID); err != nil {
+		return fmt.Errorf("failed to assign tag to recipe: %w", err)
+	}
+	return nil
+}
+
+func (s *RecipeStore) UnassignTag(ctx context.Context, recipeID, tagID int) error {
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM recipe_tags WHERE recipe_id = $1 AND tag_id = $2", recipeID, tagID); err != nil {
+		return fmt.Errorf("failed to unassign tag from recipe: %w", err)
+	}
+	return nil
 }
 
 func (s *RecipeStore) Delete(ctx context.Context, id string) error {

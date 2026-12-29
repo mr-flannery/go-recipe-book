@@ -13,11 +13,17 @@ var (
 	ErrRegistrationPending = errors.New("registration request already pending for this username or email")
 )
 
+// RecipeStore owns recipes and their tag assignments. The tags themselves belong to
+// TagStore and must exist before they can be assigned.
 type RecipeStore interface {
-	Save(ctx context.Context, recipe models.Recipe) (int, error)
+	// Save stores the recipe and its tag assignments together or not at all.
+	Save(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error)
 	GetByID(ctx context.Context, id string) (models.Recipe, error)
-	// Update keeps the stored image if recipe.Image is empty.
-	Update(ctx context.Context, recipe models.Recipe) error
+	// Update replaces the recipe's tag assignments, together with the recipe or not at all.
+	// It keeps the stored image if recipe.Image is empty.
+	Update(ctx context.Context, recipe models.Recipe, tags []models.Tag) error
+	AssignTag(ctx context.Context, recipeID, tagID int) error
+	UnassignTag(ctx context.Context, recipeID, tagID int) error
 	Delete(ctx context.Context, id string) error
 	GetAll(ctx context.Context) ([]models.Recipe, error)
 	GetByAuthorID(ctx context.Context, authorID int) ([]models.Recipe, error)
@@ -32,14 +38,12 @@ type RecipeStore interface {
 	GetThumbnail(ctx context.Context, recipeID int) (models.RecipeImage, error)
 }
 
+// TagStore owns the tags that all recipes share. RecipeStore assigns them to recipes.
 type TagStore interface {
 	GetOrCreate(ctx context.Context, name string) (models.Tag, error)
 	Search(ctx context.Context, query string) ([]models.Tag, error)
 	GetByRecipeID(ctx context.Context, recipeID int) ([]models.Tag, error)
 	GetForRecipes(ctx context.Context, recipeIDs []int) (map[int][]models.Tag, error)
-	AddToRecipe(ctx context.Context, recipeID, tagID int) error
-	RemoveFromRecipe(ctx context.Context, recipeID, tagID int) error
-	SetRecipeTags(ctx context.Context, recipeID int, tagNames []string) error
 }
 
 type UserTagStore interface {

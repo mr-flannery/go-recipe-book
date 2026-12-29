@@ -17,7 +17,7 @@ func saveRecipeWithImage(t *testing.T, store *RecipeStore, userID int, image []b
 	t.Helper()
 	id, err := store.Save(context.Background(), models.Recipe{
 		Title: "Soup", IngredientsMD: "- water", InstructionsMD: "Boil", AuthorID: userID, Image: image,
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("failed to save recipe: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestRecipeStore_Update_KeepsImageAndVersionWhenNoImageIsGiven(t *testing.T)
 		t.Error("expected GetByID to report the image without loading it")
 	}
 	recipe.Title = "Stew"
-	if err := store.Update(context.Background(), recipe); err != nil {
+	if err := store.Update(context.Background(), recipe, nil); err != nil {
 		t.Fatalf("failed to update recipe: %v", err)
 	}
 
@@ -101,7 +101,7 @@ func TestRecipeStore_Update_ReplacesThumbnailAndVersionWhenImageIsGiven(t *testi
 
 	recipe, _ := store.GetByID(context.Background(), itoa(id))
 	recipe.Image = testutil.PNGImage(t, 900, 700)
-	if err := store.Update(context.Background(), recipe); err != nil {
+	if err := store.Update(context.Background(), recipe, nil); err != nil {
 		t.Fatalf("failed to update recipe: %v", err)
 	}
 

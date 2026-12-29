@@ -245,13 +245,13 @@ func TestAddTagToRecipeHandler_AddsTagToRecipe(t *testing.T) {
 			GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
 				return models.Recipe{ID: 1, AuthorID: 1}, nil
 			},
+			AssignTagFunc: func(ctx context.Context, recipeID, tagID int) error {
+				return nil
+			},
 		}
 		mockTagStore := &mocks.MockTagStore{
 			GetOrCreateFunc: func(ctx context.Context, name string) (models.Tag, error) {
 				return models.Tag{ID: 5, Name: name}, nil
-			},
-			AddToRecipeFunc: func(ctx context.Context, recipeID, tagID int) error {
-				return nil
 			},
 		}
 
@@ -301,12 +301,11 @@ func TestRemoveTagFromRecipeHandler_RemovesTagFromRecipe(t *testing.T) {
 			GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
 				return models.Recipe{ID: 1, AuthorID: 1}, nil
 			},
-		}
-		mockTagStore := &mocks.MockTagStore{
-			RemoveFromRecipeFunc: func(ctx context.Context, recipeID, tagID int) error {
+			UnassignTagFunc: func(ctx context.Context, recipeID, tagID int) error {
 				return nil
 			},
 		}
+		mockTagStore := &mocks.MockTagStore{}
 
 		h := &Handler{
 			RecipeStore: mockRecipeStore,
