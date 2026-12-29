@@ -1,4 +1,4 @@
-.PHONY: assets dev run build test test-unit test-integration test-coverage test-browser test-browser-full test-browser-medium test-browser-minimal test-browser-ui test-browser-full-ui clean db-start db-connect migrate ci-local qr help
+.PHONY: assets dev run build test test-unit test-integration test-coverage test-browser test-browser-full test-browser-medium test-browser-minimal test-browser-ui test-browser-full-ui clean db-start db-connect migrate ci-local qr graph callgraph help
 
 help:
 	@echo "Available commands:"
@@ -21,6 +21,8 @@ help:
 	@echo "  make migrate              - Run database migrations"
 	@echo "  make ci-local             - Run GitHub Actions CI pipeline locally using act"
 	@echo "  make qr                   - Show QR code to access server from mobile"
+	@echo "  make graph                - Draw which packages import each other (requires Graphviz)"
+	@echo "  make callgraph PKG=recipes - Draw the calls from and to a package below src (requires a C compiler)"
 
 assets: src/static/npm
 
@@ -97,3 +99,21 @@ ci-local:
 
 qr:
 	@go run ./cmd/qr
+
+MODULE = github.com/mr-flannery/go-recipe-book
+
+graph:
+	@if ! command -v dot >/dev/null 2>&1; then \
+		echo "Error: Graphviz is not installed. Install it with:"; \
+		echo "  brew install graphviz        (macOS)"; \
+		echo "  sudo apt install graphviz    (Debian, Ubuntu)"; \
+		exit 1; \
+	fi
+	@mkdir -p bin/graphs
+	go tool goda graph -short -cluster "$(MODULE)/src/... - $(MODULE)/src/testutil - $(MODULE)/src/adapters/fakes" > bin/graphs/packages.dot
+	dot -Tsvg -o bin/graphs/packages.svg bin/graphs/packages.dot
+
+PKG ?= recipes
+callgraph:
+	@mkdir -p bin/graphs
+	go tool go-callvis -format svg -file bin/graphs/calls-$(subst /,-,$(PKG)) -focus $(MODULE)/src/$(PKG) -limit $(MODULE)/src -group pkg -nostd ./src

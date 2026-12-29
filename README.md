@@ -126,11 +126,22 @@ This uses [Air](https://github.com/air-verse/air) for live reloading. Configurat
 
 ### Project Structure
 - Go code is in `src/` directory
+- Business rules in `src/recipes/`, `src/accounts/` and `src/extraction/`
+- Postgres, email, LLM and other external services in `src/adapters/`
 - Templates in `src/templates/`
 - Database migrations in `src/db/migrations/`
 
 ### Architecture
-See [docs/architecture.md](docs/architecture.md) for details on the store/repository pattern used for data access.
+See [docs/architecture.md](docs/architecture.md) for how the domain packages and adapters fit together, and how to add a use case.
+
+Two tools draw the current structure into `bin/graphs/`:
+
+```sh
+make graph                  # which packages import each other, requires Graphviz
+make callgraph PKG=recipes  # calls from and to one package below src/, requires a C compiler
+```
+
+The tools themselves are pinned in `go.mod` and need no installation.
 
 ### Manual Development
 For development without live reloading:
