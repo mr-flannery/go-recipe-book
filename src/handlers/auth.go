@@ -506,9 +506,7 @@ func (h *Handler) PostResetPasswordHandler(w http.ResponseWriter, r *http.Reques
 
 	userID, err := auth.ResetPasswordWithToken(ctx, h.AuthStore, token, password)
 	if err != nil {
-		if err.Error() == "invalid or expired reset token" ||
-			err.Error() == "reset token has already been used" ||
-			err.Error() == "reset token has expired" {
+		if errors.Is(err, store.ErrInvalidResetToken) {
 			logging.AddMany(ctx, map[string]any{
 				"action":                   "auth.password_reset.complete",
 				"password_reset.succeeded": false,

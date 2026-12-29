@@ -535,40 +535,29 @@ func (s *AuthStore) ResetPasswordWithToken(ctx context.Context, tokenHash string
 	}
 	defer tx.Rollback()
 
-	var token store.PasswordResetToken
+	// Checking and marking the token in one statement ensures that only one of several
+	// concurrent requests can use it.
 	query := `
-		SELECT id, user_id, expires_at, used_at
-		FROM password_reset_tokens
-		WHERE token_hash = $1`
+		UPDATE password_reset_tokens
+		SET used_at = NOW()
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > NOW()
+		RETURNING user_id`
 
-	err = tx.QueryRowContext(ctx, query, tokenHash).Scan(
-		&token.ID, &token.UserID, &token.ExpiresAt, &token.UsedAt)
+	var userID int
+	err = tx.QueryRowContext(ctx, query, tokenHash).Scan(&userID)
 	if err != nil {
 		if err == sql.ErrNoRows {
-			return 0, fmt.Errorf("invalid or expired reset token")
+			return 0, store.ErrInvalidResetToken
 		}
-		return 0, fmt.Errorf("failed to get password reset token: %w", err)
+		return 0, fmt.Errorf("failed to claim password reset token: %w", err)
 	}
 
-	if token.UsedAt != nil {
-		return 0, fmt.Errorf("reset token has already been used")
-	}
-
-	if time.Now().After(token.ExpiresAt) {
-		return 0, fmt.Errorf("reset token has expired")
-	}
-
-	_, err = tx.ExecContext(ctx, `UPDATE users SET password_hash = $1 WHERE id = $2`, newPasswordHash, token.UserID)
+	_, err = tx.ExecContext(ctx, `UPDATE users SET password_hash = $1 WHERE id = $2`, newPasswordHash, userID)
 	if err != nil {
 		return 0, fmt.Errorf("failed to update password: %w", err)
 	}
 
-	_, err = tx.ExecContext(ctx, `UPDATE password_reset_tokens SET used_at = NOW() WHERE id = $1`, token.ID)
-	if err != nil {
-		return 0, fmt.Errorf("failed to mark token as used: %w", err)
-	}
-
-	_, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = $1`, token.UserID)
+	_, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = $1`, userID)
 	if err != nil {
 		return 0, fmt.Errorf("failed to invalidate sessions: %w", err)
 	}
@@ -577,5 +566,5 @@ func (s *AuthStore) ResetPasswordWithToken(ctx context.Context, tokenHash string
 		return 0, fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
-	return token.UserID, nil
+	return userID, nil
 }

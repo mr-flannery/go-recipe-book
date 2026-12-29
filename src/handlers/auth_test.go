@@ -1396,10 +1396,10 @@ func TestPostResetPasswordHandler_ShowsErrorWhenPasswordTooWeak(t *testing.T) {
 	}
 }
 
-func TestPostResetPasswordHandler_ShowsInvalidTokenWhenTokenExpired(t *testing.T) {
+func TestPostResetPasswordHandler_ShowsInvalidTokenWhenStoreRejectsToken(t *testing.T) {
 	mockAuthStore := &mocks.MockAuthStore{
 		ResetPasswordWithTokenFunc: func(ctx context.Context, tokenHash string, newPasswordHash string) (int, error) {
-			return 0, errors.New("reset token has expired")
+			return 0, store.ErrInvalidResetToken
 		},
 	}
 
@@ -1435,50 +1435,7 @@ func TestPostResetPasswordHandler_ShowsInvalidTokenWhenTokenExpired(t *testing.T
 	}
 
 	if !resetData.InvalidToken {
-		t.Error("expected InvalidToken to be true for expired token")
-	}
-}
-
-func TestPostResetPasswordHandler_ShowsInvalidTokenWhenAlreadyUsed(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		ResetPasswordWithTokenFunc: func(ctx context.Context, tokenHash string, newPasswordHash string) (int, error) {
-			return 0, errors.New("reset token has already been used")
-		},
-	}
-
-	var capturedData any
-	mockRenderer := &tmocks.MockRenderer{
-		RenderPageFunc: func(w http.ResponseWriter, name string, data any) {
-			capturedData = data
-			w.WriteHeader(http.StatusOK)
-		},
-	}
-
-	h := &Handler{
-		AuthStore: mockAuthStore,
-		Renderer:  mockRenderer,
-	}
-
-	form := url.Values{}
-	form.Set("token", "usedtoken")
-	form.Set("password", "NewStrongPass123!")
-	form.Set("confirm_password", "NewStrongPass123!")
-
-	req := httptest.NewRequest(http.MethodPost, "/reset-password", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	userInfo := &auth.UserInfo{IsLoggedIn: false}
-	req = req.WithContext(auth.ContextWithUserInfo(req.Context(), userInfo))
-	rec := httptest.NewRecorder()
-
-	h.PostResetPasswordHandler(rec, req)
-
-	resetData, ok := capturedData.(ResetPasswordData)
-	if !ok {
-		t.Fatal("expected capturedData to be ResetPasswordData")
-	}
-
-	if !resetData.InvalidToken {
-		t.Error("expected InvalidToken to be true for already used token")
+		t.Error("expected InvalidToken to be true for rejected token")
 	}
 }
 
