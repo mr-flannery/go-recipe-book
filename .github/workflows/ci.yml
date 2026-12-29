@@ -133,6 +133,12 @@ jobs:
         working-directory: railway-cli
         run: npm audit
 
+      - name: Scan and check graph tool
+        if: always()
+        run: |
+          (cd graph && npm ci --ignore-scripts && npm audit)
+          make graph
+
       # Only railway-config uses these, so this at least finds versions that don't
       # install or compile.
       - name: Check Railway CLI and SDK

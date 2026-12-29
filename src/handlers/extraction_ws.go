@@ -9,13 +9,13 @@ import (
 	"time"
 
 	"github.com/mr-flannery/go-recipe-book/src/auth"
+	"github.com/mr-flannery/go-recipe-book/src/extraction"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
-	"github.com/mr-flannery/go-recipe-book/src/store"
 )
 
 type jobStatusFragment struct {
-	Job      *store.ExtractionJob
-	Feedback *store.ExtractionFeedback
+	Job      extraction.Job
+	Feedback *extraction.Feedback
 }
 
 // GetJobStatusSSEHandler streams job status updates to the client via
@@ -23,22 +23,17 @@ type jobStatusFragment struct {
 // closes the stream once the job reaches a terminal state.
 func (h *Handler) GetJobStatusSSEHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	userInfo := auth.GetUserInfoFromContext(ctx)
+	actor := auth.ActorFromContext(ctx)
 
-	jobIDStr := r.PathValue("id")
-	jobID, err := strconv.Atoi(jobIDStr)
+	jobID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
 		http.Error(w, "Invalid job ID", http.StatusBadRequest)
 		return
 	}
 
-	job, err := h.ExtractionJobStore.GetByID(ctx, jobID)
-	if err != nil || job == nil {
-		http.Error(w, "Job not found", http.StatusNotFound)
-		return
-	}
-	if job.UserID != userInfo.UserID && !userInfo.IsAdmin {
-		http.Error(w, "Access denied", http.StatusForbidden)
+	job, err := h.Extraction.Get(ctx, actor, jobID)
+	if err != nil {
+		sendTextError(w, r, err, jobErrors)
 		return
 	}
 
@@ -58,10 +53,6 @@ func (h *Handler) GetJobStatusSSEHandler(w http.ResponseWriter, r *http.Request)
 		"job_id": jobID,
 	})
 
-	isTerminal := func(s string) bool {
-		return s == "completed" || s == "failed"
-	}
-
 	sendFragment := func(current *jobStatusFragment) error {
 		var buf bytes.Buffer
 		if err := h.Renderer.Render(&buf, "job-status-fragment", current); err != nil {
@@ -78,7 +69,7 @@ func (h *Handler) GetJobStatusSSEHandler(w http.ResponseWriter, r *http.Request)
 		return err
 	}
 
-	jobStateKey := func(j *store.ExtractionJob) string {
+	jobStateKey := func(j extraction.Job) string {
 		key := fmt.Sprintf("%s/%d", j.Status, j.AttemptCount)
 		if j.RetryAfter != nil {
 			key += "/" + j.RetryAfter.String()
@@ -86,15 +77,13 @@ func (h *Handler) GetJobStatusSSEHandler(w http.ResponseWriter, r *http.Request)
 		return key
 	}
 
-	lastStatus := job.Status
 	lastState := jobStateKey(job)
-	feedback, _ := h.ExtractionFeedbackStore.GetByJobID(ctx, jobID)
-	if err := sendFragment(&jobStatusFragment{Job: job, Feedback: feedback}); err != nil {
+	if err := sendFragment(&jobStatusFragment{Job: job, Feedback: h.getJobFeedback(ctx, jobID)}); err != nil {
 		slog.Debug("SSE: initial write failed", "job_id", jobID, "error", err)
 		return
 	}
 
-	if isTerminal(lastStatus) {
+	if job.IsTerminal() {
 		return
 	}
 
@@ -114,28 +103,26 @@ func (h *Handler) GetJobStatusSSEHandler(w http.ResponseWriter, r *http.Request)
 			return
 
 		case <-ticker.C:
-			latest, err := h.ExtractionJobStore.GetByID(ctx, jobID)
-			if err != nil || latest == nil {
+			latest, err := h.Extraction.Get(ctx, actor, jobID)
+			if err != nil {
 				slog.Warn("SSE: failed to fetch job", "job_id", jobID, "error", err)
 				continue
 			}
 
 			if state := jobStateKey(latest); state != lastState {
 				lastState = state
-				lastStatus = latest.Status
-				feedback, _ := h.ExtractionFeedbackStore.GetByJobID(ctx, jobID)
-				if err := sendFragment(&jobStatusFragment{Job: latest, Feedback: feedback}); err != nil {
+				if err := sendFragment(&jobStatusFragment{Job: latest, Feedback: h.getJobFeedback(ctx, jobID)}); err != nil {
 					slog.Debug("SSE: write failed", "job_id", jobID, "error", err)
 					return
 				}
 				logging.AddMany(ctx, map[string]any{
 					"action":     "job.sse.update",
 					"job_id":     jobID,
-					"new_status": latest.Status,
+					"new_status": string(latest.Status),
 				})
 			}
 
-			if isTerminal(lastStatus) {
+			if latest.IsTerminal() {
 				return
 			}
 		}

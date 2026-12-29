@@ -188,4 +188,36 @@ test.describe('Image cropping', () => {
     await page.goto(`/recipes/${recipeId}/update`);
     expect(await describeImage(page, '#current-image')).toEqual(crop('blue', 'blue', 'blue'));
   });
+
+  test('rejects files that are not images and keeps the entered values', async ({ user1Page: page }) => {
+    await page.goto('/recipes/create');
+    const title = `Not An Image ${uniqueId()}`;
+    await fillRecipeForm(page, { title, ingredients: '- 1 cup rice', instructions: '1. Cook rice' });
+    await page.locator('#image').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not an image') });
+    await page.locator('button[type="submit"][form="recipe-form"]').click();
+    await expect(page.locator('.error')).toContainText('The image must be a JPEG');
+    await expect(page.locator('#title')).toHaveValue(title);
+  });
+
+  test('removes the image of a recipe unless a new one is chosen', async ({ user1Api, user1Page: page }) => {
+    const recipeId = await createRecipe(user1Api, { title: `Remove Image ${uniqueId()}` });
+    const edit = () => page.goto(`/recipes/${recipeId}/update`);
+    const save = () =>
+      Promise.all([page.waitForURL(`/recipes/${recipeId}`), page.getByRole('button', { name: 'Update' }).click()]);
+    await edit();
+    await chooseImage(page);
+    await save();
+
+    await edit();
+    await page.getByLabel('Remove image').check();
+    await chooseImage(page);
+    await save();
+    await edit();
+    await expect(page.locator('#current-image')).toBeVisible();
+
+    await page.getByLabel('Remove image').check();
+    await save();
+    await edit();
+    await expect(page.locator('#current-image-container')).toHaveText('No current image');
+  });
 });

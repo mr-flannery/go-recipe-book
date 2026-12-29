@@ -11,47 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mr-flannery/go-recipe-book/src/accounts"
+	"github.com/mr-flannery/go-recipe-book/src/adapters/fakes"
 	"github.com/mr-flannery/go-recipe-book/src/auth"
-	"github.com/mr-flannery/go-recipe-book/src/models"
-	"github.com/mr-flannery/go-recipe-book/src/store"
-	"github.com/mr-flannery/go-recipe-book/src/store/mocks"
+	"github.com/mr-flannery/go-recipe-book/src/domain"
+	"github.com/mr-flannery/go-recipe-book/src/recipes"
 	tmocks "github.com/mr-flannery/go-recipe-book/src/templates/mocks"
+	"github.com/mr-flannery/go-recipe-book/src/utils"
 )
-
-type MockUserPreferencesStore struct {
-	GetFunc         func(ctx context.Context, userID int) (*models.UserPreferences, error)
-	SetPageSizeFunc func(ctx context.Context, userID, pageSize int) error
-	SetViewModeFunc func(ctx context.Context, userID int, viewMode string) error
-	SetThemeFunc    func(ctx context.Context, userID int, theme string) error
-}
-
-func (m *MockUserPreferencesStore) Get(ctx context.Context, userID int) (*models.UserPreferences, error) {
-	if m.GetFunc != nil {
-		return m.GetFunc(ctx, userID)
-	}
-	return nil, nil
-}
-
-func (m *MockUserPreferencesStore) SetPageSize(ctx context.Context, userID, pageSize int) error {
-	if m.SetPageSizeFunc != nil {
-		return m.SetPageSizeFunc(ctx, userID, pageSize)
-	}
-	return nil
-}
-
-func (m *MockUserPreferencesStore) SetViewMode(ctx context.Context, userID int, viewMode string) error {
-	if m.SetViewModeFunc != nil {
-		return m.SetViewModeFunc(ctx, userID, viewMode)
-	}
-	return nil
-}
-
-func (m *MockUserPreferencesStore) SetTheme(ctx context.Context, userID int, theme string) error {
-	if m.SetThemeFunc != nil {
-		return m.SetThemeFunc(ctx, userID, theme)
-	}
-	return nil
-}
 
 func TestGetAccountSettingsHandler_RendersAccountSettingsPage(t *testing.T) {
 	var capturedTemplate string
@@ -102,15 +69,15 @@ func TestGetAccountAPIKeysHandler_IncludesSuccessMessage(t *testing.T) {
 		},
 	}
 
-	mockAPIKeyStore := &mocks.MockAPIKeyStore{
-		GetByUserIDFunc: func(ctx context.Context, userID int) ([]store.APIKey, error) {
-			return []store.APIKey{}, nil
+	accountRepo := &fakes.AccountRepository{
+		ListAPIKeysFunc: func(ctx context.Context, userID int) ([]accounts.APIKey, error) {
+			return []accounts.APIKey{}, nil
 		},
 	}
 
 	h := &Handler{
-		Renderer:    mockRenderer,
-		APIKeyStore: mockAPIKeyStore,
+		Renderer: mockRenderer,
+		Accounts: newAccountService(accountRepo),
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/account/api-keys?success=API+key+deleted.", nil)
@@ -139,15 +106,15 @@ func TestGetAccountAPIKeysHandler_IncludesErrorMessage(t *testing.T) {
 		},
 	}
 
-	mockAPIKeyStore := &mocks.MockAPIKeyStore{
-		GetByUserIDFunc: func(ctx context.Context, userID int) ([]store.APIKey, error) {
-			return []store.APIKey{}, nil
+	accountRepo := &fakes.AccountRepository{
+		ListAPIKeysFunc: func(ctx context.Context, userID int) ([]accounts.APIKey, error) {
+			return []accounts.APIKey{}, nil
 		},
 	}
 
 	h := &Handler{
-		Renderer:    mockRenderer,
-		APIKeyStore: mockAPIKeyStore,
+		Renderer: mockRenderer,
+		Accounts: newAccountService(accountRepo),
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/account/api-keys?error=Something+went+wrong", nil)
@@ -193,9 +160,9 @@ func TestExportUserDataHandler_ReturnsUnauthorizedWhenNotLoggedIn(t *testing.T) 
 }
 
 func TestExportUserDataHandler_ReturnsErrorWhenUserNotFound(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetFullUserByIDFunc: func(ctx context.Context, userID int) (*store.FullAuthUser, error) {
-			return nil, errors.New("user not found")
+	accountRepo := &fakes.AccountRepository{
+		GetUserFunc: func(ctx context.Context, userID int) (accounts.User, error) {
+			return accounts.User{}, domain.ErrNotFound
 		},
 	}
 
@@ -208,8 +175,8 @@ func TestExportUserDataHandler_ReturnsErrorWhenUserNotFound(t *testing.T) {
 	}
 
 	h := &Handler{
-		AuthStore: mockAuthStore,
-		Renderer:  mockRenderer,
+		Accounts: newAccountService(accountRepo),
+		Renderer: mockRenderer,
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/account/export", nil)
@@ -228,51 +195,49 @@ func TestExportUserDataHandler_ExportsUserDataAsJSON(t *testing.T) {
 	now := time.Now()
 	lastLogin := now.Add(-24 * time.Hour)
 
-	mockAuthStore := &mocks.MockAuthStore{
-		GetFullUserByIDFunc: func(ctx context.Context, userID int) (*store.FullAuthUser, error) {
-			return &store.FullAuthUser{
+	accountRepo := &fakes.AccountRepository{
+		GetUserFunc: func(ctx context.Context, userID int) (accounts.User, error) {
+			return accounts.User{
 				ID:        1,
+				IsActive:  true,
 				Username:  "testuser",
 				Email:     "test@example.com",
 				IsAdmin:   false,
-				IsActive:  true,
 				CreatedAt: now.Add(-30 * 24 * time.Hour),
 				LastLogin: &lastLogin,
 			}, nil
 		},
-	}
-
-	mockUserPreferencesStore := &MockUserPreferencesStore{
-		GetFunc: func(ctx context.Context, userID int) (*models.UserPreferences, error) {
-			return &models.UserPreferences{
+		GetPreferencesFunc: func(ctx context.Context, userID int) (accounts.Preferences, error) {
+			return accounts.Preferences{
 				UserID:   1,
 				PageSize: 25,
 			}, nil
 		},
 	}
 
-	mockRecipeStore := &mocks.MockRecipeStore{
-		GetByAuthorIDFunc: func(ctx context.Context, authorID int) ([]models.Recipe, error) {
-			return []models.Recipe{
+	repo := &fakes.RecipeRepository{
+		GetRecipesByAuthorFunc: func(ctx context.Context, authorID int) ([]recipes.Recipe, error) {
+			return []recipes.Recipe{
 				{
 					ID:             1,
 					Title:          "Test Recipe",
+					Description:    "Quick and easy",
+					Source:         "https://example.com/recipe",
 					IngredientsMD:  "- ingredient 1",
 					InstructionsMD: "1. Do stuff",
 					PrepTime:       10,
 					CookTime:       20,
 					Calories:       300,
-					Tags:           []models.Tag{{Name: "dinner"}},
 					CreatedAt:      now,
 					UpdatedAt:      now,
 				},
 			}, nil
 		},
-	}
-
-	mockCommentStore := &mocks.MockCommentStore{
-		GetByUserIDFunc: func(ctx context.Context, userID int) ([]models.Comment, error) {
-			return []models.Comment{
+		GetTagsFunc: func(ctx context.Context, recipeIDs ...int) (map[int][]recipes.Tag, error) {
+			return map[int][]recipes.Tag{1: {{Name: "dinner"}}}, nil
+		},
+		GetCommentsByAuthorFunc: func(ctx context.Context, userID int) ([]recipes.Comment, error) {
+			return []recipes.Comment{
 				{
 					ID:        1,
 					RecipeID:  1,
@@ -282,11 +247,8 @@ func TestExportUserDataHandler_ExportsUserDataAsJSON(t *testing.T) {
 				},
 			}, nil
 		},
-	}
-
-	mockUserTagStore := &mocks.MockUserTagStore{
-		GetByUserIDFunc: func(ctx context.Context, userID int) ([]models.UserTag, error) {
-			return []models.UserTag{
+		GetAllUserTagsFunc: func(ctx context.Context, userID int) ([]recipes.UserTag, error) {
+			return []recipes.UserTag{
 				{
 					ID:       1,
 					RecipeID: 1,
@@ -297,11 +259,7 @@ func TestExportUserDataHandler_ExportsUserDataAsJSON(t *testing.T) {
 	}
 
 	h := &Handler{
-		AuthStore:            mockAuthStore,
-		UserPreferencesStore: mockUserPreferencesStore,
-		RecipeStore:          mockRecipeStore,
-		CommentStore:         mockCommentStore,
-		UserTagStore:         mockUserTagStore,
+		Accounts: newAccountServiceWithRecipes(accountRepo, repo),
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/account/export", nil)
@@ -338,12 +296,21 @@ func TestExportUserDataHandler_ExportsUserDataAsJSON(t *testing.T) {
 		t.Errorf("expected email test@example.com, got %s", export.Account.Email)
 	}
 
-	if export.Preferences == nil || export.Preferences.PageSize != 25 {
+	if export.Preferences.PageSize != 25 {
 		t.Error("expected preferences with PageSize 25")
 	}
 
 	if len(export.Recipes) != 1 || export.Recipes[0].Title != "Test Recipe" {
 		t.Error("expected one recipe with title 'Test Recipe'")
+	}
+
+	exported := export.Recipes[0]
+	if exported.Description != "Quick and easy" || exported.Source != "https://example.com/recipe" {
+		t.Errorf("expected description and source, got %+v", exported)
+	}
+
+	if len(exported.Tags) != 1 || exported.Tags[0] != "dinner" {
+		t.Errorf("expected the tag 'dinner', got %v", exported.Tags)
 	}
 
 	if len(export.Comments) != 1 || export.Comments[0].Content != "Great recipe!" {
@@ -358,10 +325,11 @@ func TestExportUserDataHandler_ExportsUserDataAsJSON(t *testing.T) {
 func TestExportUserDataHandler_HandlesEmptyData(t *testing.T) {
 	now := time.Now()
 
-	mockAuthStore := &mocks.MockAuthStore{
-		GetFullUserByIDFunc: func(ctx context.Context, userID int) (*store.FullAuthUser, error) {
-			return &store.FullAuthUser{
+	accountRepo := &fakes.AccountRepository{
+		GetUserFunc: func(ctx context.Context, userID int) (accounts.User, error) {
+			return accounts.User{
 				ID:        1,
+				IsActive:  true,
 				Username:  "newuser",
 				Email:     "new@example.com",
 				CreatedAt: now,
@@ -370,36 +338,20 @@ func TestExportUserDataHandler_HandlesEmptyData(t *testing.T) {
 		},
 	}
 
-	mockUserPreferencesStore := &MockUserPreferencesStore{
-		GetFunc: func(ctx context.Context, userID int) (*models.UserPreferences, error) {
-			return nil, errors.New("no preferences")
+	repo := &fakes.RecipeRepository{
+		GetRecipesByAuthorFunc: func(ctx context.Context, authorID int) ([]recipes.Recipe, error) {
+			return []recipes.Recipe{}, nil
 		},
-	}
-
-	mockRecipeStore := &mocks.MockRecipeStore{
-		GetByAuthorIDFunc: func(ctx context.Context, authorID int) ([]models.Recipe, error) {
-			return []models.Recipe{}, nil
+		GetCommentsByAuthorFunc: func(ctx context.Context, userID int) ([]recipes.Comment, error) {
+			return []recipes.Comment{}, nil
 		},
-	}
-
-	mockCommentStore := &mocks.MockCommentStore{
-		GetByUserIDFunc: func(ctx context.Context, userID int) ([]models.Comment, error) {
-			return []models.Comment{}, nil
-		},
-	}
-
-	mockUserTagStore := &mocks.MockUserTagStore{
-		GetByUserIDFunc: func(ctx context.Context, userID int) ([]models.UserTag, error) {
-			return []models.UserTag{}, nil
+		GetAllUserTagsFunc: func(ctx context.Context, userID int) ([]recipes.UserTag, error) {
+			return []recipes.UserTag{}, nil
 		},
 	}
 
 	h := &Handler{
-		AuthStore:            mockAuthStore,
-		UserPreferencesStore: mockUserPreferencesStore,
-		RecipeStore:          mockRecipeStore,
-		CommentStore:         mockCommentStore,
-		UserTagStore:         mockUserTagStore,
+		Accounts: newAccountServiceWithRecipes(accountRepo, repo),
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/account/export", nil)
@@ -418,8 +370,8 @@ func TestExportUserDataHandler_HandlesEmptyData(t *testing.T) {
 		t.Fatalf("failed to parse JSON response: %v", err)
 	}
 
-	if export.Preferences != nil {
-		t.Error("expected nil preferences")
+	if export.Preferences.PageSize != accounts.DefaultPageSize {
+		t.Errorf("expected default preferences, got %+v", export.Preferences)
 	}
 
 	if export.Account.LastLogin != nil {
@@ -465,7 +417,7 @@ func TestDeleteOwnAccountHandler_ReturnsUnauthorizedWhenNotLoggedIn(t *testing.T
 }
 
 func TestDeleteOwnAccountHandler_RedirectsWhenAdminTriesToDelete(t *testing.T) {
-	h := &Handler{}
+	h := &Handler{Accounts: newAccountService(&fakes.AccountRepository{})}
 
 	req := httptest.NewRequest(http.MethodPost, "/account/delete", nil)
 	userInfo := &auth.UserInfo{IsLoggedIn: true, UserID: 1, Username: "admin", IsAdmin: true}
@@ -489,7 +441,7 @@ func TestDeleteOwnAccountHandler_RedirectsWhenAdminTriesToDelete(t *testing.T) {
 }
 
 func TestDeleteOwnAccountHandler_RedirectsWhenConfirmDeleteMissing(t *testing.T) {
-	h := &Handler{}
+	h := &Handler{Accounts: newAccountService(&fakes.AccountRepository{})}
 
 	form := url.Values{}
 	form.Set("password", "somepassword")
@@ -513,7 +465,7 @@ func TestDeleteOwnAccountHandler_RedirectsWhenConfirmDeleteMissing(t *testing.T)
 }
 
 func TestDeleteOwnAccountHandler_RedirectsWhenConfirmDeleteWrong(t *testing.T) {
-	h := &Handler{}
+	h := &Handler{Accounts: newAccountService(&fakes.AccountRepository{})}
 
 	form := url.Values{}
 	form.Set("password", "somepassword")
@@ -538,14 +490,15 @@ func TestDeleteOwnAccountHandler_RedirectsWhenConfirmDeleteWrong(t *testing.T) {
 }
 
 func TestDeleteOwnAccountHandler_RedirectsWhenUserNotFound(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return nil, errors.New("user not found")
+	accountRepo := &fakes.AccountRepository{
+		GetUserFunc: func(ctx context.Context, userID int) (accounts.User, error) {
+			return accounts.User{}, domain.ErrNotFound
 		},
 	}
 
 	h := &Handler{
-		AuthStore: mockAuthStore,
+		Accounts:      newAccountService(accountRepo),
+		SessionCookie: testCookie,
 	}
 
 	form := url.Values{}
@@ -572,30 +525,26 @@ func TestDeleteOwnAccountHandler_RedirectsWhenUserNotFound(t *testing.T) {
 
 func TestDeleteOwnAccountHandler_RedirectsWhenPasswordIncorrect(t *testing.T) {
 	validPassword := "Correct#Pass1"
-	hashedPassword, err := auth.HashPassword(validPassword)
+	hashedPassword, err := accounts.HashPassword(validPassword)
 	if err != nil {
 		t.Fatalf("failed to hash password: %v", err)
 	}
 
-	mockAuthStore := &mocks.MockAuthStore{
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{
-				ID:       1,
-				Username: "testuser",
-				Email:    "test@example.com",
+	accountRepo := &fakes.AccountRepository{
+		GetUserFunc: func(ctx context.Context, userID int) (accounts.User, error) {
+			return accounts.User{
+				ID:           1,
+				IsActive:     true,
+				Username:     "testuser",
+				Email:        "test@example.com",
+				PasswordHash: hashedPassword,
 			}, nil
-		},
-		GetUserByEmailFunc: func(ctx context.Context, email string) (*store.AuthUser, string, error) {
-			return &store.AuthUser{
-				ID:       1,
-				Username: "testuser",
-				Email:    email,
-			}, hashedPassword, nil
 		},
 	}
 
 	h := &Handler{
-		AuthStore: mockAuthStore,
+		Accounts:      newAccountService(accountRepo),
+		SessionCookie: testCookie,
 	}
 
 	form := url.Values{}
@@ -622,41 +571,32 @@ func TestDeleteOwnAccountHandler_RedirectsWhenPasswordIncorrect(t *testing.T) {
 
 func TestDeleteOwnAccountHandler_DeletesAccountSuccessfully(t *testing.T) {
 	validPassword := "Correct#Pass1"
-	hashedPassword, err := auth.HashPassword(validPassword)
+	hashedPassword, err := accounts.HashPassword(validPassword)
 	if err != nil {
 		t.Fatalf("failed to hash password: %v", err)
 	}
 
 	deleteCalled := false
-	deleteSessionsCalled := false
 
-	mockAuthStore := &mocks.MockAuthStore{
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{
-				ID:       1,
-				Username: "testuser",
-				Email:    "test@example.com",
+	accountRepo := &fakes.AccountRepository{
+		GetUserFunc: func(ctx context.Context, userID int) (accounts.User, error) {
+			return accounts.User{
+				ID:           1,
+				IsActive:     true,
+				Username:     "testuser",
+				Email:        "test@example.com",
+				PasswordHash: hashedPassword,
 			}, nil
-		},
-		GetUserByEmailFunc: func(ctx context.Context, email string) (*store.AuthUser, string, error) {
-			return &store.AuthUser{
-				ID:       1,
-				Username: "testuser",
-				Email:    email,
-			}, hashedPassword, nil
 		},
 		DeleteUserFunc: func(ctx context.Context, userID int) error {
 			deleteCalled = true
 			return nil
 		},
-		DeleteUserSessionsFunc: func(ctx context.Context, userID int) error {
-			deleteSessionsCalled = true
-			return nil
-		},
 	}
 
 	h := &Handler{
-		AuthStore: mockAuthStore,
+		Accounts:      newAccountService(accountRepo),
+		SessionCookie: testCookie,
 	}
 
 	form := url.Values{}
@@ -694,42 +634,33 @@ func TestDeleteOwnAccountHandler_DeletesAccountSuccessfully(t *testing.T) {
 	if !sessionCleared {
 		t.Error("expected session cookie to be cleared")
 	}
-
-	_ = deleteSessionsCalled
 }
 
 func TestDeleteOwnAccountHandler_RedirectsWhenDeleteFails(t *testing.T) {
 	validPassword := "Correct#Pass1"
-	hashedPassword, err := auth.HashPassword(validPassword)
+	hashedPassword, err := accounts.HashPassword(validPassword)
 	if err != nil {
 		t.Fatalf("failed to hash password: %v", err)
 	}
 
-	mockAuthStore := &mocks.MockAuthStore{
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{
-				ID:       1,
-				Username: "testuser",
-				Email:    "test@example.com",
+	accountRepo := &fakes.AccountRepository{
+		GetUserFunc: func(ctx context.Context, userID int) (accounts.User, error) {
+			return accounts.User{
+				ID:           1,
+				IsActive:     true,
+				Username:     "testuser",
+				Email:        "test@example.com",
+				PasswordHash: hashedPassword,
 			}, nil
-		},
-		GetUserByEmailFunc: func(ctx context.Context, email string) (*store.AuthUser, string, error) {
-			return &store.AuthUser{
-				ID:       1,
-				Username: "testuser",
-				Email:    email,
-			}, hashedPassword, nil
 		},
 		DeleteUserFunc: func(ctx context.Context, userID int) error {
 			return errors.New("database error")
 		},
-		DeleteUserSessionsFunc: func(ctx context.Context, userID int) error {
-			return nil
-		},
 	}
 
 	h := &Handler{
-		AuthStore: mockAuthStore,
+		Accounts:      newAccountService(accountRepo),
+		SessionCookie: testCookie,
 	}
 
 	form := url.Values{}
@@ -764,15 +695,10 @@ func createAPIKey(t *testing.T, encryptionKey []byte) (*httptest.ResponseRecorde
 				rendered = &settings
 			},
 		},
-		APIKeyStore: &mocks.MockAPIKeyStore{
-			CreateFunc: func(ctx context.Context, userID int, name, keyHash, keyPrefix, encryptedKey string) (int, error) {
-				return 1, nil
-			},
-			GetByUserIDFunc: func(ctx context.Context, userID int) ([]store.APIKey, error) {
-				return []store.APIKey{}, nil
-			},
-		},
-		APIEncryptionKey: encryptionKey,
+		Accounts: newAccountService(&fakes.AccountRepository{}),
+	}
+	if encryptionKey != nil {
+		h.Accounts.Cipher = utils.NewCipher(encryptionKey)
 	}
 
 	req := httptest.NewRequest(http.MethodPost, "/account/api-keys", strings.NewReader("name=script"))

@@ -23,6 +23,11 @@ const ImageCropper = {
                 this.build();
             }
         }).observe(this.source.parentElement);
+
+        const isRejectedForm = this.output.value !== '';
+        if (isRejectedForm) {
+            this.open(this.output.value);
+        }
     },
 
     initInputs() {
@@ -53,6 +58,10 @@ const ImageCropper = {
         const currentImageContainer = document.getElementById('current-image-container');
         if (currentImageContainer) {
             currentImageContainer.style.display = 'none';
+            const removeImage = document.getElementById('remove-image');
+            if (removeImage) {
+                removeImage.checked = false;
+            }
         }
         this.source.src = url;
         this.preview.src = url;

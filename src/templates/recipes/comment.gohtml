@@ -16,7 +16,7 @@
           hx-sync="this:drop"
           hx-disabled-elt="find button[type='submit']">
         <input type="hidden" name="recipe_id" value="{{.RecipeID}}">
-        <textarea name="comment" required>{{.ContentMD}}</textarea>
+        <textarea name="comment" required oninput="this.setCustomValidity(this.value.trim() ? '' : 'Please enter a comment.')">{{.ContentMD}}</textarea>
         <div class="comment-edit-actions">
             <button type="submit" class="btn primary">Save</button>
             <button type="button" class="btn" onclick="cancelEdit({{.ID}})">Cancel</button>

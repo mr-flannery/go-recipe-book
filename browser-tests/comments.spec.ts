@@ -31,6 +31,21 @@ test.describe.serial('Comments', () => {
       await expect(textarea).toHaveValue('');
     });
 
+    test('comments of only spaces are not posted', async ({ user1Api, user1Page }) => {
+      const recipeId = await createRecipe(user1Api, { title: `Blank Comment Test ${uniqueId()}` });
+
+      await user1Page.goto(`/recipes/${recipeId}`);
+      const textarea = user1Page.locator('#new-comment');
+      await textarea.fill('   ');
+      await user1Page.getByRole('button', { name: 'Post Comment' }).click();
+      expect(await textarea.evaluate((element: HTMLTextAreaElement) => element.validationMessage)).toBe('Please enter a comment.');
+
+      await textarea.fill('Not blank');
+      await user1Page.getByRole('button', { name: 'Post Comment' }).click();
+      await expect(user1Page.locator('.comment-content')).toHaveText(['Not blank']);
+      await expect(user1Page.locator('#comment-count')).toHaveText('1');
+    });
+
     test('multiple users can comment on the same recipe', async ({ user1Api, user1Page, user2Page }) => {
       const recipeId = await createRecipe(user1Api, { title: `Multi Comment Test ${uniqueId()}` });
 

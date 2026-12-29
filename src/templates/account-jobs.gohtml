@@ -78,15 +78,15 @@
                                 <span class="job-status {{.Status}}">{{.Status}}</span>
                             </td>
                             <td style="padding: 12px 16px;">
-                                {{if eq .Status "completed"}}
+                                {{if .IsCompleted}}
                                     {{if .RecipeID}}
                                         <a href="/recipes/{{.RecipeID}}" style="color: var(--link);">{{if .RecipeTitle}}{{.RecipeTitle}}{{else}}View Recipe{{end}}</a>
                                     {{else}}
                                         <span style="color: var(--muted);">-</span>
                                     {{end}}
-                                {{else if eq .Status "failed"}}
+                                {{else if .IsFailed}}
                                     <span style="color: #c53030;">{{if .ErrorMessage}}{{.ErrorMessage}}{{else}}Failed{{end}}</span>
-                                {{else if .IsWaitingForRetry}}
+                                {{else if .IsWaitingForRetry now}}
                                     <span style="color: var(--muted);">Retrying at {{.RetryAfter.Format "15:04"}}{{if .ErrorMessage}} &middot; {{.ErrorMessage}}{{end}}</span>
                                 {{else}}
                                     <span style="color: var(--muted);">-</span>
@@ -96,7 +96,7 @@
                                 {{.CreatedAt.Format "Jan 2, 2006 15:04"}}
                             </td>
                             <td style="padding: 8px 16px;" onclick="event.stopPropagation()">
-                                {{if or (eq .Status "failed") .IsStuck .IsWaitingForRetry}}
+                                {{if .CanRetry now}}
                                 <form method="POST" action="/account/jobs/{{.ID}}/retry">
                                     <button type="submit" class="btn" style="padding: 4px 10px; font-size: 0.8rem;">Retry</button>
                                 </form>

@@ -1,0 +1,8 @@
+{
+  "name": "recipe-book-graph",
+  "private": true,
+  "description": "Graphviz for draw.mjs, which `make graph` uses.",
+  "dependencies": {
+    "@hpcc-js/wasm-graphviz": "1.32.1"
+  }
+}

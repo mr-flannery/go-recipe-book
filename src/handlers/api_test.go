@@ -8,136 +8,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	"github.com/mr-flannery/go-recipe-book/src/adapters/fakes"
 	"github.com/mr-flannery/go-recipe-book/src/auth"
-	"github.com/mr-flannery/go-recipe-book/src/models"
-	"github.com/mr-flannery/go-recipe-book/src/store/mocks"
+	"github.com/mr-flannery/go-recipe-book/src/recipes"
 )
 
-func TestValidateRecipeRequest_ValidatesRequiredFieldsAndConstraints(t *testing.T) {
-	tests := []struct {
-		name    string
-		req     APIRecipeRequest
-		wantErr bool
-		errMsg  string
-	}{
-		{
-			name: "valid request",
-			req: APIRecipeRequest{
-				Title:          "Test Recipe",
-				IngredientsMD:  "- 1 cup flour",
-				InstructionsMD: "Mix and bake",
-				PrepTime:       10,
-				CookTime:       20,
-				Calories:       300,
-			},
-			wantErr: false,
-		},
-		{
-			name: "missing title",
-			req: APIRecipeRequest{
-				Title:          "",
-				IngredientsMD:  "- 1 cup flour",
-				InstructionsMD: "Mix and bake",
-			},
-			wantErr: true,
-			errMsg:  "title is required",
-		},
-		{
-			name: "whitespace only title",
-			req: APIRecipeRequest{
-				Title:          "   ",
-				IngredientsMD:  "- 1 cup flour",
-				InstructionsMD: "Mix and bake",
-			},
-			wantErr: true,
-			errMsg:  "title is required",
-		},
-		{
-			name: "missing ingredients",
-			req: APIRecipeRequest{
-				Title:          "Test Recipe",
-				IngredientsMD:  "",
-				InstructionsMD: "Mix and bake",
-			},
-			wantErr: true,
-			errMsg:  "ingredients are required",
-		},
-		{
-			name: "missing instructions",
-			req: APIRecipeRequest{
-				Title:          "Test Recipe",
-				IngredientsMD:  "- 1 cup flour",
-				InstructionsMD: "",
-			},
-			wantErr: true,
-			errMsg:  "instructions are required",
-		},
-		{
-			name: "negative prep time",
-			req: APIRecipeRequest{
-				Title:          "Test Recipe",
-				IngredientsMD:  "- 1 cup flour",
-				InstructionsMD: "Mix and bake",
-				PrepTime:       -5,
-			},
-			wantErr: true,
-			errMsg:  "prep time cannot be negative",
-		},
-		{
-			name: "negative cook time",
-			req: APIRecipeRequest{
-				Title:          "Test Recipe",
-				IngredientsMD:  "- 1 cup flour",
-				InstructionsMD: "Mix and bake",
-				CookTime:       -10,
-			},
-			wantErr: true,
-			errMsg:  "cook time cannot be negative",
-		},
-		{
-			name: "negative calories",
-			req: APIRecipeRequest{
-				Title:          "Test Recipe",
-				IngredientsMD:  "- 1 cup flour",
-				InstructionsMD: "Mix and bake",
-				Calories:       -100,
-			},
-			wantErr: true,
-			errMsg:  "calories cannot be negative",
-		},
-		{
-			name: "zero values are valid",
-			req: APIRecipeRequest{
-				Title:          "Test Recipe",
-				IngredientsMD:  "- 1 cup flour",
-				InstructionsMD: "Mix and bake",
-				PrepTime:       0,
-				CookTime:       0,
-				Calories:       0,
-			},
-			wantErr: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := validateRecipeRequest(tt.req)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatal("expected error, got nil")
-				}
-				if err.Error() != tt.errMsg {
-					t.Errorf("expected error '%s', got '%s'", tt.errMsg, err.Error())
-				}
-			} else {
-				if err != nil {
-					t.Fatalf("expected no error, got %v", err)
-				}
-			}
-		})
-	}
-}
+const pngSignature = "\x89PNG\r\n\x1a\n"
 
 func TestSendJSONError_SendsErrorResponseWithStatusCode(t *testing.T) {
 	rec := httptest.NewRecorder()
@@ -165,9 +43,9 @@ func TestSendJSONError_SendsErrorResponseWithStatusCode(t *testing.T) {
 	}
 }
 
-func TestSendJSONResponse_SendsSuccessResponseWithRecipeID(t *testing.T) {
+func TestSendJSON_SendsResponseWithStatusCode(t *testing.T) {
 	rec := httptest.NewRecorder()
-	sendJSONResponse(rec, "Recipe created", 42)
+	sendJSON(rec, http.StatusCreated, APIRecipeResponse{Success: true, Message: "Recipe created", RecipeID: 42})
 
 	if rec.Code != http.StatusCreated {
 		t.Errorf("expected status %d, got %d", http.StatusCreated, rec.Code)
@@ -262,8 +140,8 @@ func TestAPISearchIngredientsHandler_ReturnsMatchingIngredients(t *testing.T) {
 	})
 
 	t.Run("returns matching ingredients from store", func(t *testing.T) {
-		mockIngredientStore := &mocks.MockIngredientStore{
-			SearchFunc: func(ctx context.Context, query string, limit int) ([]string, error) {
+		repo := &fakes.RecipeRepository{
+			SearchIngredientsFunc: func(ctx context.Context, query string, limit int) ([]string, error) {
 				if query == "flou" {
 					return []string{"flour", "all-purpose flour", "bread flour"}, nil
 				}
@@ -272,7 +150,7 @@ func TestAPISearchIngredientsHandler_ReturnsMatchingIngredients(t *testing.T) {
 		}
 
 		h := &Handler{
-			IngredientStore: mockIngredientStore,
+			Recipes: newRecipeService(repo),
 		}
 
 		req := httptest.NewRequest(http.MethodGet, "/api/ingredients/search?q=flou", nil)
@@ -292,14 +170,14 @@ func TestAPISearchIngredientsHandler_ReturnsMatchingIngredients(t *testing.T) {
 	})
 
 	t.Run("returns error when store fails", func(t *testing.T) {
-		mockIngredientStore := &mocks.MockIngredientStore{
-			SearchFunc: func(ctx context.Context, query string, limit int) ([]string, error) {
+		repo := &fakes.RecipeRepository{
+			SearchIngredientsFunc: func(ctx context.Context, query string, limit int) ([]string, error) {
 				return nil, errors.New("database error")
 			},
 		}
 
 		h := &Handler{
-			IngredientStore: mockIngredientStore,
+			Recipes: newRecipeService(repo),
 		}
 
 		req := httptest.NewRequest(http.MethodGet, "/api/ingredients/search?q=test", nil)
@@ -337,7 +215,7 @@ func TestAPISearchRecipesHandler_ReturnsMatchingRecipes(t *testing.T) {
 			t.Errorf("expected status %d, got %d", http.StatusOK, rec.Code)
 		}
 
-		var results []models.RecipeSearchResult
+		var results []recipes.RecipeSearchResult
 		json.NewDecoder(rec.Body).Decode(&results)
 		if len(results) != 0 {
 			t.Errorf("expected empty array, got %v", results)
@@ -345,20 +223,20 @@ func TestAPISearchRecipesHandler_ReturnsMatchingRecipes(t *testing.T) {
 	})
 
 	t.Run("returns matching recipes from store", func(t *testing.T) {
-		mockRecipeStore := &mocks.MockRecipeStore{
-			SearchByTitleFunc: func(ctx context.Context, query string, limit int) ([]models.RecipeSearchResult, error) {
+		repo := &fakes.RecipeRepository{
+			SearchRecipesByTitleFunc: func(ctx context.Context, query string, limit int) ([]recipes.RecipeSearchResult, error) {
 				if query == "cake" {
-					return []models.RecipeSearchResult{
+					return []recipes.RecipeSearchResult{
 						{ID: 1, Title: "Chocolate Cake"},
 						{ID: 2, Title: "Carrot Cake"},
 					}, nil
 				}
-				return []models.RecipeSearchResult{}, nil
+				return []recipes.RecipeSearchResult{}, nil
 			},
 		}
 
 		h := &Handler{
-			RecipeStore: mockRecipeStore,
+			Recipes: newRecipeService(repo),
 		}
 
 		req := httptest.NewRequest(http.MethodGet, "/api/recipes/search?q=cake", nil)
@@ -370,7 +248,7 @@ func TestAPISearchRecipesHandler_ReturnsMatchingRecipes(t *testing.T) {
 			t.Errorf("expected status %d, got %d", http.StatusOK, rec.Code)
 		}
 
-		var results []models.RecipeSearchResult
+		var results []recipes.RecipeSearchResult
 		json.NewDecoder(rec.Body).Decode(&results)
 		if len(results) != 2 {
 			t.Errorf("expected 2 results, got %d", len(results))
@@ -381,14 +259,14 @@ func TestAPISearchRecipesHandler_ReturnsMatchingRecipes(t *testing.T) {
 	})
 
 	t.Run("returns error when store fails", func(t *testing.T) {
-		mockRecipeStore := &mocks.MockRecipeStore{
-			SearchByTitleFunc: func(ctx context.Context, query string, limit int) ([]models.RecipeSearchResult, error) {
+		repo := &fakes.RecipeRepository{
+			SearchRecipesByTitleFunc: func(ctx context.Context, query string, limit int) ([]recipes.RecipeSearchResult, error) {
 				return nil, errors.New("database error")
 			},
 		}
 
 		h := &Handler{
-			RecipeStore: mockRecipeStore,
+			Recipes: newRecipeService(repo),
 		}
 
 		req := httptest.NewRequest(http.MethodGet, "/api/recipes/search?q=test", nil)
@@ -434,9 +312,10 @@ func TestAPICreateRecipeHandler_CreatesRecipeBasedOnInput(t *testing.T) {
 	})
 
 	t.Run("returns error when validation fails", func(t *testing.T) {
-		h := &Handler{}
+		h := &Handler{Recipes: newRecipeService(&fakes.RecipeRepository{})}
 		body := `{"title": "", "ingredients_md": "test", "instructions_md": "test"}`
 		req := httptest.NewRequest(http.MethodPost, "/api/recipe/upload", bytes.NewBufferString(body))
+		req = withUser(req, 1, "apiuser")
 		rec := httptest.NewRecorder()
 
 		h.APICreateRecipeHandler(rec, req)
@@ -453,14 +332,14 @@ func TestAPICreateRecipeHandler_CreatesRecipeBasedOnInput(t *testing.T) {
 	})
 
 	t.Run("creates recipe and returns ID when input is valid", func(t *testing.T) {
-		mockRecipeStore := &mocks.MockRecipeStore{
-			SaveFunc: func(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error) {
+		repo := &fakes.RecipeRepository{
+			InsertRecipeFunc: func(ctx context.Context, recipe recipes.Recipe) (int, error) {
 				return 123, nil
 			},
 		}
 
 		h := &Handler{
-			RecipeStore: mockRecipeStore,
+			Recipes: newRecipeService(repo),
 		}
 
 		body := `{
@@ -493,23 +372,26 @@ func TestAPICreateRecipeHandler_CreatesRecipeBasedOnInput(t *testing.T) {
 	})
 
 	t.Run("decodes and stores base64 image when provided", func(t *testing.T) {
-		var capturedRecipe models.Recipe
-		mockRecipeStore := &mocks.MockRecipeStore{
-			SaveFunc: func(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error) {
-				capturedRecipe = recipe
+		var capturedImage []byte
+		repo := &fakes.RecipeRepository{
+			InsertRecipeFunc: func(ctx context.Context, recipe recipes.Recipe) (int, error) {
 				return 124, nil
+			},
+			SetImageFunc: func(ctx context.Context, recipeID int, image, thumbnail []byte, updatedAt time.Time) error {
+				capturedImage = image
+				return nil
 			},
 		}
 
 		h := &Handler{
-			RecipeStore: mockRecipeStore,
+			Recipes: newRecipeService(repo),
 		}
 
 		body := `{
 			"title": "Test Recipe",
 			"ingredients_md": "- 1 cup flour",
 			"instructions_md": "Mix and bake",
-			"image_base64": "SGVsbG8gV29ybGQ="
+			"image_base64": "iVBORw0KGgo="
 		}`
 		req := httptest.NewRequest(http.MethodPost, "/api/recipe/upload", bytes.NewBufferString(body))
 		userInfo := &auth.UserInfo{IsLoggedIn: true, UserID: 1, Username: "apiuser"}
@@ -522,29 +404,32 @@ func TestAPICreateRecipeHandler_CreatesRecipeBasedOnInput(t *testing.T) {
 			t.Errorf("expected status %d, got %d", http.StatusCreated, rec.Code)
 		}
 
-		if string(capturedRecipe.Image) != "Hello World" {
-			t.Errorf("expected decoded image 'Hello World', got '%s'", string(capturedRecipe.Image))
+		if string(capturedImage) != pngSignature {
+			t.Errorf("expected the decoded image, got %q", capturedImage)
 		}
 	})
 
 	t.Run("strips data URI prefix before decoding image", func(t *testing.T) {
-		var capturedRecipe models.Recipe
-		mockRecipeStore := &mocks.MockRecipeStore{
-			SaveFunc: func(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error) {
-				capturedRecipe = recipe
+		var capturedImage []byte
+		repo := &fakes.RecipeRepository{
+			InsertRecipeFunc: func(ctx context.Context, recipe recipes.Recipe) (int, error) {
 				return 125, nil
+			},
+			SetImageFunc: func(ctx context.Context, recipeID int, image, thumbnail []byte, updatedAt time.Time) error {
+				capturedImage = image
+				return nil
 			},
 		}
 
 		h := &Handler{
-			RecipeStore: mockRecipeStore,
+			Recipes: newRecipeService(repo),
 		}
 
 		body := `{
 			"title": "Test Recipe",
 			"ingredients_md": "- 1 cup flour",
 			"instructions_md": "Mix and bake",
-			"image_base64": "data:image/png;base64,SGVsbG8gV29ybGQ="
+			"image_base64": "data:image/png;base64,iVBORw0KGgo="
 		}`
 		req := httptest.NewRequest(http.MethodPost, "/api/recipe/upload", bytes.NewBufferString(body))
 		userInfo := &auth.UserInfo{IsLoggedIn: true, UserID: 1, Username: "apiuser"}
@@ -557,8 +442,8 @@ func TestAPICreateRecipeHandler_CreatesRecipeBasedOnInput(t *testing.T) {
 			t.Errorf("expected status %d, got %d", http.StatusCreated, rec.Code)
 		}
 
-		if string(capturedRecipe.Image) != "Hello World" {
-			t.Errorf("expected decoded image 'Hello World', got '%s'", string(capturedRecipe.Image))
+		if string(capturedImage) != pngSignature {
+			t.Errorf("expected the decoded image, got %q", capturedImage)
 		}
 	})
 
@@ -590,14 +475,14 @@ func TestAPICreateRecipeHandler_CreatesRecipeBasedOnInput(t *testing.T) {
 	})
 
 	t.Run("returns error when store fails to save recipe", func(t *testing.T) {
-		mockRecipeStore := &mocks.MockRecipeStore{
-			SaveFunc: func(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error) {
+		repo := &fakes.RecipeRepository{
+			InsertRecipeFunc: func(ctx context.Context, recipe recipes.Recipe) (int, error) {
 				return 0, errors.New("database error")
 			},
 		}
 
 		h := &Handler{
-			RecipeStore: mockRecipeStore,
+			Recipes: newRecipeService(repo),
 		}
 
 		body := `{
@@ -618,16 +503,16 @@ func TestAPICreateRecipeHandler_CreatesRecipeBasedOnInput(t *testing.T) {
 	})
 
 	t.Run("stores description and source fields when provided", func(t *testing.T) {
-		var capturedRecipe models.Recipe
-		mockRecipeStore := &mocks.MockRecipeStore{
-			SaveFunc: func(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error) {
+		var capturedRecipe recipes.Recipe
+		repo := &fakes.RecipeRepository{
+			InsertRecipeFunc: func(ctx context.Context, recipe recipes.Recipe) (int, error) {
 				capturedRecipe = recipe
 				return 126, nil
 			},
 		}
 
 		h := &Handler{
-			RecipeStore: mockRecipeStore,
+			Recipes: newRecipeService(repo),
 		}
 
 		body := `{

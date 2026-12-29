@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -11,29 +12,30 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/mr-flannery/go-recipe-book/src/accounts"
+	"github.com/mr-flannery/go-recipe-book/src/adapters/fakes"
 	"github.com/mr-flannery/go-recipe-book/src/auth"
-	"github.com/mr-flannery/go-recipe-book/src/models"
-	"github.com/mr-flannery/go-recipe-book/src/store/mocks"
+	"github.com/mr-flannery/go-recipe-book/src/domain"
+	"github.com/mr-flannery/go-recipe-book/src/recipes"
+	"github.com/mr-flannery/go-recipe-book/src/templates"
 	tmocks "github.com/mr-flannery/go-recipe-book/src/templates/mocks"
 )
 
 func TestListRecipesHandler_ReturnsRecipesWithTags(t *testing.T) {
-	mockRecipeStore := &mocks.MockRecipeStore{
-		GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error) {
-			return []models.RecipeListItem{
+	repo := &fakes.RecipeRepository{
+		ListRecipesFunc: func(ctx context.Context, filter recipes.Filter) ([]recipes.RecipeListItem, error) {
+			return []recipes.RecipeListItem{
 				{ID: 1, Title: "Test Recipe 1", AuthorID: 1},
 				{ID: 2, Title: "Test Recipe 2", AuthorID: 1},
 			}, nil
 		},
-		CountFilteredFunc: func(ctx context.Context, params models.FilterParams) (int, error) {
+		CountRecipesFunc: func(ctx context.Context, filter recipes.Filter) (int, error) {
 			return 2, nil
 		},
-	}
-
-	mockTagStore := &mocks.MockTagStore{
-		GetForRecipesFunc: func(ctx context.Context, recipeIDs []int) (map[int][]models.Tag, error) {
-			return map[int][]models.Tag{
+		GetTagsFunc: func(ctx context.Context, recipeIDs ...int) (map[int][]recipes.Tag, error) {
+			return map[int][]recipes.Tag{
 				1: {{ID: 1, Name: "dinner"}},
 				2: {{ID: 2, Name: "lunch"}},
 			}, nil
@@ -49,9 +51,8 @@ func TestListRecipesHandler_ReturnsRecipesWithTags(t *testing.T) {
 	}
 
 	h := &Handler{
-		RecipeStore: mockRecipeStore,
-		TagStore:    mockTagStore,
-		Renderer:    mockRenderer,
+		Recipes:  newRecipeService(repo),
+		Renderer: mockRenderer,
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/recipes", nil)
@@ -71,8 +72,8 @@ func TestListRecipesHandler_ReturnsRecipesWithTags(t *testing.T) {
 }
 
 func TestListRecipesHandler_ReturnsErrorWhenStoreFails(t *testing.T) {
-	mockRecipeStore := &mocks.MockRecipeStore{
-		GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error) {
+	repo := &fakes.RecipeRepository{
+		ListRecipesFunc: func(ctx context.Context, filter recipes.Filter) ([]recipes.RecipeListItem, error) {
 			return nil, errors.New("database error")
 		},
 	}
@@ -84,8 +85,8 @@ func TestListRecipesHandler_ReturnsErrorWhenStoreFails(t *testing.T) {
 	}
 
 	h := &Handler{
-		RecipeStore: mockRecipeStore,
-		Renderer:    mockRenderer,
+		Recipes:  newRecipeService(repo),
+		Renderer: mockRenderer,
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/recipes", nil)
@@ -99,9 +100,9 @@ func TestListRecipesHandler_ReturnsErrorWhenStoreFails(t *testing.T) {
 }
 
 func TestViewRecipeHandler_ReturnsRecipeWhenFound(t *testing.T) {
-	mockRecipeStore := &mocks.MockRecipeStore{
-		GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
-			return models.Recipe{
+	repo := &fakes.RecipeRepository{
+		GetRecipeFunc: func(ctx context.Context, id int) (recipes.Recipe, error) {
+			return recipes.Recipe{
 				ID:             1,
 				Title:          "Test Recipe",
 				IngredientsMD:  "- flour",
@@ -109,17 +110,11 @@ func TestViewRecipeHandler_ReturnsRecipeWhenFound(t *testing.T) {
 				AuthorID:       1,
 			}, nil
 		},
-	}
-
-	mockTagStore := &mocks.MockTagStore{
-		GetByRecipeIDFunc: func(ctx context.Context, recipeID int) ([]models.Tag, error) {
-			return []models.Tag{{ID: 1, Name: "dinner"}}, nil
+		GetTagsFunc: func(ctx context.Context, recipeIDs ...int) (map[int][]recipes.Tag, error) {
+			return map[int][]recipes.Tag{1: {{ID: 1, Name: "dinner"}}}, nil
 		},
-	}
-
-	mockCommentStore := &mocks.MockCommentStore{
-		GetByRecipeIDFunc: func(ctx context.Context, recipeID string) ([]models.Comment, error) {
-			return []models.Comment{}, nil
+		GetCommentsFunc: func(ctx context.Context, recipeID int) ([]recipes.Comment, error) {
+			return []recipes.Comment{}, nil
 		},
 	}
 
@@ -132,10 +127,8 @@ func TestViewRecipeHandler_ReturnsRecipeWhenFound(t *testing.T) {
 	}
 
 	h := &Handler{
-		RecipeStore:  mockRecipeStore,
-		TagStore:     mockTagStore,
-		CommentStore: mockCommentStore,
-		Renderer:     mockRenderer,
+		Recipes:  newRecipeService(repo),
+		Renderer: mockRenderer,
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/recipes/1", nil)
@@ -156,9 +149,9 @@ func TestViewRecipeHandler_ReturnsRecipeWhenFound(t *testing.T) {
 }
 
 func TestViewRecipeHandler_ReturnsNotFoundWhenRecipeDoesNotExist(t *testing.T) {
-	mockRecipeStore := &mocks.MockRecipeStore{
-		GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
-			return models.Recipe{}, errors.New("not found")
+	repo := &fakes.RecipeRepository{
+		GetRecipeFunc: func(ctx context.Context, id int) (recipes.Recipe, error) {
+			return recipes.Recipe{}, domain.ErrNotFound
 		},
 	}
 
@@ -169,11 +162,8 @@ func TestViewRecipeHandler_ReturnsNotFoundWhenRecipeDoesNotExist(t *testing.T) {
 	}
 
 	h := &Handler{
-		RecipeStore:  mockRecipeStore,
-		CommentStore: &mocks.MockCommentStore{},
-		TagStore:     &mocks.MockTagStore{},
-		UserTagStore: &mocks.MockUserTagStore{},
-		Renderer:     mockRenderer,
+		Recipes:  newRecipeService(repo),
+		Renderer: mockRenderer,
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/recipes/999", nil)
@@ -209,7 +199,7 @@ func TestViewRecipeHandler_ReturnsBadRequestWhenIDMissing(t *testing.T) {
 }
 
 func TestPostCreateRecipeHandler_RedirectsToLoginWhenNotAuthenticated(t *testing.T) {
-	h := &Handler{}
+	h := &Handler{Accounts: newAccountService(&fakes.AccountRepository{})}
 
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
@@ -235,25 +225,24 @@ func TestPostCreateRecipeHandler_RedirectsToLoginWhenNotAuthenticated(t *testing
 }
 
 func TestPostCreateRecipeHandler_CreatesRecipeWhenAuthenticated(t *testing.T) {
-	var capturedRecipe models.Recipe
-	var capturedTags []models.Tag
-	mockRecipeStore := &mocks.MockRecipeStore{
-		SaveFunc: func(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error) {
+	var capturedRecipe recipes.Recipe
+	var assignedTagIDs []int
+	repo := &fakes.RecipeRepository{
+		InsertRecipeFunc: func(ctx context.Context, recipe recipes.Recipe) (int, error) {
 			capturedRecipe = recipe
-			capturedTags = tags
 			return 123, nil
 		},
-	}
-
-	mockTagStore := &mocks.MockTagStore{
-		GetOrCreateFunc: func(ctx context.Context, name string) (models.Tag, error) {
-			return models.Tag{Name: name}, nil
+		GetOrCreateTagFunc: func(ctx context.Context, name string) (recipes.Tag, error) {
+			return recipes.Tag{ID: len(name), Name: name}, nil
+		},
+		AssignTagFunc: func(ctx context.Context, recipeID, tagID int) error {
+			assignedTagIDs = append(assignedTagIDs, tagID)
+			return nil
 		},
 	}
 
 	h := &Handler{
-		RecipeStore: mockRecipeStore,
-		TagStore:    mockTagStore,
+		Recipes: newRecipeService(repo),
 	}
 
 	body := &bytes.Buffer{}
@@ -305,13 +294,13 @@ func TestPostCreateRecipeHandler_CreatesRecipeWhenAuthenticated(t *testing.T) {
 		t.Errorf("expected author ID 1, got %d", capturedRecipe.AuthorID)
 	}
 
-	if !slices.Equal(capturedTags, []models.Tag{{Name: "dinner"}, {Name: "easy"}}) {
-		t.Errorf("expected tags dinner and easy, got %v", capturedTags)
+	if want := []int{len("dinner"), len("easy")}; !slices.Equal(assignedTagIDs, want) {
+		t.Errorf("expected tags %v, got %v", want, assignedTagIDs)
 	}
 }
 
 func TestPostCreateRecipeHandler_ReturnsBadRequestWhenFormInvalid(t *testing.T) {
-	h := &Handler{}
+	h := &Handler{Accounts: newAccountService(&fakes.AccountRepository{})}
 
 	req := httptest.NewRequest(http.MethodPost, "/recipes/create", strings.NewReader("invalid"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -325,7 +314,7 @@ func TestPostCreateRecipeHandler_ReturnsBadRequestWhenFormInvalid(t *testing.T) 
 }
 
 func TestPostCreateRecipeHandler_ReturnsBadRequestWhenPrepTimeInvalid(t *testing.T) {
-	h := &Handler{}
+	h := &Handler{Accounts: newAccountService(&fakes.AccountRepository{})}
 
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
@@ -348,22 +337,23 @@ func TestPostCreateRecipeHandler_ReturnsBadRequestWhenPrepTimeInvalid(t *testing
 }
 
 func TestPostUpdateRecipeHandler_UpdatesRecipeWhenUserIsAuthor(t *testing.T) {
-	var updatedRecipe models.Recipe
-	mockRecipeStore := &mocks.MockRecipeStore{
-		GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
-			return models.Recipe{ID: 1, AuthorID: 1, Title: "Original"}, nil
+	var updatedRecipe recipes.Recipe
+	repo := &fakes.RecipeRepository{
+		GetRecipeFunc: func(ctx context.Context, id int) (recipes.Recipe, error) {
+			return recipes.Recipe{ID: 1, AuthorID: 1, Title: "Original"}, nil
 		},
-		UpdateFunc: func(ctx context.Context, recipe models.Recipe, tags []models.Tag) error {
+		UpdateRecipeFunc: func(ctx context.Context, recipe recipes.Recipe) error {
 			updatedRecipe = recipe
+			return nil
+		},
+		SetImageFunc: func(ctx context.Context, recipeID int, image, thumbnail []byte, updatedAt time.Time) error {
+			t.Error("expected the image to stay unchanged when none was uploaded")
 			return nil
 		},
 	}
 
-	mockTagStore := &mocks.MockTagStore{}
-
 	h := &Handler{
-		RecipeStore: mockRecipeStore,
-		TagStore:    mockTagStore,
+		Recipes: newRecipeService(repo),
 	}
 
 	body := &bytes.Buffer{}
@@ -396,20 +386,17 @@ func TestPostUpdateRecipeHandler_UpdatesRecipeWhenUserIsAuthor(t *testing.T) {
 	if updatedRecipe.Title != "Updated Recipe" {
 		t.Errorf("expected title to be updated, got %q", updatedRecipe.Title)
 	}
-	if len(updatedRecipe.Image) != 0 {
-		t.Error("expected no image to be passed when none was uploaded")
-	}
 }
 
 func TestPostUpdateRecipeHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T) {
-	mockRecipeStore := &mocks.MockRecipeStore{
-		GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
-			return models.Recipe{ID: 1, AuthorID: 1, Title: "Original"}, nil
+	repo := &fakes.RecipeRepository{
+		GetRecipeFunc: func(ctx context.Context, id int) (recipes.Recipe, error) {
+			return recipes.Recipe{ID: 1, AuthorID: 1, Title: "Original"}, nil
 		},
 	}
 
 	h := &Handler{
-		RecipeStore: mockRecipeStore,
+		Recipes: newRecipeService(repo),
 	}
 
 	body := &bytes.Buffer{}
@@ -432,18 +419,18 @@ func TestPostUpdateRecipeHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.
 
 func TestDeleteRecipeHandler_DeletesRecipeWhenUserIsAuthor(t *testing.T) {
 	deleteCalled := false
-	mockRecipeStore := &mocks.MockRecipeStore{
-		GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
-			return models.Recipe{ID: 1, AuthorID: 1}, nil
+	repo := &fakes.RecipeRepository{
+		GetRecipeFunc: func(ctx context.Context, id int) (recipes.Recipe, error) {
+			return recipes.Recipe{ID: 1, AuthorID: 1}, nil
 		},
-		DeleteFunc: func(ctx context.Context, id string) error {
+		DeleteRecipeFunc: func(ctx context.Context, id int) error {
 			deleteCalled = true
 			return nil
 		},
 	}
 
 	h := &Handler{
-		RecipeStore: mockRecipeStore,
+		Recipes: newRecipeService(repo),
 	}
 
 	req := httptest.NewRequest(http.MethodDelete, "/recipes/1/delete", nil)
@@ -463,14 +450,14 @@ func TestDeleteRecipeHandler_DeletesRecipeWhenUserIsAuthor(t *testing.T) {
 }
 
 func TestDeleteRecipeHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T) {
-	mockRecipeStore := &mocks.MockRecipeStore{
-		GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
-			return models.Recipe{ID: 1, AuthorID: 1}, nil
+	repo := &fakes.RecipeRepository{
+		GetRecipeFunc: func(ctx context.Context, id int) (recipes.Recipe, error) {
+			return recipes.Recipe{ID: 1, AuthorID: 1}, nil
 		},
 	}
 
 	h := &Handler{
-		RecipeStore: mockRecipeStore,
+		Recipes: newRecipeService(repo),
 	}
 
 	req := httptest.NewRequest(http.MethodDelete, "/recipes/1/delete", nil)
@@ -486,7 +473,7 @@ func TestDeleteRecipeHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T) {
 }
 
 func TestDeleteRecipeHandler_ReturnsUnauthorizedWhenNotLoggedIn(t *testing.T) {
-	h := &Handler{}
+	h := &Handler{Accounts: newAccountService(&fakes.AccountRepository{})}
 
 	req := httptest.NewRequest(http.MethodDelete, "/recipes/1/delete", nil)
 	req.SetPathValue("id", "1")
@@ -500,14 +487,12 @@ func TestDeleteRecipeHandler_ReturnsUnauthorizedWhenNotLoggedIn(t *testing.T) {
 }
 
 func TestCommentHTMXHandler_AddsCommentWhenAuthenticated(t *testing.T) {
-	var capturedComment models.Comment
-	mockCommentStore := &mocks.MockCommentStore{
-		SaveFunc: func(ctx context.Context, comment models.Comment) error {
+	var capturedComment recipes.Comment
+	repo := &fakes.RecipeRepository{
+		InsertCommentFunc: func(ctx context.Context, comment recipes.Comment) (recipes.Comment, error) {
 			capturedComment = comment
-			return nil
-		},
-		GetLatestByUserAndRecipeFunc: func(ctx context.Context, userID, recipeID int) (models.Comment, error) {
-			return models.Comment{ID: 1, RecipeID: recipeID, AuthorID: userID, ContentMD: "Test comment"}, nil
+			comment.ID = 1
+			return comment, nil
 		},
 	}
 
@@ -518,8 +503,8 @@ func TestCommentHTMXHandler_AddsCommentWhenAuthenticated(t *testing.T) {
 	}
 
 	h := &Handler{
-		CommentStore: mockCommentStore,
-		Renderer:     mockRenderer,
+		Recipes:  newRecipeService(repo),
+		Renderer: mockRenderer,
 	}
 
 	form := url.Values{}
@@ -547,7 +532,7 @@ func TestCommentHTMXHandler_AddsCommentWhenAuthenticated(t *testing.T) {
 }
 
 func TestCommentHTMXHandler_ReturnsUnauthorizedWhenNotLoggedIn(t *testing.T) {
-	h := &Handler{}
+	h := &Handler{Accounts: newAccountService(&fakes.AccountRepository{})}
 
 	form := url.Values{}
 	form.Set("comment", "Test comment")
@@ -565,7 +550,7 @@ func TestCommentHTMXHandler_ReturnsUnauthorizedWhenNotLoggedIn(t *testing.T) {
 }
 
 func TestCommentHTMXHandler_ReturnsBadRequestWhenCommentEmpty(t *testing.T) {
-	h := &Handler{}
+	h := &Handler{Accounts: newAccountService(&fakes.AccountRepository{})}
 
 	form := url.Values{}
 	form.Set("comment", "")
@@ -584,12 +569,12 @@ func TestCommentHTMXHandler_ReturnsBadRequestWhenCommentEmpty(t *testing.T) {
 }
 
 func TestUpdateCommentHandler_UpdatesCommentWhenUserIsAuthor(t *testing.T) {
-	mockCommentStore := &mocks.MockCommentStore{
-		GetByIDFunc: func(ctx context.Context, commentID int) (models.Comment, error) {
-			return models.Comment{ID: commentID, AuthorID: 1, ContentMD: "Original"}, nil
+	repo := &fakes.RecipeRepository{
+		GetCommentFunc: func(ctx context.Context, commentID int) (recipes.Comment, error) {
+			return recipes.Comment{ID: commentID, AuthorID: 1, ContentMD: "Original"}, nil
 		},
-		UpdateFunc: func(ctx context.Context, commentID int, content string) error {
-			return nil
+		UpdateCommentFunc: func(ctx context.Context, comment recipes.Comment) (recipes.Comment, error) {
+			return comment, nil
 		},
 	}
 
@@ -600,8 +585,8 @@ func TestUpdateCommentHandler_UpdatesCommentWhenUserIsAuthor(t *testing.T) {
 	}
 
 	h := &Handler{
-		CommentStore: mockCommentStore,
-		Renderer:     mockRenderer,
+		Recipes:  newRecipeService(repo),
+		Renderer: mockRenderer,
 	}
 
 	form := url.Values{}
@@ -621,14 +606,14 @@ func TestUpdateCommentHandler_UpdatesCommentWhenUserIsAuthor(t *testing.T) {
 }
 
 func TestUpdateCommentHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T) {
-	mockCommentStore := &mocks.MockCommentStore{
-		GetByIDFunc: func(ctx context.Context, commentID int) (models.Comment, error) {
-			return models.Comment{ID: commentID, AuthorID: 1, ContentMD: "Original"}, nil
+	repo := &fakes.RecipeRepository{
+		GetCommentFunc: func(ctx context.Context, commentID int) (recipes.Comment, error) {
+			return recipes.Comment{ID: commentID, AuthorID: 1, ContentMD: "Original"}, nil
 		},
 	}
 
 	h := &Handler{
-		CommentStore: mockCommentStore,
+		Recipes: newRecipeService(repo),
 	}
 
 	form := url.Values{}
@@ -649,18 +634,18 @@ func TestUpdateCommentHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T) 
 
 func TestDeleteCommentHandler_DeletesCommentWhenUserIsAuthor(t *testing.T) {
 	deleteCalled := false
-	mockCommentStore := &mocks.MockCommentStore{
-		GetByIDFunc: func(ctx context.Context, commentID int) (models.Comment, error) {
-			return models.Comment{ID: commentID, AuthorID: 1}, nil
+	repo := &fakes.RecipeRepository{
+		GetCommentFunc: func(ctx context.Context, commentID int) (recipes.Comment, error) {
+			return recipes.Comment{ID: commentID, AuthorID: 1}, nil
 		},
-		DeleteFunc: func(ctx context.Context, commentID int) error {
+		DeleteCommentFunc: func(ctx context.Context, commentID int) error {
 			deleteCalled = true
 			return nil
 		},
 	}
 
 	h := &Handler{
-		CommentStore: mockCommentStore,
+		Recipes: newRecipeService(repo),
 	}
 
 	req := httptest.NewRequest(http.MethodDelete, "/comments/1", nil)
@@ -680,14 +665,14 @@ func TestDeleteCommentHandler_DeletesCommentWhenUserIsAuthor(t *testing.T) {
 }
 
 func TestDeleteCommentHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T) {
-	mockCommentStore := &mocks.MockCommentStore{
-		GetByIDFunc: func(ctx context.Context, commentID int) (models.Comment, error) {
-			return models.Comment{ID: commentID, AuthorID: 1}, nil
+	repo := &fakes.RecipeRepository{
+		GetCommentFunc: func(ctx context.Context, commentID int) (recipes.Comment, error) {
+			return recipes.Comment{ID: commentID, AuthorID: 1}, nil
 		},
 	}
 
 	h := &Handler{
-		CommentStore: mockCommentStore,
+		Recipes: newRecipeService(repo),
 	}
 
 	req := httptest.NewRequest(http.MethodDelete, "/comments/1", nil)
@@ -703,14 +688,14 @@ func TestDeleteCommentHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T) 
 }
 
 func TestRandomRecipeHandler_RedirectsToRandomRecipe(t *testing.T) {
-	mockRecipeStore := &mocks.MockRecipeStore{
-		GetRandomIDFunc: func(ctx context.Context) (int, error) {
+	repo := &fakes.RecipeRepository{
+		GetRandomRecipeIDFunc: func(ctx context.Context) (int, error) {
 			return 42, nil
 		},
 	}
 
 	h := &Handler{
-		RecipeStore: mockRecipeStore,
+		Recipes: newRecipeService(repo),
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/recipes/random", nil)
@@ -729,15 +714,12 @@ func TestRandomRecipeHandler_RedirectsToRandomRecipe(t *testing.T) {
 }
 
 func TestGetUpdateRecipeHandler_RendersPageWhenUserIsAuthor(t *testing.T) {
-	mockRecipeStore := &mocks.MockRecipeStore{
-		GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
-			return models.Recipe{ID: 1, AuthorID: 1, Title: "My Recipe"}, nil
+	repo := &fakes.RecipeRepository{
+		GetRecipeFunc: func(ctx context.Context, id int) (recipes.Recipe, error) {
+			return recipes.Recipe{ID: 1, AuthorID: 1, Title: "My Recipe"}, nil
 		},
-	}
-
-	mockTagStore := &mocks.MockTagStore{
-		GetByRecipeIDFunc: func(ctx context.Context, recipeID int) ([]models.Tag, error) {
-			return []models.Tag{}, nil
+		GetTagsFunc: func(ctx context.Context, recipeIDs ...int) (map[int][]recipes.Tag, error) {
+			return map[int][]recipes.Tag{1: {}}, nil
 		},
 	}
 
@@ -750,9 +732,8 @@ func TestGetUpdateRecipeHandler_RendersPageWhenUserIsAuthor(t *testing.T) {
 	}
 
 	h := &Handler{
-		RecipeStore: mockRecipeStore,
-		TagStore:    mockTagStore,
-		Renderer:    mockRenderer,
+		Recipes:  newRecipeService(repo),
+		Renderer: mockRenderer,
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/recipes/1/update", nil)
@@ -772,9 +753,9 @@ func TestGetUpdateRecipeHandler_RendersPageWhenUserIsAuthor(t *testing.T) {
 }
 
 func TestGetUpdateRecipeHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T) {
-	mockRecipeStore := &mocks.MockRecipeStore{
-		GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
-			return models.Recipe{ID: 1, AuthorID: 1, Title: "Someone Else's Recipe"}, nil
+	repo := &fakes.RecipeRepository{
+		GetRecipeFunc: func(ctx context.Context, id int) (recipes.Recipe, error) {
+			return recipes.Recipe{ID: 1, AuthorID: 1, Title: "Someone Else's Recipe"}, nil
 		},
 	}
 
@@ -785,8 +766,8 @@ func TestGetUpdateRecipeHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T
 	}
 
 	h := &Handler{
-		RecipeStore: mockRecipeStore,
-		Renderer:    mockRenderer,
+		Recipes:  newRecipeService(repo),
+		Renderer: mockRenderer,
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/recipes/1/update", nil)
@@ -802,14 +783,14 @@ func TestGetUpdateRecipeHandler_ReturnsForbiddenWhenUserIsNotAuthor(t *testing.T
 }
 
 func TestRandomRecipeHandler_RedirectsToListWhenNoRecipes(t *testing.T) {
-	mockRecipeStore := &mocks.MockRecipeStore{
-		GetRandomIDFunc: func(ctx context.Context) (int, error) {
+	repo := &fakes.RecipeRepository{
+		GetRandomRecipeIDFunc: func(ctx context.Context) (int, error) {
 			return 0, errors.New("no recipes")
 		},
 	}
 
 	h := &Handler{
-		RecipeStore: mockRecipeStore,
+		Recipes: newRecipeService(repo),
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/recipes/random", nil)
@@ -828,20 +809,17 @@ func TestRandomRecipeHandler_RedirectsToListWhenNoRecipes(t *testing.T) {
 }
 
 func TestFilterRecipesHTMXHandler_FiltersRecipesBySearchQuery(t *testing.T) {
-	var capturedParams models.FilterParams
-	mockRecipeStore := &mocks.MockRecipeStore{
-		GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error) {
-			capturedParams = params
-			return []models.RecipeListItem{{ID: 1, Title: "Pasta"}}, nil
+	var capturedFilter recipes.Filter
+	repo := &fakes.RecipeRepository{
+		ListRecipesFunc: func(ctx context.Context, filter recipes.Filter) ([]recipes.RecipeListItem, error) {
+			capturedFilter = filter
+			return []recipes.RecipeListItem{{ID: 1, Title: "Pasta"}}, nil
 		},
-		CountFilteredFunc: func(ctx context.Context, params models.FilterParams) (int, error) {
+		CountRecipesFunc: func(ctx context.Context, filter recipes.Filter) (int, error) {
 			return 1, nil
 		},
-	}
-
-	mockTagStore := &mocks.MockTagStore{
-		GetForRecipesFunc: func(ctx context.Context, recipeIDs []int) (map[int][]models.Tag, error) {
-			return map[int][]models.Tag{}, nil
+		GetTagsFunc: func(ctx context.Context, recipeIDs ...int) (map[int][]recipes.Tag, error) {
+			return map[int][]recipes.Tag{}, nil
 		},
 	}
 
@@ -852,9 +830,8 @@ func TestFilterRecipesHTMXHandler_FiltersRecipesBySearchQuery(t *testing.T) {
 	}
 
 	h := &Handler{
-		RecipeStore: mockRecipeStore,
-		TagStore:    mockTagStore,
-		Renderer:    mockRenderer,
+		Recipes:  newRecipeService(repo),
+		Renderer: mockRenderer,
 	}
 
 	form := url.Values{}
@@ -870,26 +847,23 @@ func TestFilterRecipesHTMXHandler_FiltersRecipesBySearchQuery(t *testing.T) {
 		t.Errorf("expected status %d, got %d", http.StatusOK, rec.Code)
 	}
 
-	if capturedParams.Search != "pasta" {
-		t.Errorf("expected search 'pasta', got '%s'", capturedParams.Search)
+	if capturedFilter.Search != "pasta" {
+		t.Errorf("expected search 'pasta', got '%s'", capturedFilter.Search)
 	}
 }
 
 func TestFilterRecipesHTMXHandler_FiltersRecipesByTags(t *testing.T) {
-	var capturedParams models.FilterParams
-	mockRecipeStore := &mocks.MockRecipeStore{
-		GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error) {
-			capturedParams = params
-			return []models.RecipeListItem{}, nil
+	var capturedFilter recipes.Filter
+	repo := &fakes.RecipeRepository{
+		ListRecipesFunc: func(ctx context.Context, filter recipes.Filter) ([]recipes.RecipeListItem, error) {
+			capturedFilter = filter
+			return []recipes.RecipeListItem{}, nil
 		},
-		CountFilteredFunc: func(ctx context.Context, params models.FilterParams) (int, error) {
+		CountRecipesFunc: func(ctx context.Context, filter recipes.Filter) (int, error) {
 			return 0, nil
 		},
-	}
-
-	mockTagStore := &mocks.MockTagStore{
-		GetForRecipesFunc: func(ctx context.Context, recipeIDs []int) (map[int][]models.Tag, error) {
-			return map[int][]models.Tag{}, nil
+		GetTagsFunc: func(ctx context.Context, recipeIDs ...int) (map[int][]recipes.Tag, error) {
+			return map[int][]recipes.Tag{}, nil
 		},
 	}
 
@@ -900,9 +874,8 @@ func TestFilterRecipesHTMXHandler_FiltersRecipesByTags(t *testing.T) {
 	}
 
 	h := &Handler{
-		RecipeStore: mockRecipeStore,
-		TagStore:    mockTagStore,
-		Renderer:    mockRenderer,
+		Recipes:  newRecipeService(repo),
+		Renderer: mockRenderer,
 	}
 
 	form := url.Values{}
@@ -918,26 +891,23 @@ func TestFilterRecipesHTMXHandler_FiltersRecipesByTags(t *testing.T) {
 		t.Errorf("expected status %d, got %d", http.StatusOK, rec.Code)
 	}
 
-	if len(capturedParams.Tags) != 3 {
-		t.Errorf("expected 3 tags, got %d", len(capturedParams.Tags))
+	if len(capturedFilter.Tags) != 3 {
+		t.Errorf("expected 3 tags, got %d", len(capturedFilter.Tags))
 	}
 }
 
 func TestFilterRecipesHTMXHandler_FiltersRecipesByNumericValues(t *testing.T) {
-	var capturedParams models.FilterParams
-	mockRecipeStore := &mocks.MockRecipeStore{
-		GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error) {
-			capturedParams = params
-			return []models.RecipeListItem{}, nil
+	var capturedFilter recipes.Filter
+	repo := &fakes.RecipeRepository{
+		ListRecipesFunc: func(ctx context.Context, filter recipes.Filter) ([]recipes.RecipeListItem, error) {
+			capturedFilter = filter
+			return []recipes.RecipeListItem{}, nil
 		},
-		CountFilteredFunc: func(ctx context.Context, params models.FilterParams) (int, error) {
+		CountRecipesFunc: func(ctx context.Context, filter recipes.Filter) (int, error) {
 			return 0, nil
 		},
-	}
-
-	mockTagStore := &mocks.MockTagStore{
-		GetForRecipesFunc: func(ctx context.Context, recipeIDs []int) (map[int][]models.Tag, error) {
-			return map[int][]models.Tag{}, nil
+		GetTagsFunc: func(ctx context.Context, recipeIDs ...int) (map[int][]recipes.Tag, error) {
+			return map[int][]recipes.Tag{}, nil
 		},
 	}
 
@@ -948,9 +918,8 @@ func TestFilterRecipesHTMXHandler_FiltersRecipesByNumericValues(t *testing.T) {
 	}
 
 	h := &Handler{
-		RecipeStore: mockRecipeStore,
-		TagStore:    mockTagStore,
-		Renderer:    mockRenderer,
+		Recipes:  newRecipeService(repo),
+		Renderer: mockRenderer,
 	}
 
 	form := url.Values{}
@@ -969,34 +938,31 @@ func TestFilterRecipesHTMXHandler_FiltersRecipesByNumericValues(t *testing.T) {
 		t.Errorf("expected status %d, got %d", http.StatusOK, rec.Code)
 	}
 
-	if capturedParams.CaloriesValue != 500 {
-		t.Errorf("expected calories value 500, got %d", capturedParams.CaloriesValue)
+	if capturedFilter.Calories.Value != 500 {
+		t.Errorf("expected calories value 500, got %d", capturedFilter.Calories.Value)
 	}
 
-	if capturedParams.CaloriesOp != "lte" {
-		t.Errorf("expected calories op 'lte', got '%s'", capturedParams.CaloriesOp)
+	if capturedFilter.Calories.Comparison != "lte" {
+		t.Errorf("expected calories op 'lte', got '%s'", capturedFilter.Calories.Comparison)
 	}
 
-	if capturedParams.PrepTimeValue != 30 {
-		t.Errorf("expected prep time value 30, got %d", capturedParams.PrepTimeValue)
+	if capturedFilter.PrepTime.Value != 30 {
+		t.Errorf("expected prep time value 30, got %d", capturedFilter.PrepTime.Value)
 	}
 }
 
 func TestFilterRecipesHTMXHandler_HandlesPagination(t *testing.T) {
-	var capturedParams models.FilterParams
-	mockRecipeStore := &mocks.MockRecipeStore{
-		GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error) {
-			capturedParams = params
-			return []models.RecipeListItem{}, nil
+	var capturedFilter recipes.Filter
+	repo := &fakes.RecipeRepository{
+		ListRecipesFunc: func(ctx context.Context, filter recipes.Filter) ([]recipes.RecipeListItem, error) {
+			capturedFilter = filter
+			return []recipes.RecipeListItem{}, nil
 		},
-		CountFilteredFunc: func(ctx context.Context, params models.FilterParams) (int, error) {
+		CountRecipesFunc: func(ctx context.Context, filter recipes.Filter) (int, error) {
 			return 100, nil
 		},
-	}
-
-	mockTagStore := &mocks.MockTagStore{
-		GetForRecipesFunc: func(ctx context.Context, recipeIDs []int) (map[int][]models.Tag, error) {
-			return map[int][]models.Tag{}, nil
+		GetTagsFunc: func(ctx context.Context, recipeIDs ...int) (map[int][]recipes.Tag, error) {
+			return map[int][]recipes.Tag{}, nil
 		},
 	}
 
@@ -1007,9 +973,8 @@ func TestFilterRecipesHTMXHandler_HandlesPagination(t *testing.T) {
 	}
 
 	h := &Handler{
-		RecipeStore: mockRecipeStore,
-		TagStore:    mockTagStore,
-		Renderer:    mockRenderer,
+		Recipes:  newRecipeService(repo),
+		Renderer: mockRenderer,
 	}
 
 	form := url.Values{}
@@ -1026,12 +991,12 @@ func TestFilterRecipesHTMXHandler_HandlesPagination(t *testing.T) {
 	}
 
 	// page=2 means offset should be (2-1)*20 = 20
-	if capturedParams.Offset != 20 {
-		t.Errorf("expected offset 20, got %d", capturedParams.Offset)
+	if capturedFilter.Offset() != 20 {
+		t.Errorf("expected offset 20, got %d", capturedFilter.Offset())
 	}
 
-	if capturedParams.Limit != models.DefaultPageSize {
-		t.Errorf("expected limit %d, got %d", models.DefaultPageSize, capturedParams.Limit)
+	if capturedFilter.PageSize != accounts.DefaultPageSize {
+		t.Errorf("expected limit %d, got %d", accounts.DefaultPageSize, capturedFilter.PageSize)
 	}
 }
 
@@ -1047,31 +1012,22 @@ func TestFilterRecipesHTMXHandler_SetsViewModeWhenValidParamProvided(t *testing.
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			mockRecipeStore := &mocks.MockRecipeStore{
-				GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error) {
-					return []models.RecipeListItem{}, nil
+			repo := &fakes.RecipeRepository{
+				ListRecipesFunc: func(ctx context.Context, filter recipes.Filter) ([]recipes.RecipeListItem, error) {
+					return []recipes.RecipeListItem{}, nil
 				},
-				CountFilteredFunc: func(ctx context.Context, params models.FilterParams) (int, error) {
+				CountRecipesFunc: func(ctx context.Context, filter recipes.Filter) (int, error) {
 					return 0, nil
 				},
-			}
-
-			mockTagStore := &mocks.MockTagStore{
-				GetForRecipesFunc: func(ctx context.Context, recipeIDs []int) (map[int][]models.Tag, error) {
-					return map[int][]models.Tag{}, nil
+				GetTagsFunc: func(ctx context.Context, recipeIDs ...int) (map[int][]recipes.Tag, error) {
+					return map[int][]recipes.Tag{}, nil
 				},
 			}
 
 			var capturedViewMode string
 			mockRenderer := &tmocks.MockRenderer{
 				RenderFragmentFunc: func(w http.ResponseWriter, name string, data any) {
-					if d, ok := data.(struct {
-						Recipes     []models.RecipeListItem
-						IsLoggedIn  bool
-						CurrentUser *auth.User
-						ViewMode    string
-						PaginationData
-					}); ok {
+					if d, ok := data.(recipeListData); ok {
 						capturedViewMode = d.ViewMode
 					}
 					w.WriteHeader(http.StatusOK)
@@ -1079,9 +1035,8 @@ func TestFilterRecipesHTMXHandler_SetsViewModeWhenValidParamProvided(t *testing.
 			}
 
 			h := &Handler{
-				RecipeStore: mockRecipeStore,
-				TagStore:    mockTagStore,
-				Renderer:    mockRenderer,
+				Recipes:  newRecipeService(repo),
+				Renderer: mockRenderer,
 			}
 
 			form := url.Values{}
@@ -1116,31 +1071,22 @@ func TestFilterRecipesHTMXHandler_UsesDefaultViewModeWhenInvalidParamProvided(t 
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			mockRecipeStore := &mocks.MockRecipeStore{
-				GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error) {
-					return []models.RecipeListItem{}, nil
+			repo := &fakes.RecipeRepository{
+				ListRecipesFunc: func(ctx context.Context, filter recipes.Filter) ([]recipes.RecipeListItem, error) {
+					return []recipes.RecipeListItem{}, nil
 				},
-				CountFilteredFunc: func(ctx context.Context, params models.FilterParams) (int, error) {
+				CountRecipesFunc: func(ctx context.Context, filter recipes.Filter) (int, error) {
 					return 0, nil
 				},
-			}
-
-			mockTagStore := &mocks.MockTagStore{
-				GetForRecipesFunc: func(ctx context.Context, recipeIDs []int) (map[int][]models.Tag, error) {
-					return map[int][]models.Tag{}, nil
+				GetTagsFunc: func(ctx context.Context, recipeIDs ...int) (map[int][]recipes.Tag, error) {
+					return map[int][]recipes.Tag{}, nil
 				},
 			}
 
 			var capturedViewMode string
 			mockRenderer := &tmocks.MockRenderer{
 				RenderFragmentFunc: func(w http.ResponseWriter, name string, data any) {
-					if d, ok := data.(struct {
-						Recipes     []models.RecipeListItem
-						IsLoggedIn  bool
-						CurrentUser *auth.User
-						ViewMode    string
-						PaginationData
-					}); ok {
+					if d, ok := data.(recipeListData); ok {
 						capturedViewMode = d.ViewMode
 					}
 					w.WriteHeader(http.StatusOK)
@@ -1148,9 +1094,8 @@ func TestFilterRecipesHTMXHandler_UsesDefaultViewModeWhenInvalidParamProvided(t 
 			}
 
 			h := &Handler{
-				RecipeStore: mockRecipeStore,
-				TagStore:    mockTagStore,
-				Renderer:    mockRenderer,
+				Recipes:  newRecipeService(repo),
+				Renderer: mockRenderer,
 			}
 
 			form := url.Values{}
@@ -1168,32 +1113,26 @@ func TestFilterRecipesHTMXHandler_UsesDefaultViewModeWhenInvalidParamProvided(t 
 				t.Errorf("expected status %d, got %d", http.StatusOK, rec.Code)
 			}
 
-			if capturedViewMode != models.DefaultViewMode {
-				t.Errorf("expected default view mode '%s', got '%s'", models.DefaultViewMode, capturedViewMode)
+			if capturedViewMode != accounts.DefaultViewMode {
+				t.Errorf("expected default view mode '%s', got '%s'", accounts.DefaultViewMode, capturedViewMode)
 			}
 		})
 	}
 }
 
 func TestFilterRecipesHTMXHandler_PersistsViewModeForLoggedInUser(t *testing.T) {
-	mockRecipeStore := &mocks.MockRecipeStore{
-		GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error) {
-			return []models.RecipeListItem{}, nil
+	repo := &fakes.RecipeRepository{
+		ListRecipesFunc: func(ctx context.Context, filter recipes.Filter) ([]recipes.RecipeListItem, error) {
+			return []recipes.RecipeListItem{}, nil
 		},
-		CountFilteredFunc: func(ctx context.Context, params models.FilterParams) (int, error) {
+		CountRecipesFunc: func(ctx context.Context, filter recipes.Filter) (int, error) {
 			return 0, nil
 		},
-	}
-
-	mockTagStore := &mocks.MockTagStore{
-		GetForRecipesFunc: func(ctx context.Context, recipeIDs []int) (map[int][]models.Tag, error) {
-			return map[int][]models.Tag{}, nil
+		GetTagsFunc: func(ctx context.Context, recipeIDs ...int) (map[int][]recipes.Tag, error) {
+			return map[int][]recipes.Tag{}, nil
 		},
-	}
-
-	mockUserTagStore := &mocks.MockUserTagStore{
-		GetForRecipesFunc: func(ctx context.Context, userID int, recipeIDs []int) (map[int][]models.UserTag, error) {
-			return map[int][]models.UserTag{}, nil
+		GetUserTagsFunc: func(ctx context.Context, userID int, recipeIDs ...int) (map[int][]recipes.UserTag, error) {
+			return map[int][]recipes.UserTag{}, nil
 		},
 	}
 
@@ -1205,9 +1144,9 @@ func TestFilterRecipesHTMXHandler_PersistsViewModeForLoggedInUser(t *testing.T) 
 
 	var savedUserID int
 	var savedViewMode string
-	mockPrefsStore := &MockUserPreferencesStore{
-		GetFunc: func(ctx context.Context, userID int) (*models.UserPreferences, error) {
-			return &models.UserPreferences{PageSize: models.DefaultPageSize}, nil
+	accountRepo := &fakes.AccountRepository{
+		GetPreferencesFunc: func(ctx context.Context, userID int) (accounts.Preferences, error) {
+			return accounts.Preferences{PageSize: accounts.DefaultPageSize}, nil
 		},
 		SetViewModeFunc: func(ctx context.Context, userID int, viewMode string) error {
 			savedUserID = userID
@@ -1217,11 +1156,9 @@ func TestFilterRecipesHTMXHandler_PersistsViewModeForLoggedInUser(t *testing.T) 
 	}
 
 	h := &Handler{
-		RecipeStore:          mockRecipeStore,
-		TagStore:             mockTagStore,
-		UserTagStore:         mockUserTagStore,
-		Renderer:             mockRenderer,
-		UserPreferencesStore: mockPrefsStore,
+		Recipes:  newRecipeService(repo),
+		Renderer: mockRenderer,
+		Accounts: newAccountService(accountRepo),
 	}
 
 	form := url.Values{}
@@ -1248,37 +1185,25 @@ func TestFilterRecipesHTMXHandler_PersistsViewModeForLoggedInUser(t *testing.T) 
 }
 
 func TestFilterRecipesHTMXHandler_UsesStoredPreferenceWhenNoViewModeParam(t *testing.T) {
-	mockRecipeStore := &mocks.MockRecipeStore{
-		GetFilteredFunc: func(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error) {
-			return []models.RecipeListItem{}, nil
+	repo := &fakes.RecipeRepository{
+		ListRecipesFunc: func(ctx context.Context, filter recipes.Filter) ([]recipes.RecipeListItem, error) {
+			return []recipes.RecipeListItem{}, nil
 		},
-		CountFilteredFunc: func(ctx context.Context, params models.FilterParams) (int, error) {
+		CountRecipesFunc: func(ctx context.Context, filter recipes.Filter) (int, error) {
 			return 0, nil
 		},
-	}
-
-	mockTagStore := &mocks.MockTagStore{
-		GetForRecipesFunc: func(ctx context.Context, recipeIDs []int) (map[int][]models.Tag, error) {
-			return map[int][]models.Tag{}, nil
+		GetTagsFunc: func(ctx context.Context, recipeIDs ...int) (map[int][]recipes.Tag, error) {
+			return map[int][]recipes.Tag{}, nil
 		},
-	}
-
-	mockUserTagStore := &mocks.MockUserTagStore{
-		GetForRecipesFunc: func(ctx context.Context, userID int, recipeIDs []int) (map[int][]models.UserTag, error) {
-			return map[int][]models.UserTag{}, nil
+		GetUserTagsFunc: func(ctx context.Context, userID int, recipeIDs ...int) (map[int][]recipes.UserTag, error) {
+			return map[int][]recipes.UserTag{}, nil
 		},
 	}
 
 	var capturedViewMode string
 	mockRenderer := &tmocks.MockRenderer{
 		RenderFragmentFunc: func(w http.ResponseWriter, name string, data any) {
-			if d, ok := data.(struct {
-				Recipes     []models.RecipeListItem
-				IsLoggedIn  bool
-				CurrentUser *auth.User
-				ViewMode    string
-				PaginationData
-			}); ok {
+			if d, ok := data.(recipeListData); ok {
 				capturedViewMode = d.ViewMode
 			}
 			w.WriteHeader(http.StatusOK)
@@ -1286,10 +1211,8 @@ func TestFilterRecipesHTMXHandler_UsesStoredPreferenceWhenNoViewModeParam(t *tes
 	}
 
 	h := &Handler{
-		RecipeStore:  mockRecipeStore,
-		TagStore:     mockTagStore,
-		UserTagStore: mockUserTagStore,
-		Renderer:     mockRenderer,
+		Recipes:  newRecipeService(repo),
+		Renderer: mockRenderer,
 	}
 
 	form := url.Values{}
@@ -1297,7 +1220,7 @@ func TestFilterRecipesHTMXHandler_UsesStoredPreferenceWhenNoViewModeParam(t *tes
 
 	req := httptest.NewRequest(http.MethodPost, "/recipes/filter", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	userInfo := &auth.UserInfo{IsLoggedIn: true, UserID: 1, ViewMode: models.ViewModeList}
+	userInfo := &auth.UserInfo{IsLoggedIn: true, UserID: 1, ViewMode: accounts.ViewModeList}
 	req = req.WithContext(auth.ContextWithUserInfo(req.Context(), userInfo))
 	rec := httptest.NewRecorder()
 
@@ -1324,7 +1247,7 @@ func TestSetViewModeHandler_ReturnsOKWhenValidMode(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var savedViewMode string
-			mockPrefsStore := &MockUserPreferencesStore{
+			accountRepo := &fakes.AccountRepository{
 				SetViewModeFunc: func(ctx context.Context, userID int, viewMode string) error {
 					savedViewMode = viewMode
 					return nil
@@ -1332,7 +1255,7 @@ func TestSetViewModeHandler_ReturnsOKWhenValidMode(t *testing.T) {
 			}
 
 			h := &Handler{
-				UserPreferencesStore: mockPrefsStore,
+				Accounts: newAccountService(accountRepo),
 			}
 
 			form := url.Values{}
@@ -1369,7 +1292,7 @@ func TestSetViewModeHandler_ReturnsBadRequestWhenInvalidMode(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			setViewModeCalled := false
-			mockPrefsStore := &MockUserPreferencesStore{
+			accountRepo := &fakes.AccountRepository{
 				SetViewModeFunc: func(ctx context.Context, userID int, viewMode string) error {
 					setViewModeCalled = true
 					return nil
@@ -1377,7 +1300,7 @@ func TestSetViewModeHandler_ReturnsBadRequestWhenInvalidMode(t *testing.T) {
 			}
 
 			h := &Handler{
-				UserPreferencesStore: mockPrefsStore,
+				Accounts: newAccountService(accountRepo),
 			}
 
 			form := url.Values{}
@@ -1403,7 +1326,7 @@ func TestSetViewModeHandler_ReturnsBadRequestWhenInvalidMode(t *testing.T) {
 
 func TestSetViewModeHandler_ReturnsUnauthorizedWhenNotLoggedIn(t *testing.T) {
 	setViewModeCalled := false
-	mockPrefsStore := &MockUserPreferencesStore{
+	accountRepo := &fakes.AccountRepository{
 		SetViewModeFunc: func(ctx context.Context, userID int, viewMode string) error {
 			setViewModeCalled = true
 			return nil
@@ -1411,7 +1334,7 @@ func TestSetViewModeHandler_ReturnsUnauthorizedWhenNotLoggedIn(t *testing.T) {
 	}
 
 	h := &Handler{
-		UserPreferencesStore: mockPrefsStore,
+		Accounts: newAccountService(accountRepo),
 	}
 
 	form := url.Values{}
@@ -1429,5 +1352,224 @@ func TestSetViewModeHandler_ReturnsUnauthorizedWhenNotLoggedIn(t *testing.T) {
 
 	if setViewModeCalled {
 		t.Error("SetViewMode should not be called when user is not logged in")
+	}
+}
+
+func postRecipeForm(t *testing.T, handle http.HandlerFunc, fields map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	for name, value := range fields {
+		writer.WriteField(name, value)
+	}
+	writer.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/recipes/1/update", body)
+	req.SetPathValue("id", "1")
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	rec := httptest.NewRecorder()
+	handle(rec, withUser(req, 1, "testuser"))
+	return rec
+}
+
+func TestPostRecipeForm_ShowsFormWithMessageAndEnteredValuesWhenInputIsInvalid(t *testing.T) {
+	h := &Handler{
+		Recipes: newRecipeService(&fakes.RecipeRepository{
+			GetRecipeFunc: func(ctx context.Context, id int) (recipes.Recipe, error) {
+				return recipes.Recipe{ID: 1, AuthorID: 1, Title: "Stored title", ImageUpdatedAt: &imageUpdatedAt}, nil
+			},
+			InsertRecipeFunc: func(ctx context.Context, recipe recipes.Recipe) (int, error) {
+				t.Error("expected the recipe not to be created")
+				return 0, nil
+			},
+			UpdateRecipeFunc: func(ctx context.Context, recipe recipes.Recipe) error {
+				t.Error("expected the recipe not to be updated")
+				return nil
+			},
+		}),
+		Renderer: templates.NewRenderer(templates.Templates),
+	}
+	valid := map[string]string{
+		"title": "Entered title", "description": "Entered description", "ingredients": "- entered flour",
+		"instructions": "Entered instructions", "source": "Entered source", "tags": "entered,tags",
+		"preptime": "15", "cooktime": "25", "calories": "350", "cropped_image_data": "data:image/png;base64,SGVsbG8=",
+	}
+	tests := []struct{ field, value, wantMessage string }{
+		{"title", " ", "Title is required."},
+		{"ingredients", "", "Ingredients are required."},
+		{"instructions", " ", "Instructions are required."},
+		{"preptime", "-5", "Prep time cannot be negative."},
+		{"cooktime", "-5", "Cook time cannot be negative."},
+		{"calories", "-5", "Calories cannot be negative."},
+	}
+
+	for page, handle := range map[string]http.HandlerFunc{"create": h.PostCreateRecipeHandler, "update": h.PostUpdateRecipeHandler} {
+		for _, tt := range tests {
+			t.Run(page+" with invalid "+tt.field, func(t *testing.T) {
+				fields := maps.Clone(valid)
+				fields[tt.field] = tt.value
+
+				rec := postRecipeForm(t, handle, fields)
+
+				if rec.Code != http.StatusBadRequest {
+					t.Errorf("expected status %d, got %d", http.StatusBadRequest, rec.Code)
+				}
+				html := rec.Body.String()
+				if !strings.Contains(html, `<div class="error">`+tt.wantMessage+`</div>`) {
+					t.Errorf("expected the message %q", tt.wantMessage)
+				}
+				for name, value := range fields {
+					if strings.TrimSpace(value) != "" && !strings.Contains(html, value) {
+						t.Errorf("expected the entered %s %q to be kept", name, value)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestListRecipesHandler_IgnoresUnknownComparison(t *testing.T) {
+	var capturedFilter recipes.Filter
+	h := &Handler{
+		Recipes: newRecipeService(&fakes.RecipeRepository{
+			ListRecipesFunc: func(ctx context.Context, filter recipes.Filter) ([]recipes.RecipeListItem, error) {
+				capturedFilter = filter
+				return nil, nil
+			},
+		}),
+		Renderer: templates.NewRenderer(templates.Templates),
+	}
+
+	query := "calories_op=foo&calories_value=500&prep_time_op=lt&prep_time_value=30"
+	rec := httptest.NewRecorder()
+	h.ListRecipesHandler(rec, httptest.NewRequest(http.MethodGet, "/recipes?"+query, nil))
+	if rec.Code != http.StatusOK || capturedFilter.Calories.IsSet() || !capturedFilter.PrepTime.IsSet() {
+		t.Errorf("expected only the known comparison to be used, got status %d and %+v", rec.Code, capturedFilter)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/recipes/filter", strings.NewReader(query))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec = httptest.NewRecorder()
+	h.FilterRecipesHTMXHandler(rec, req)
+	if rec.Code != http.StatusOK || capturedFilter.Calories.IsSet() || !capturedFilter.PrepTime.IsSet() {
+		t.Errorf("expected only the known comparison to be used, got status %d and %+v", rec.Code, capturedFilter)
+	}
+	if got, want := rec.Header().Get("HX-Replace-Url"), "/recipes?prep_time_op=lt&prep_time_value=30"; got != want {
+		t.Errorf("expected URL %q, got %q", want, got)
+	}
+}
+
+func TestSetPageSizeHandler_OnlySavesAllowedPageSizes(t *testing.T) {
+	tests := map[string]struct {
+		wantStatus, wantSaved int
+	}{
+		"10":  {http.StatusOK, 10},
+		"100": {http.StatusOK, 100},
+		"9":   {http.StatusBadRequest, 0},
+		"101": {http.StatusBadRequest, 0},
+		"-20": {http.StatusBadRequest, 0},
+		"abc": {http.StatusBadRequest, 0},
+		"":    {http.StatusBadRequest, 0},
+	}
+	for value, tt := range tests {
+		t.Run(value, func(t *testing.T) {
+			saved := 0
+			h := &Handler{Accounts: newAccountService(&fakes.AccountRepository{
+				SetPageSizeFunc: func(ctx context.Context, userID, pageSize int) error {
+					saved = pageSize
+					return nil
+				},
+			})}
+			form := url.Values{"page_size": {value}}
+			req := httptest.NewRequest(http.MethodPost, "/api/preferences/page-size", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			rec := httptest.NewRecorder()
+
+			h.SetPageSizeHandler(rec, withUser(req, 1, "testuser"))
+
+			if rec.Code != tt.wantStatus || saved != tt.wantSaved {
+				t.Errorf("expected status %d and page size %d, got %d and %d", tt.wantStatus, tt.wantSaved, rec.Code, saved)
+			}
+		})
+	}
+}
+
+func TestUpdateCommentHandler_DoesNotNameAdminAsAuthorOfOrphanedComment(t *testing.T) {
+	var got CommentTemplateData
+	h := &Handler{
+		Recipes: newRecipeService(&fakes.RecipeRepository{
+			GetCommentFunc: func(_ context.Context, commentID int) (recipes.Comment, error) {
+				return recipes.Comment{ID: commentID}, nil
+			},
+			UpdateCommentFunc: func(_ context.Context, comment recipes.Comment) (recipes.Comment, error) {
+				return comment, nil
+			},
+		}),
+		Renderer: &tmocks.MockRenderer{
+			RenderFragmentFunc: func(_ http.ResponseWriter, _ string, data any) { got = data.(CommentTemplateData) },
+		},
+	}
+	req := httptest.NewRequest(http.MethodPut, "/comments/1", strings.NewReader("comment=Updated"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.SetPathValue("id", "1")
+	req = req.WithContext(auth.ContextWithUserInfo(req.Context(), &auth.UserInfo{IsLoggedIn: true, IsAdmin: true, UserID: 9, Username: "admin"}))
+
+	h.UpdateCommentHandler(httptest.NewRecorder(), req)
+
+	if got.Username != "Deleted user" || got.ContentMD != "Updated" {
+		t.Errorf("expected the updated comment of a deleted user, got %+v", got)
+	}
+}
+
+func TestPostUpdateRecipeHandler_RemovesImageWhenChecked(t *testing.T) {
+	removed := 0
+	h := &Handler{
+		Recipes: newRecipeService(&fakes.RecipeRepository{
+			GetRecipeFunc: func(ctx context.Context, id int) (recipes.Recipe, error) {
+				return recipes.Recipe{ID: 1, AuthorID: 1, Title: "Stored title", ImageUpdatedAt: &imageUpdatedAt}, nil
+			},
+			DeleteImageFunc: func(ctx context.Context, recipeID int) error {
+				removed = recipeID
+				return nil
+			},
+		}),
+		Renderer: templates.NewRenderer(templates.Templates),
+	}
+	fields := map[string]string{"title": "", "ingredients": "- flour", "instructions": "Bake", "remove_image": "1"}
+
+	rec := postRecipeForm(t, h.PostUpdateRecipeHandler, fields)
+	if rec.Code != http.StatusBadRequest || removed != 0 {
+		t.Fatalf("expected the form to be rejected without removing the image, got status %d", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `name="remove_image" value="1" checked>`) {
+		t.Error("expected the checkbox to stay checked")
+	}
+
+	fields["title"] = "Entered title"
+	rec = postRecipeForm(t, h.PostUpdateRecipeHandler, fields)
+	if rec.Code != http.StatusSeeOther || removed != 1 {
+		t.Errorf("expected the image of recipe 1 to be removed, got status %d and recipe %d", rec.Code, removed)
+	}
+}
+
+func TestViewRecipeHandler_ReturnsServerErrorWhenDatabaseFails(t *testing.T) {
+	statusCode, message := 0, ""
+	h := &Handler{
+		Recipes: newRecipeService(&fakes.RecipeRepository{
+			GetRecipeFunc: func(ctx context.Context, id int) (recipes.Recipe, error) {
+				return recipes.Recipe{}, errors.New("connection lost")
+			},
+		}),
+		Renderer: &tmocks.MockRenderer{RenderErrorFunc: func(_ http.ResponseWriter, _ *http.Request, code int, text string) {
+			statusCode, message = code, text
+		}},
+	}
+	req := httptest.NewRequest(http.MethodGet, "/recipes/1", nil)
+	req.SetPathValue("id", "1")
+
+	h.ViewRecipeHandler(httptest.NewRecorder(), req)
+
+	if statusCode != http.StatusInternalServerError || message != auth.FailureMessage {
+		t.Errorf("expected 500 with %q, got %d with %q", auth.FailureMessage, statusCode, message)
 	}
 }

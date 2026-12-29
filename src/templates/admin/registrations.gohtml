@@ -150,7 +150,7 @@
                             <span class="status-badge {{.Status}}">{{.Status}}</span>
                         </td>
                         <td data-label="Actions" class="action-buttons-cell">
-                            {{if eq .Status "pending"}}
+                            {{if .IsPending}}
                             <form method="POST" action="/admin/registrations/{{.ID}}/approve" class="inline-form">
                                 <button type="submit" class="btn primary">Approve</button>
                             </form>

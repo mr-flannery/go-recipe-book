@@ -3,16 +3,15 @@ package handlers
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/mr-flannery/go-recipe-book/src/domain"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
-	"github.com/mr-flannery/go-recipe-book/src/models"
-	"github.com/mr-flannery/go-recipe-book/src/utils"
+	"github.com/mr-flannery/go-recipe-book/src/templates"
 )
 
 // RecipeImageHandler is public, like the recipe page itself.
@@ -27,16 +26,16 @@ func (h *Handler) RecipeImageHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	logging.Add(ctx, "recipe.id", recipeID)
 
-	loadImage := h.RecipeStore.GetImage
+	loadImage := h.Recipes.GetImage
 	size := r.URL.Query().Get("size")
-	if size == models.ImageSizeThumbnail {
-		loadImage = h.RecipeStore.GetThumbnail
+	if size == templates.ImageSizeThumbnail {
+		loadImage = h.Recipes.GetThumbnail
 	} else {
 		size = "full"
 	}
 
 	if ifNoneMatch := r.Header.Get("If-None-Match"); ifNoneMatch != "" {
-		updatedAt, err := h.RecipeStore.GetImageUpdatedAt(ctx, recipeID)
+		updatedAt, err := h.Recipes.GetImageUpdatedAt(ctx, recipeID)
 		if err != nil {
 			respondImageError(ctx, w, err)
 			return
@@ -54,21 +53,14 @@ func (h *Handler) RecipeImageHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	contentType, ok := utils.DetectImageContentType(image.Data)
-	if !ok {
-		logging.Add(ctx, "error", "stored image has an unsupported format")
-		http.Error(w, "Image not found", http.StatusNotFound)
-		return
-	}
-
 	setImageCacheHeaders(w, r, image.UpdatedAt, imageETag(image.UpdatedAt, size))
-	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Type", image.ContentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(image.Data))
 }
 
 func respondImageError(ctx context.Context, w http.ResponseWriter, err error) {
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, domain.ErrNotFound) {
 		http.Error(w, "Image not found", http.StatusNotFound)
 		return
 	}
@@ -80,7 +72,7 @@ func respondImageError(ctx context.Context, w http.ResponseWriter, err error) {
 }
 
 func imageETag(updatedAt time.Time, size string) string {
-	return `"` + models.ImageVersion(updatedAt) + "-" + size + `"`
+	return `"` + templates.ImageVersion(updatedAt) + "-" + size + `"`
 }
 
 func etagMatches(ifNoneMatch, etag string) bool {
@@ -97,7 +89,7 @@ func etagMatches(ifNoneMatch, etag string) bool {
 // names the version being served. Any other URL could show a replaced image.
 func setImageCacheHeaders(w http.ResponseWriter, r *http.Request, updatedAt time.Time, etag string) {
 	cacheControl := "private, no-cache"
-	if r.URL.Query().Get("v") == models.ImageVersion(updatedAt) {
+	if r.URL.Query().Get("v") == templates.ImageVersion(updatedAt) {
 		cacheControl = "private, max-age=31536000, immutable"
 	}
 	w.Header().Set("Cache-Control", cacheControl)

@@ -20,7 +20,7 @@ Tests that require a PostgreSQL database. These use [testcontainers-go](https://
 
 **Run integration tests:**
 ```bash
-go test ./src/store/postgres/... -v -count=1
+go test ./src/adapters/postgres/... -v -count=1
 ```
 
 ### All Tests
@@ -33,23 +33,22 @@ go test ./... -count=1
 
 ```
 src/
-├── auth/
-│   └── *_test.go           # Auth utility unit tests
-├── config/
-│   └── config_test.go      # Configuration parsing tests
-├── handlers/
-│   ├── auth_test.go        # Auth handler tests (~30 tests)
-│   └── recipe_test.go      # Recipe handler tests (~25 tests)
-├── store/postgres/
-│   ├── auth_test.go        # Auth store integration tests (~25 tests)
-│   ├── comment_test.go     # Comment store integration tests (~8 tests)
-│   ├── recipe_test.go      # Recipe store integration tests (~12 tests)
-│   ├── tag_test.go         # Tag store integration tests (~12 tests)
-│   ├── user_tag_test.go    # User tag store integration tests (~10 tests)
-│   └── user_test.go        # User store integration tests (~2 tests)
-└── testutil/
-    └── database.go         # Test database helper with seed functions
+├── architecture_test.go    # Which packages may import what
+├── recipes/, accounts/, extraction/
+│   └── *_test.go           # Business rules, with fakes instead of a database
+├── handlers/, auth/
+│   └── *_test.go           # HTTP: parsing, status codes, rendering
+├── templates/
+│   └── *_test.go           # Rendered pages
+├── adapters/
+│   ├── postgres/           # Integration tests of the SQL
+│   ├── fakes/              # Fakes of the ports, used by the tests above
+│   └── .../                # Tests of the other adapters
+├── db/                     # Integration tests of the connection and migrations
+└── testutil/               # Test database with seed functions, test images
 ```
+
+`recipes/` also has a few integration tests of use cases that depend on transactions.
 
 ## Test Utilities
 
@@ -57,10 +56,11 @@ src/
 
 Provides a `TestDatabase` struct with:
 
-- `SetupTestDatabase(t)` - Creates a PostgreSQL container and runs migrations
-- `Cleanup(t)` - Stops and removes the container
+- `GetTestDatabase(t)` - Returns the database of the package with all tables emptied
 - `TruncateTables(t, tables...)` - Clears specific tables
 - `ResetAllTables(t)` - Clears all tables
+
+All tests of a package share one PostgreSQL container. `TestMain` starts it with `SetupSharedTestDatabase()` and stops it with `TeardownSharedTestDatabase()`.
 
 **Seed helpers:**
 - `SeedUser(t, username, email, passwordHash, isAdmin)` - Creates a test user
@@ -70,13 +70,14 @@ Provides a `TestDatabase` struct with:
 - `SeedUserTag(t, userID, recipeID, name)` - Creates a user-specific tag
 - `SeedComment(t, recipeID, authorID, content)` - Creates a test comment
 - `SeedSession(t, sessionID, userID, expiresAt)` - Creates a test session
+- `SeedPasswordResetToken(t, userID, tokenHash, expiresAt, usedAt)` - Creates a password reset token
 
 ### Skipping Integration Tests
 
-Integration tests should call `testutil.SkipIfShort(t)` at the start to skip when running with `-short`:
+`testutil.GetTestDatabase(t)` skips the test when running with `-short`. Other slow tests should call `testutil.SkipIfShort(t)` at the start:
 
 ```go
-func TestSomething_IntegrationTest(t *testing.T) {
+func TestSomething_BehavesLikeXWhenY(t *testing.T) {
     testutil.SkipIfShort(t)
     // ... test code
 }
@@ -87,54 +88,75 @@ func TestSomething_IntegrationTest(t *testing.T) {
 Tests follow the pattern: `TestThingUnderTest_BehavesLikeXWhenY`
 
 Examples:
-- `TestAuthenticate_ReturnsUserWhenCredentialsAreValid`
+- `TestService_Login_StoresSessionWhenCredentialsAreValid`
 - `TestHashPassword_ReturnsErrorWhenPasswordIsWeak`
-- `TestRecipeStore_GetByID_ReturnsErrorWhenNotFound`
+- `TestAccountRepository_ReturnsErrNotFoundWhenItemDoesNotExist`
+
+## Writing Domain Tests
+
+Business rules are tested without a database. A fake has one function field per method of the port, and only the needed ones have to be set. Lookups return `domain.ErrNotFound` by default:
+
+```go
+func TestService_ExpectedBehavior(t *testing.T) {
+    now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+    service := accounts.NewService(accounts.ServiceDeps{
+        Repo: &fakes.AccountRepository{
+            GetSessionFunc: func(ctx context.Context, id string) (accounts.Session, error) {
+                return accounts.Session{ID: id, UserID: 1, ExpiresAt: now}, nil
+            },
+        },
+        Now: func() time.Time { return now },
+    })
+    // ...
+}
+```
+
+Tests that use the fakes must be in an external package such as `accounts_test`, because the fakes import the domain package.
 
 ## Writing Handler Tests
 
-Handler tests use `httptest` and mock stores:
+Handler tests use `httptest` and a real service on top of a fake repository:
 
 ```go
 func TestHandler_ExpectedBehavior(t *testing.T) {
-    store := &mockStore{}
-    handler := NewHandler(store)
-    
+    h := &Handler{Accounts: newAccountService(&fakes.AccountRepository{ /* ... */ })}
+
     req := httptest.NewRequest("GET", "/path", nil)
     w := httptest.NewRecorder()
-    
-    handler.ServeHTTP(w, req)
-    
+
+    h.SomeHandler(w, req)
+
     if w.Code != http.StatusOK {
         t.Errorf("expected status 200, got %d", w.Code)
     }
 }
 ```
 
+`handlers/testhelpers_test.go` has helpers that create services and logged-in requests.
+
 ## Writing Integration Tests
 
-Integration tests use testcontainers:
-
 ```go
-func TestStore_ExpectedBehavior(t *testing.T) {
-    testutil.SkipIfShort(t)
-    
-    testDB := testutil.SetupTestDatabase(t)
-    defer testDB.Cleanup(t)
-    
-    // Seed test data
+func TestAccountRepository_ExpectedBehavior(t *testing.T) {
+    testDB := testutil.GetTestDatabase(t)
     userID := testDB.SeedUser(t, "testuser", "test@example.com", "hash", false)
-    
-    // Create store and test
-    store := NewStore(testDB.DB)
-    result, err := store.SomeMethod(userID)
-    
-    // Assertions
-    if err != nil {
-        t.Fatalf("unexpected error: %v", err)
-    }
+
+    user, err := NewAccountRepository(testDB.DB).GetUser(context.Background(), userID)
+    // ...
 }
 ```
+
+If a statement implements a business rule, compare it with the rule in the domain, like `TestAccountRepository_SetBasedRules_AgreeWithDomain`.
+
+## Browser Tests
+
+The Playwright tests in `browser-tests/` need the app running on `localhost:8080` with an admin account and relaxed rate limits as in `config.yaml.tmpl`:
+
+```bash
+make test-browser-minimal
+```
+
+They use the libraries in `src/static/npm`, so run `make assets` first if `src/frontend/package.json` has changed.
 
 ## CI/CD
 

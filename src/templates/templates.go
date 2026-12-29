@@ -7,35 +7,40 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/mr-flannery/go-recipe-book/src/accounts"
 	"github.com/mr-flannery/go-recipe-book/src/frontend"
 	"github.com/mr-flannery/go-recipe-book/src/markdown"
-	"github.com/mr-flannery/go-recipe-book/src/models"
+	"github.com/mr-flannery/go-recipe-book/src/recipes"
 	"github.com/mr-flannery/go-recipe-book/src/utils"
 )
 
 var themeStylesheets = map[string]string{
-	models.ThemeEditorial:   "/static/css/editorial.css",
-	models.ThemeNightowl:    "/static/css/nightowl.css",
-	models.ThemeBistro:      "/static/css/bistro.css",
-	models.ThemeSpeakeasy:   "/static/css/speakeasy.css",
-	models.ThemePizzeriaV3:  "/static/css/pizzeria-v3.css",
-	models.ThemePizzeriaV4:  "/static/css/pizzeria-v4.css",
-	models.ThemePizzeriaV8:  "/static/css/pizzeria-v8.css",
-	models.ThemePizzeriaV9:  "/static/css/pizzeria-v9.css",
-	models.ThemePizzeriaV10: "/static/css/pizzeria-v10.css",
+	accounts.ThemeEditorial:   "/static/css/editorial.css",
+	accounts.ThemeNightowl:    "/static/css/nightowl.css",
+	accounts.ThemeBistro:      "/static/css/bistro.css",
+	accounts.ThemeSpeakeasy:   "/static/css/speakeasy.css",
+	accounts.ThemePizzeriaV3:  "/static/css/pizzeria-v3.css",
+	accounts.ThemePizzeriaV4:  "/static/css/pizzeria-v4.css",
+	accounts.ThemePizzeriaV8:  "/static/css/pizzeria-v8.css",
+	accounts.ThemePizzeriaV9:  "/static/css/pizzeria-v9.css",
+	accounts.ThemePizzeriaV10: "/static/css/pizzeria-v10.css",
 }
 
 func stylesheetForTheme(theme string) string {
 	if path, ok := themeStylesheets[theme]; ok {
 		return path
 	}
-	return themeStylesheets[models.DefaultTheme]
+	return themeStylesheets[accounts.DefaultTheme]
 }
 
 var funcMap = template.FuncMap{
-	"stylesheet": stylesheetForTheme,
-	"npmAsset":   frontend.AssetURL,
+	"stylesheet":   stylesheetForTheme,
+	"npmAsset":     frontend.AssetURL,
+	"imageURL":     imageURL,
+	"thumbnailURL": thumbnailURL,
+	"now":          time.Now,
 	"dict": func(values ...any) map[string]any {
 		if len(values)%2 != 0 {
 			panic("dict requires even number of arguments")
@@ -50,7 +55,7 @@ var funcMap = template.FuncMap{
 		}
 		return m
 	},
-	"joinTagNames": func(tags []models.Tag) string {
+	"joinTagNames": func(tags []recipes.Tag) string {
 		names := make([]string, len(tags))
 		for i, t := range tags {
 			names[i] = t.Name

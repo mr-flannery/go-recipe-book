@@ -1,0 +1,83 @@
+package recipes
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+// ErrJobHasRecipe is returned when saving a second recipe for the same extraction job.
+var ErrJobHasRecipe = errors.New("extraction job already has a recipe")
+
+// Repository stores recipes with their images, tags and comments. Lookups of a single thing
+// return domain.ErrNotFound if it does not exist.
+type Repository interface {
+	// Atomically applies everything that is done through tx, or nothing if run returns an error.
+	Atomically(ctx context.Context, run func(tx Repository) error) error
+
+	// InsertRecipe returns ErrJobHasRecipe if recipe.ExtractionJobID already has a recipe.
+	InsertRecipe(ctx context.Context, recipe Recipe) (int, error)
+	// UpdateRecipe stores the texts, numbers and UpdatedAt. In a transaction, it also keeps others
+	// from updating the recipe until the transaction ends.
+	UpdateRecipe(ctx context.Context, recipe Recipe) error
+	// DeleteRecipe fails if the recipe still has comments.
+	DeleteRecipe(ctx context.Context, recipeID int) error
+	GetRecipe(ctx context.Context, recipeID int) (Recipe, error)
+	GetRecipeByExtractionJob(ctx context.Context, jobID int) (Recipe, error)
+	GetRecipesByAuthor(ctx context.Context, authorID int) ([]Recipe, error)
+	// ListRecipes returns the requested page of matching recipes, newest first.
+	ListRecipes(ctx context.Context, filter Filter) ([]RecipeListItem, error)
+	// CountRecipes counts the matching recipes of all pages.
+	CountRecipes(ctx context.Context, filter Filter) (int, error)
+	GetRandomRecipeID(ctx context.Context) (int, error)
+	SearchRecipesByTitle(ctx context.Context, query string, limit int) ([]RecipeSearchResult, error)
+	SearchIngredients(ctx context.Context, query string, limit int) ([]string, error)
+
+	// The image lookups return domain.ErrNotFound for recipes without an image, too.
+	GetImageUpdatedAt(ctx context.Context, recipeID int) (time.Time, error)
+	GetImage(ctx context.Context, recipeID int) (RecipeImage, error)
+	GetThumbnail(ctx context.Context, recipeID int) (Thumbnail, error)
+	SetImage(ctx context.Context, recipeID int, image, thumbnail []byte, updatedAt time.Time) error
+	// DeleteImage also deletes the thumbnail. It does nothing if the recipe has no image.
+	DeleteImage(ctx context.Context, recipeID int) error
+	// SetMissingThumbnail does nothing if the recipe already has a thumbnail, or if its image is
+	// no longer the one from imageUpdatedAt.
+	SetMissingThumbnail(ctx context.Context, recipeID int, thumbnail []byte, imageUpdatedAt time.Time) error
+
+	// GetOrCreateTag must not be called in a transaction: transactions that create the same tags
+	// in different orders would block each other.
+	GetOrCreateTag(ctx context.Context, name string) (Tag, error)
+	SearchTags(ctx context.Context, query string, limit int) ([]Tag, error)
+	// GetTags returns the tags by recipe ID.
+	GetTags(ctx context.Context, recipeIDs ...int) (map[int][]Tag, error)
+	AssignTag(ctx context.Context, recipeID, tagID int) error
+	UnassignTag(ctx context.Context, recipeID, tagID int) error
+	UnassignAllTags(ctx context.Context, recipeID int) error
+
+	GetOrCreateUserTag(ctx context.Context, userID, recipeID int, name string) (UserTag, error)
+	SearchUserTags(ctx context.Context, userID int, query string, limit int) ([]string, error)
+	// GetUserTags returns the user's personal tags by recipe ID.
+	GetUserTags(ctx context.Context, userID int, recipeIDs ...int) (map[int][]UserTag, error)
+	GetAllUserTags(ctx context.Context, userID int) ([]UserTag, error)
+	// DeleteUserTag does nothing if the tag belongs to another user.
+	DeleteUserTag(ctx context.Context, userID, tagID int) error
+
+	// GetComments returns the recipe's comments with their AuthorUsername, newest first.
+	GetComments(ctx context.Context, recipeID int) ([]Comment, error)
+	GetComment(ctx context.Context, commentID int) (Comment, error)
+	GetCommentsByAuthor(ctx context.Context, authorID int) ([]Comment, error)
+	InsertComment(ctx context.Context, comment Comment) (Comment, error)
+	UpdateComment(ctx context.Context, comment Comment) (Comment, error)
+	DeleteComment(ctx context.Context, commentID int) error
+	DeleteCommentsOnRecipe(ctx context.Context, recipeID int) error
+}
+
+type ImageProcessor interface {
+	// DetectContentType returns false for data that is not a supported image.
+	DetectContentType(data []byte) (string, bool)
+	// WithThumbnailGenerator calls use when no other thumbnail is being generated. Loading the
+	// original image in there keeps waiting requests from holding images in memory.
+	WithThumbnailGenerator(ctx context.Context, use func(generate ThumbnailGenerator) error) error
+}
+
+type ThumbnailGenerator func(image []byte) ([]byte, error)

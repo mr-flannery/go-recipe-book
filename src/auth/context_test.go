@@ -2,108 +2,151 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
-	"github.com/mr-flannery/go-recipe-book/src/models"
-	"github.com/mr-flannery/go-recipe-book/src/store"
-	"github.com/mr-flannery/go-recipe-book/src/store/mocks"
+	"github.com/mr-flannery/go-recipe-book/src/accounts"
+	"github.com/mr-flannery/go-recipe-book/src/adapters/fakes"
+	"github.com/mr-flannery/go-recipe-book/src/domain"
 )
 
-func TestUserContextMiddleware_PopulatesContextWhenSessionIsValid(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{
-		GetSessionFunc: func(ctx context.Context, sessionID string) (*store.Session, error) {
-			return &store.Session{ID: sessionID, UserID: 1}, nil
+// repositoryWithSession has one session, "valid-session", of an admin.
+func repositoryWithSession() *fakes.AccountRepository {
+	return &fakes.AccountRepository{
+		GetSessionFunc: func(ctx context.Context, id string) (accounts.Session, error) {
+			if id != "valid-session" {
+				return accounts.Session{}, domain.ErrNotFound
+			}
+			return accounts.Session{ID: id, UserID: 1, ExpiresAt: time.Now().Add(time.Hour)}, nil
 		},
-		GetUserByIDFunc: func(ctx context.Context, userID int) (*store.AuthUser, error) {
-			return &store.AuthUser{
-				ID:       userID,
-				Username: "testuser",
-				Email:    "test@example.com",
-				IsAdmin:  true,
-				IsActive: true,
-			}, nil
+		GetUserFunc: func(ctx context.Context, id int) (accounts.User, error) {
+			return accounts.User{ID: id, Username: "testuser", Email: "test@example.com", IsAdmin: true, IsActive: true}, nil
 		},
-	}
-	mockPrefsStore := &mocks.MockUserPreferencesStore{
-		GetFunc: func(ctx context.Context, userID int) (*models.UserPreferences, error) {
-			return &models.UserPreferences{Theme: models.ThemeEditorial, PageSize: 50, ViewMode: models.ViewModeList}, nil
+		GetPreferencesFunc: func(ctx context.Context, userID int) (accounts.Preferences, error) {
+			return accounts.Preferences{Theme: accounts.ThemeBistro, PageSize: 50, ViewMode: accounts.ViewModeList}, nil
 		},
-	}
-
-	middleware := UserContextMiddleware(mockAuthStore, mockPrefsStore)
-	var capturedUserInfo *UserInfo
-
-	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		capturedUserInfo = GetUserInfoFromContext(r.Context())
-		w.WriteHeader(http.StatusOK)
-	}))
-
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.AddCookie(&http.Cookie{Name: "session", Value: "valid-session"})
-	rec := httptest.NewRecorder()
-
-	handler.ServeHTTP(rec, req)
-
-	if capturedUserInfo == nil {
-		t.Fatal("expected user info in context")
-	}
-	if !capturedUserInfo.IsLoggedIn {
-		t.Error("expected IsLoggedIn to be true")
-	}
-	if !capturedUserInfo.IsAdmin {
-		t.Error("expected IsAdmin to be true")
-	}
-	if capturedUserInfo.Username != "testuser" {
-		t.Errorf("expected username 'testuser', got %s", capturedUserInfo.Username)
-	}
-	if capturedUserInfo.UserID != 1 {
-		t.Errorf("expected UserID 1, got %d", capturedUserInfo.UserID)
-	}
-	if capturedUserInfo.Theme != models.ThemeEditorial {
-		t.Errorf("expected theme '%s', got %s", models.ThemeEditorial, capturedUserInfo.Theme)
-	}
-
-	if capturedUserInfo.PageSize != 50 {
-		t.Errorf("expected page size 50, got %d", capturedUserInfo.PageSize)
-	}
-
-	if capturedUserInfo.ViewMode != models.ViewModeList {
-		t.Errorf("expected view mode '%s', got %s", models.ViewModeList, capturedUserInfo.ViewMode)
 	}
 }
 
-func TestUserContextMiddleware_SetsGuestInfoWhenNoSessionPresent(t *testing.T) {
-	mockAuthStore := &mocks.MockAuthStore{}
-	mockPrefsStore := &mocks.MockUserPreferencesStore{}
-	middleware := UserContextMiddleware(mockAuthStore, mockPrefsStore)
-	var capturedUserInfo *UserInfo
+func newService(repo *fakes.AccountRepository) *accounts.Service {
+	return accounts.NewService(accounts.ServiceDeps{Repo: repo, Now: time.Now})
+}
 
-	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		capturedUserInfo = GetUserInfoFromContext(r.Context())
-		w.WriteHeader(http.StatusOK)
-	}))
+func failOnError(t *testing.T) func(http.ResponseWriter, *http.Request, int, string) {
+	return func(_ http.ResponseWriter, _ *http.Request, statusCode int, message string) {
+		t.Errorf("unexpected error page: %d %s", statusCode, message)
+	}
+}
 
+// userInfoFor returns what handlers see if a request has the given cookies.
+func userInfoFor(t *testing.T, repo *fakes.AccountRepository, cookies ...*http.Cookie) UserInfo {
+	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	rec := httptest.NewRecorder()
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
+	}
+	var captured *UserInfo
+	handler := UserContextMiddleware(newService(repo), NewSessionCookie(true), failOnError(t))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		captured, _ = r.Context().Value(userInfoKey).(*UserInfo)
+	}))
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+	if captured == nil {
+		t.Fatal("expected user info in context")
+	}
+	return *captured
+}
 
-	handler.ServeHTTP(rec, req)
+func TestUserContextMiddleware_PopulatesContextWhenSessionIsValid(t *testing.T) {
+	got := userInfoFor(t, repositoryWithSession(), &http.Cookie{Name: "session", Value: "valid-session"})
 
-	if capturedUserInfo == nil {
-		t.Fatal("expected user info in context even without session")
+	want := UserInfo{
+		IsLoggedIn: true, IsAdmin: true, Username: "testuser", UserID: 1,
+		Theme: accounts.ThemeBistro, PageSize: 50, ViewMode: accounts.ViewModeList,
 	}
-	if capturedUserInfo.IsLoggedIn {
-		t.Error("expected IsLoggedIn to be false")
+	if got != want {
+		t.Errorf("expected %+v, got %+v", want, got)
 	}
-	if capturedUserInfo.IsAdmin {
-		t.Error("expected IsAdmin to be false")
+}
+
+func TestUserContextMiddleware_SetsGuestInfoWhenThereIsNoValidSession(t *testing.T) {
+	guest := UserInfo{Theme: accounts.DefaultTheme}
+
+	if got := userInfoFor(t, repositoryWithSession()); got != guest {
+		t.Errorf("without cookie: expected %+v, got %+v", guest, got)
 	}
-	if capturedUserInfo.Username != "" {
-		t.Errorf("expected empty username, got %s", capturedUserInfo.Username)
+	if got := userInfoFor(t, repositoryWithSession(), &http.Cookie{Name: "session", Value: "invalid-session"}); got != guest {
+		t.Errorf("with invalid session: expected %+v, got %+v", guest, got)
 	}
-	if capturedUserInfo.UserID != 0 {
-		t.Errorf("expected UserID 0, got %d", capturedUserInfo.UserID)
+}
+
+func TestUserContextMiddleware_ShowsErrorWhenSessionCanNotBeChecked(t *testing.T) {
+	repo := repositoryWithSession()
+	repo.GetSessionFunc = func(ctx context.Context, id string) (accounts.Session, error) {
+		return accounts.Session{}, errors.New("database error")
+	}
+	statusCode := 0
+	handler := UserContextMiddleware(newService(repo), NewSessionCookie(true), func(_ http.ResponseWriter, _ *http.Request, code int, _ string) {
+		statusCode = code
+	})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("expected the user not to appear logged out")
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(&http.Cookie{Name: "session", Value: "valid-session"})
+
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+
+	if statusCode != http.StatusInternalServerError {
+		t.Errorf("expected status 500, got %d", statusCode)
+	}
+}
+
+func TestUserContextMiddleware_RenewsCookieOnlyWhenSessionWasExtended(t *testing.T) {
+	for name, tt := range map[string]struct {
+		left       time.Duration
+		wantMaxAge int
+	}{
+		"most of the time left": {left: 5 * time.Hour},
+		"50 minutes left":       {left: 50 * time.Minute, wantMaxAge: 110 * 60},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := repositoryWithSession()
+			repo.GetSessionFunc = func(ctx context.Context, id string) (accounts.Session, error) {
+				return accounts.Session{ID: id, UserID: 1, ExpiresAt: time.Now().Add(tt.left)}, nil
+			}
+			handler := UserContextMiddleware(newService(repo), NewSessionCookie(true), failOnError(t))(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.AddCookie(&http.Cookie{Name: "session", Value: "valid-session"})
+			rec := httptest.NewRecorder()
+
+			handler.ServeHTTP(rec, req)
+
+			cookies := rec.Result().Cookies()
+			if tt.wantMaxAge == 0 {
+				if len(cookies) != 0 {
+					t.Errorf("expected no cookie, got %v", cookies)
+				}
+				return
+			}
+			if len(cookies) != 1 || cookies[0].Value != "valid-session" || cookies[0].MaxAge > tt.wantMaxAge || cookies[0].MaxAge < tt.wantMaxAge-10 {
+				t.Errorf("expected a cookie for %d seconds, got %v", tt.wantMaxAge, cookies)
+			}
+		})
+	}
+}
+
+func TestUserContextMiddleware_UsesDefaultsWhenPreferencesCanNotBeLoaded(t *testing.T) {
+	repo := repositoryWithSession()
+	repo.GetPreferencesFunc = func(ctx context.Context, userID int) (accounts.Preferences, error) {
+		return accounts.Preferences{}, errors.New("database error")
+	}
+
+	got := userInfoFor(t, repo, &http.Cookie{Name: "session", Value: "valid-session"})
+
+	if !got.IsLoggedIn || got.Theme != accounts.DefaultTheme || got.PageSize != accounts.DefaultPageSize || got.ViewMode != accounts.DefaultViewMode {
+		t.Errorf("expected a logged in user with default preferences, got %+v", got)
 	}
 }
 

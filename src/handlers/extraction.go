@@ -1,18 +1,17 @@
 package handlers
 
 import (
+	"context"
+	"errors"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
-	"strings"
 
 	"github.com/mr-flannery/go-recipe-book/src/auth"
+	"github.com/mr-flannery/go-recipe-book/src/domain"
+	"github.com/mr-flannery/go-recipe-book/src/extraction"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
-	"github.com/mr-flannery/go-recipe-book/src/store"
 )
-
-const maxImageSize = 10 * 1024 * 1024 // 10MB
 
 type ExtractPageData struct {
 	UserInfo *auth.UserInfo
@@ -31,318 +30,185 @@ func (h *Handler) GetExtractHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) PostExtractWebsiteHandler(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	userInfo := auth.GetUserInfoFromContext(ctx)
-
 	if err := r.ParseForm(); err != nil {
-		http.Redirect(w, r, "/extract?error=Invalid form data", http.StatusSeeOther)
+		redirectWithError(w, r, "/extract", "Invalid form data")
 		return
 	}
 
-	websiteURL := strings.TrimSpace(r.FormValue("url"))
-	if websiteURL == "" {
-		http.Redirect(w, r, "/extract?error=Please enter a website URL", http.StatusSeeOther)
-		return
-	}
-
-	parsedURL, err := url.Parse(websiteURL)
-	if err != nil || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") {
-		http.Redirect(w, r, "/extract?error=Please enter a valid URL (starting with http:// or https://)", http.StatusSeeOther)
-		return
-	}
-
-	jobID, err := h.ExtractionJobStore.Create(ctx, userInfo.UserID, "website", &websiteURL, nil)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to create extraction job")
-		http.Redirect(w, r, "/extract?error=Failed to create extraction job", http.StatusSeeOther)
-		return
-	}
-
-	logging.AddMany(ctx, map[string]any{
-		"action":   "extraction.submit",
-		"job_id":   jobID,
-		"job_type": "website",
-	})
-
-	http.Redirect(w, r, "/account/jobs/"+strconv.Itoa(jobID), http.StatusSeeOther)
+	jobID, err := h.Extraction.SubmitWebsite(r.Context(), auth.ActorFromContext(r.Context()), r.FormValue("url"))
+	h.redirectToSubmittedJob(w, r, extraction.JobTypeWebsite, jobID, err)
 }
 
 func (h *Handler) PostExtractVideoHandler(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	userInfo := auth.GetUserInfoFromContext(ctx)
-
 	if err := r.ParseForm(); err != nil {
-		http.Redirect(w, r, "/extract?error=Invalid form data", http.StatusSeeOther)
+		redirectWithError(w, r, "/extract", "Invalid form data")
 		return
 	}
 
-	videoURL := strings.TrimSpace(r.FormValue("url"))
-	if videoURL == "" {
-		http.Redirect(w, r, "/extract?error=Please enter a YouTube URL", http.StatusSeeOther)
-		return
-	}
-
-	if !isYouTubeURL(videoURL) {
-		http.Redirect(w, r, "/extract?error=Please enter a valid YouTube URL", http.StatusSeeOther)
-		return
-	}
-
-	jobID, err := h.ExtractionJobStore.Create(ctx, userInfo.UserID, "video", &videoURL, nil)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to create extraction job")
-		http.Redirect(w, r, "/extract?error=Failed to create extraction job", http.StatusSeeOther)
-		return
-	}
-
-	logging.AddMany(ctx, map[string]any{
-		"action":   "extraction.submit",
-		"job_id":   jobID,
-		"job_type": "video",
-	})
-
-	http.Redirect(w, r, "/account/jobs/"+strconv.Itoa(jobID), http.StatusSeeOther)
+	jobID, err := h.Extraction.SubmitVideo(r.Context(), auth.ActorFromContext(r.Context()), r.FormValue("url"))
+	h.redirectToSubmittedJob(w, r, extraction.JobTypeVideo, jobID, err)
 }
 
 func (h *Handler) PostExtractImageHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	userInfo := auth.GetUserInfoFromContext(ctx)
 
-	if err := r.ParseMultipartForm(maxImageSize); err != nil {
-		http.Redirect(w, r, "/extract?error=Image too large (max 10MB)", http.StatusSeeOther)
+	if err := r.ParseMultipartForm(extraction.MaxImageSize); err != nil {
+		redirectWithError(w, r, "/extract", extraction.ErrImageTooLarge.Error())
 		return
 	}
 
 	file, header, err := r.FormFile("image")
 	if err != nil {
-		http.Redirect(w, r, "/extract?error=Please select an image file", http.StatusSeeOther)
+		redirectWithError(w, r, "/extract", "Please select an image file")
 		return
 	}
 	defer file.Close()
 
-	contentType := header.Header.Get("Content-Type")
-	if !isAllowedImageType(contentType) {
-		http.Redirect(w, r, "/extract?error=Please upload a JPEG, PNG, GIF, or WebP image", http.StatusSeeOther)
-		return
-	}
-
-	imageData, err := io.ReadAll(io.LimitReader(file, maxImageSize+1))
+	// One byte more than allowed is enough for the service to reject the image.
+	image, err := io.ReadAll(io.LimitReader(file, extraction.MaxImageSize+1))
 	if err != nil {
-		http.Redirect(w, r, "/extract?error=Failed to read image", http.StatusSeeOther)
+		redirectWithError(w, r, "/extract", "Failed to read image")
 		return
 	}
 
-	if len(imageData) > maxImageSize {
-		http.Redirect(w, r, "/extract?error=Image too large (max 10MB)", http.StatusSeeOther)
-		return
-	}
+	logging.Add(ctx, "image_size", len(image))
+	jobID, err := h.Extraction.SubmitImage(ctx, auth.ActorFromContext(ctx), header.Header.Get("Content-Type"), image)
+	h.redirectToSubmittedJob(w, r, extraction.JobTypeImage, jobID, err)
+}
 
-	jobID, err := h.ExtractionJobStore.Create(ctx, userInfo.UserID, "image", nil, imageData)
+func (h *Handler) redirectToSubmittedJob(w http.ResponseWriter, r *http.Request, jobType extraction.JobType, jobID int, err error) {
+	ctx := r.Context()
 	if err != nil {
-		logging.AddError(ctx, err, "Failed to create extraction job")
-		http.Redirect(w, r, "/extract?error=Failed to create extraction job", http.StatusSeeOther)
+		redirectWithFailure(w, r, "/extract", err, errorMessages{failed: "Failed to create extraction job"})
 		return
 	}
 
 	logging.AddMany(ctx, map[string]any{
-		"action":     "extraction.submit",
-		"job_id":     jobID,
-		"job_type":   "image",
-		"image_size": len(imageData),
+		"action":   "extraction.submit",
+		"job_id":   jobID,
+		"job_type": string(jobType),
 	})
+	http.Redirect(w, r, jobPath(jobID), http.StatusSeeOther)
+}
 
-	http.Redirect(w, r, "/account/jobs/"+strconv.Itoa(jobID), http.StatusSeeOther)
+const jobsPath = "/account/jobs"
+
+func jobPath(jobID int) string {
+	return jobsPath + "/" + strconv.Itoa(jobID)
 }
 
 type JobsListData struct {
-	UserInfo   *auth.UserInfo
-	Jobs       []store.ExtractionJob
-	TotalCount int
-	Page       int
-	PageSize   int
-	TotalPages int
+	UserInfo *auth.UserInfo
+	Jobs     []extraction.Job
+	ListPage
 }
 
 func (h *Handler) GetAccountJobsHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	userInfo := auth.GetUserInfoFromContext(ctx)
+	page := pageFromQuery(r)
+	const pageSize = 20
 
-	page := 1
-	if p := r.URL.Query().Get("page"); p != "" {
-		if parsed, err := strconv.Atoi(p); err == nil && parsed > 0 {
-			page = parsed
-		}
-	}
+	jobs, err := h.Extraction.ListForUser(ctx, auth.ActorFromContext(ctx), page, pageSize)
+	logging.AddError(ctx, err, "Failed to fetch jobs")
 
-	pageSize := 20
-	offset := (page - 1) * pageSize
-
-	jobs, err := h.ExtractionJobStore.GetByUserID(ctx, userInfo.UserID, pageSize, offset)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to fetch jobs")
-		jobs = []store.ExtractionJob{}
-	}
-
-	totalCount, err := h.ExtractionJobStore.CountByUserID(ctx, userInfo.UserID)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to count jobs")
-	}
-
-	totalPages := (totalCount + pageSize - 1) / pageSize
-	if totalPages < 1 {
-		totalPages = 1
-	}
-
-	data := JobsListData{
-		UserInfo:   userInfo,
-		Jobs:       jobs,
-		TotalCount: totalCount,
-		Page:       page,
-		PageSize:   pageSize,
-		TotalPages: totalPages,
-	}
-	h.Renderer.RenderPage(w, "account-jobs.gohtml", data)
+	h.Renderer.RenderPage(w, "account-jobs.gohtml", JobsListData{
+		UserInfo: auth.GetUserInfoFromContext(ctx),
+		Jobs:     jobs.Jobs,
+		ListPage: newListPage(page, pageSize, jobs.Total),
+	})
 }
 
 type JobDetailData struct {
 	UserInfo *auth.UserInfo
-	Job      *store.ExtractionJob
-	Feedback *store.ExtractionFeedback
+	Job      extraction.Job
+	Feedback *extraction.Feedback
 	Error    string
 	Success  string
 }
 
 func (h *Handler) GetAccountJobDetailHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	userInfo := auth.GetUserInfoFromContext(ctx)
 
-	jobIDStr := r.PathValue("id")
-	jobID, err := strconv.Atoi(jobIDStr)
+	jobID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
 		h.Renderer.RenderError(w, r, http.StatusBadRequest, "Invalid job ID")
 		return
 	}
 
-	job, err := h.ExtractionJobStore.GetByID(ctx, jobID)
+	job, err := h.Extraction.Get(ctx, auth.ActorFromContext(ctx), jobID)
 	if err != nil {
-		logging.AddError(ctx, err, "Failed to fetch job")
-		h.Renderer.RenderError(w, r, http.StatusInternalServerError, "Failed to load job")
+		h.renderErrorPage(w, r, err, jobErrors)
 		return
 	}
 
-	if job == nil {
-		h.Renderer.RenderError(w, r, http.StatusNotFound, "Job not found")
-		return
-	}
-
-	if job.UserID != userInfo.UserID && !userInfo.IsAdmin {
-		h.Renderer.RenderError(w, r, http.StatusForbidden, "Access denied")
-		return
-	}
-
-	feedback, _ := h.ExtractionFeedbackStore.GetByJobID(ctx, jobID)
-
-	data := JobDetailData{
-		UserInfo: userInfo,
+	h.Renderer.RenderPage(w, "account-job-detail.gohtml", JobDetailData{
+		UserInfo: auth.GetUserInfoFromContext(ctx),
 		Job:      job,
-		Feedback: feedback,
+		Feedback: h.getJobFeedback(ctx, jobID),
 		Error:    r.URL.Query().Get("error"),
 		Success:  r.URL.Query().Get("success"),
+	})
+}
+
+var jobErrors = errorMessages{notFound: "Job not found", forbidden: "Access denied", failed: "Failed to load job"}
+
+// getJobFeedback returns nil if there is no feedback or it could not be loaded.
+func (h *Handler) getJobFeedback(ctx context.Context, jobID int) *extraction.Feedback {
+	feedback, err := h.Extraction.GetFeedback(ctx, auth.ActorFromContext(ctx), jobID)
+	if err != nil {
+		if !errors.Is(err, domain.ErrNotFound) {
+			logging.AddError(ctx, err, "Failed to fetch feedback")
+		}
+		return nil
 	}
-	h.Renderer.RenderPage(w, "account-job-detail.gohtml", data)
+	return &feedback
 }
 
 func (h *Handler) PostJobFeedbackHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	userInfo := auth.GetUserInfoFromContext(ctx)
 
-	jobIDStr := r.PathValue("id")
-	jobID, err := strconv.Atoi(jobIDStr)
+	jobID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
-		http.Redirect(w, r, "/account/jobs", http.StatusSeeOther)
+		http.Redirect(w, r, jobsPath, http.StatusSeeOther)
 		return
 	}
-
-	job, err := h.ExtractionJobStore.GetByID(ctx, jobID)
-	if err != nil || job == nil {
-		http.Redirect(w, r, "/account/jobs", http.StatusSeeOther)
-		return
-	}
-
-	if job.UserID != userInfo.UserID && !userInfo.IsAdmin {
-		http.Redirect(w, r, "/account/jobs", http.StatusSeeOther)
-		return
-	}
-
 	if err := r.ParseForm(); err != nil {
-		http.Redirect(w, r, "/account/jobs/"+jobIDStr+"?error=Invalid form data", http.StatusSeeOther)
+		redirectWithError(w, r, jobPath(jobID), "Invalid form data")
 		return
 	}
 
-	rating, err := strconv.Atoi(r.FormValue("rating"))
-	if err != nil || rating < 1 || rating > 5 {
-		http.Redirect(w, r, "/account/jobs/"+jobIDStr+"?error=Invalid rating", http.StatusSeeOther)
-		return
+	// The domain rejects 0, which a rating that isn't a number turns into.
+	rating, _ := strconv.Atoi(r.FormValue("rating"))
+	draft := extraction.FeedbackDraft{
+		Rating:  rating,
+		Type:    extraction.FeedbackType(r.FormValue("feedback_type")),
+		Comment: r.FormValue("comment"),
 	}
-
-	feedbackType := r.FormValue("feedback_type")
-	validTypes := map[string]bool{"good": true, "missing_info": true, "inaccurate": true, "other": true}
-	if !validTypes[feedbackType] {
-		http.Redirect(w, r, "/account/jobs/"+jobIDStr+"?error=Invalid feedback type", http.StatusSeeOther)
-		return
-	}
-
-	var comment *string
-	if c := strings.TrimSpace(r.FormValue("comment")); c != "" {
-		comment = &c
-	}
-
-	err = h.ExtractionFeedbackStore.Create(ctx, jobID, userInfo.UserID, rating, feedbackType, comment)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to save feedback")
-		http.Redirect(w, r, "/account/jobs/"+jobIDStr+"?error=Failed to save feedback", http.StatusSeeOther)
+	if err := h.Extraction.GiveFeedback(ctx, auth.ActorFromContext(ctx), jobID, draft); err != nil {
+		redirectAfterFailedJobChange(w, r, jobID, err, "Failed to save feedback")
 		return
 	}
 
 	logging.AddMany(ctx, map[string]any{
 		"action":        "extraction.feedback",
 		"job_id":        jobID,
-		"rating":        rating,
-		"feedback_type": feedbackType,
+		"rating":        draft.Rating,
+		"feedback_type": string(draft.Type),
 	})
-
-	http.Redirect(w, r, "/account/jobs/"+jobIDStr+"?success=Feedback submitted", http.StatusSeeOther)
+	http.Redirect(w, r, jobPath(jobID)+"?success=Feedback submitted", http.StatusSeeOther)
 }
 
 func (h *Handler) PostJobRetryHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	userInfo := auth.GetUserInfoFromContext(ctx)
 
-	jobIDStr := r.PathValue("id")
-	jobID, err := strconv.Atoi(jobIDStr)
+	jobID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
-		http.Redirect(w, r, "/account/jobs", http.StatusSeeOther)
+		http.Redirect(w, r, jobsPath, http.StatusSeeOther)
 		return
 	}
 
-	job, err := h.ExtractionJobStore.GetByID(ctx, jobID)
-	if err != nil || job == nil {
-		http.Redirect(w, r, "/account/jobs", http.StatusSeeOther)
-		return
-	}
-
-	if job.UserID != userInfo.UserID && !userInfo.IsAdmin {
-		http.Redirect(w, r, "/account/jobs", http.StatusSeeOther)
-		return
-	}
-
-	wasReset, err := h.ExtractionJobStore.ResetIfRetryable(ctx, jobID)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to retry job")
-		http.Redirect(w, r, "/account/jobs/"+jobIDStr+"?error=Failed to retry job", http.StatusSeeOther)
-		return
-	}
-	if !wasReset {
-		http.Redirect(w, r, "/account/jobs/"+jobIDStr+"?error=Only failed, stuck, or rate-limited jobs can be retried", http.StatusSeeOther)
+	if err := h.Extraction.Retry(ctx, auth.ActorFromContext(ctx), jobID); err != nil {
+		redirectAfterFailedJobChange(w, r, jobID, err, "Failed to retry job")
 		return
 	}
 
@@ -350,132 +216,50 @@ func (h *Handler) PostJobRetryHandler(w http.ResponseWriter, r *http.Request) {
 		"action": "extraction.retry",
 		"job_id": jobID,
 	})
-
-	http.Redirect(w, r, "/account/jobs/"+jobIDStr+"?success=Job queued for retry", http.StatusSeeOther)
+	http.Redirect(w, r, jobPath(jobID)+"?success=Job queued for retry", http.StatusSeeOther)
 }
 
-func isYouTubeURL(urlStr string) bool {
-	patterns := []string{
-		"youtube.com/watch",
-		"youtu.be/",
-		"youtube.com/embed/",
-		"youtube.com/v/",
+func redirectAfterFailedJobChange(w http.ResponseWriter, r *http.Request, jobID int, err error, failed string) {
+	statusCode, message := errorMessages{failed: failed}.resolve(r.Context(), err)
+	if statusCode == http.StatusNotFound || statusCode == http.StatusForbidden {
+		http.Redirect(w, r, jobsPath, http.StatusSeeOther)
+		return
 	}
-	urlLower := strings.ToLower(urlStr)
-	for _, pattern := range patterns {
-		if strings.Contains(urlLower, pattern) {
-			return true
-		}
-	}
-	return false
-}
-
-func isAllowedImageType(contentType string) bool {
-	allowed := map[string]bool{
-		"image/jpeg": true,
-		"image/png":  true,
-		"image/gif":  true,
-		"image/webp": true,
-	}
-	return allowed[contentType]
-}
-
-type AdminJobsData struct {
-	UserInfo   *auth.UserInfo
-	Jobs       []store.ExtractionJob
-	TotalCount int
-	Page       int
-	PageSize   int
-	TotalPages int
+	redirectWithError(w, r, jobPath(jobID), message)
 }
 
 func (h *Handler) GetAdminJobsHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	userInfo := auth.GetUserInfoFromContext(ctx)
+	page := pageFromQuery(r)
+	const pageSize = 50
 
-	page := 1
-	if p := r.URL.Query().Get("page"); p != "" {
-		if parsed, err := strconv.Atoi(p); err == nil && parsed > 0 {
-			page = parsed
-		}
-	}
+	jobs, err := h.Extraction.ListAll(ctx, auth.ActorFromContext(ctx), page, pageSize)
+	logging.AddError(ctx, err, "Failed to fetch jobs")
 
-	pageSize := 50
-	offset := (page - 1) * pageSize
-
-	jobs, err := h.ExtractionJobStore.GetAll(ctx, pageSize, offset)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to fetch jobs")
-		jobs = []store.ExtractionJob{}
-	}
-
-	totalCount, err := h.ExtractionJobStore.CountAll(ctx)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to count jobs")
-	}
-
-	totalPages := (totalCount + pageSize - 1) / pageSize
-	if totalPages < 1 {
-		totalPages = 1
-	}
-
-	data := AdminJobsData{
-		UserInfo:   userInfo,
-		Jobs:       jobs,
-		TotalCount: totalCount,
-		Page:       page,
-		PageSize:   pageSize,
-		TotalPages: totalPages,
-	}
-	h.Renderer.RenderPage(w, "admin-jobs.gohtml", data)
+	h.Renderer.RenderPage(w, "admin-jobs.gohtml", JobsListData{
+		UserInfo: auth.GetUserInfoFromContext(ctx),
+		Jobs:     jobs.Jobs,
+		ListPage: newListPage(page, pageSize, jobs.Total),
+	})
 }
 
 type AdminFeedbackData struct {
-	UserInfo   *auth.UserInfo
-	Feedback   []store.ExtractionFeedback
-	TotalCount int
-	Page       int
-	PageSize   int
-	TotalPages int
+	UserInfo *auth.UserInfo
+	Feedback []extraction.Feedback
+	ListPage
 }
 
 func (h *Handler) GetAdminFeedbackHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	userInfo := auth.GetUserInfoFromContext(ctx)
+	page := pageFromQuery(r)
+	const pageSize = 50
 
-	page := 1
-	if p := r.URL.Query().Get("page"); p != "" {
-		if parsed, err := strconv.Atoi(p); err == nil && parsed > 0 {
-			page = parsed
-		}
-	}
+	feedback, err := h.Extraction.ListFeedback(ctx, auth.ActorFromContext(ctx), page, pageSize)
+	logging.AddError(ctx, err, "Failed to fetch feedback")
 
-	pageSize := 50
-	offset := (page - 1) * pageSize
-
-	feedback, err := h.ExtractionFeedbackStore.GetAll(ctx, pageSize, offset)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to fetch feedback")
-		feedback = []store.ExtractionFeedback{}
-	}
-
-	totalCount, err := h.ExtractionFeedbackStore.CountAll(ctx)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to count feedback")
-	}
-
-	totalPages := (totalCount + pageSize - 1) / pageSize
-	if totalPages < 1 {
-		totalPages = 1
-	}
-
-	data := AdminFeedbackData{
-		UserInfo:   userInfo,
-		Feedback:   feedback,
-		TotalCount: totalCount,
-		Page:       page,
-		PageSize:   pageSize,
-		TotalPages: totalPages,
-	}
-	h.Renderer.RenderPage(w, "admin-feedback.gohtml", data)
+	h.Renderer.RenderPage(w, "admin-feedback.gohtml", AdminFeedbackData{
+		UserInfo: auth.GetUserInfoFromContext(ctx),
+		Feedback: feedback.Feedback,
+		ListPage: newListPage(page, pageSize, feedback.Total),
+	})
 }

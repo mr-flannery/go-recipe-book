@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="{{stylesheet .UserInfo.Theme}}">
     <script>
         function deleteUser(userId, username) {
-            if (confirm('Are you sure you want to delete the user "' + username + '"? This action cannot be undone.')) {
+            if (confirm('Are you sure you want to delete the user "' + username + '"? Their recipes and comments are kept without an author. This action cannot be undone.')) {
                 fetch('/admin/users/' + userId, {
                     method: 'DELETE',
                     credentials: 'same-origin'
@@ -66,7 +66,7 @@
                     <span class="detail-value">{{if .IsActive}}Active{{else}}Inactive{{end}}</span>
                 </div>
                 
-                {{if not .IsAdmin}}
+                {{if .CanBeDeletedByAdmin}}
                 <div class="action-buttons">
                     <button type="button" class="btn danger" onclick="deleteUser({{.ID}}, '{{.Username}}')">Delete User</button>
                 </div>

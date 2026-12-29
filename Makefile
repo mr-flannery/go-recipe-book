@@ -1,4 +1,4 @@
-.PHONY: assets dev run build test test-unit test-integration test-coverage test-browser test-browser-full test-browser-medium test-browser-minimal test-browser-ui test-browser-full-ui clean db-start db-connect migrate ci-local qr help
+.PHONY: assets dev run build test test-unit test-integration test-coverage test-browser test-browser-full test-browser-medium test-browser-minimal test-browser-ui test-browser-full-ui clean db-start db-connect migrate ci-local qr graph callgraph help
 
 help:
 	@echo "Available commands:"
@@ -21,6 +21,8 @@ help:
 	@echo "  make migrate              - Run database migrations"
 	@echo "  make ci-local             - Run GitHub Actions CI pipeline locally using act"
 	@echo "  make qr                   - Show QR code to access server from mobile"
+	@echo "  make graph                - Draw which packages import each other (requires Node.js)"
+	@echo "  make callgraph PKG=recipes - Draw the calls from and to a package below src (requires a C compiler)"
 
 assets: src/static/npm
 
@@ -97,3 +99,19 @@ ci-local:
 
 qr:
 	@go run ./cmd/qr
+
+MODULE = github.com/mr-flannery/go-recipe-book
+
+graph/node_modules: graph/package.json graph/package-lock.json
+	cd graph && npm ci --ignore-scripts
+	@touch $@
+
+graph: graph/node_modules
+	@mkdir -p bin/graphs
+	go tool goda graph -type edges "$(MODULE)/src/... - $(MODULE)/src/testutil - $(MODULE)/src/adapters/fakes" > bin/graphs/packages.edges
+	node graph/draw.mjs < bin/graphs/packages.edges > bin/graphs/packages.svg
+
+PKG ?= recipes
+callgraph:
+	@mkdir -p bin/graphs
+	go tool go-callvis -format svg -file bin/graphs/calls-$(subst /,-,$(PKG)) -focus $(MODULE)/src/$(PKG) -limit $(MODULE)/src -group pkg -nostd ./src
