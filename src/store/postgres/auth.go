@@ -225,11 +225,21 @@ func (s *AuthStore) CreateRegistrationRequest(ctx context.Context, username, ema
 
 	query := `
 		INSERT INTO registration_requests (username, email, password_hash, status)
-		VALUES ($1, $2, $3, 'pending')`
+		VALUES ($1, $2, $3, 'pending')
+		ON CONFLICT DO NOTHING`
 
-	_, err = s.db.ExecContext(ctx, query, username, email, passwordHash)
+	result, err := s.db.ExecContext(ctx, query, username, email, passwordHash)
 	if err != nil {
 		return fmt.Errorf("failed to create registration request: %w", err)
+	}
+
+	inserted, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to check created registration request: %w", err)
+	}
+	// Another request may have been created since the check above.
+	if inserted == 0 {
+		return store.ErrRegistrationPending
 	}
 
 	return nil
