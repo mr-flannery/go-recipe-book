@@ -454,7 +454,7 @@ func TestAPICreateRecipeHandler_CreatesRecipeBasedOnInput(t *testing.T) {
 
 	t.Run("creates recipe and returns ID when input is valid", func(t *testing.T) {
 		mockRecipeStore := &mocks.MockRecipeStore{
-			SaveFunc: func(ctx context.Context, recipe models.Recipe) (int, error) {
+			SaveFunc: func(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error) {
 				return 123, nil
 			},
 		}
@@ -495,7 +495,7 @@ func TestAPICreateRecipeHandler_CreatesRecipeBasedOnInput(t *testing.T) {
 	t.Run("decodes and stores base64 image when provided", func(t *testing.T) {
 		var capturedRecipe models.Recipe
 		mockRecipeStore := &mocks.MockRecipeStore{
-			SaveFunc: func(ctx context.Context, recipe models.Recipe) (int, error) {
+			SaveFunc: func(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error) {
 				capturedRecipe = recipe
 				return 124, nil
 			},
@@ -530,7 +530,7 @@ func TestAPICreateRecipeHandler_CreatesRecipeBasedOnInput(t *testing.T) {
 	t.Run("strips data URI prefix before decoding image", func(t *testing.T) {
 		var capturedRecipe models.Recipe
 		mockRecipeStore := &mocks.MockRecipeStore{
-			SaveFunc: func(ctx context.Context, recipe models.Recipe) (int, error) {
+			SaveFunc: func(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error) {
 				capturedRecipe = recipe
 				return 125, nil
 			},
@@ -591,7 +591,7 @@ func TestAPICreateRecipeHandler_CreatesRecipeBasedOnInput(t *testing.T) {
 
 	t.Run("returns error when store fails to save recipe", func(t *testing.T) {
 		mockRecipeStore := &mocks.MockRecipeStore{
-			SaveFunc: func(ctx context.Context, recipe models.Recipe) (int, error) {
+			SaveFunc: func(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error) {
 				return 0, errors.New("database error")
 			},
 		}
@@ -620,7 +620,7 @@ func TestAPICreateRecipeHandler_CreatesRecipeBasedOnInput(t *testing.T) {
 	t.Run("stores description and source fields when provided", func(t *testing.T) {
 		var capturedRecipe models.Recipe
 		mockRecipeStore := &mocks.MockRecipeStore{
-			SaveFunc: func(ctx context.Context, recipe models.Recipe) (int, error) {
+			SaveFunc: func(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error) {
 				capturedRecipe = recipe
 				return 126, nil
 			},

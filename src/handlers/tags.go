@@ -143,7 +143,7 @@ func (h *Handler) AddTagToRecipeHandler(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	err = h.TagStore.AddToRecipe(ctx, recipeIDInt, tag.ID)
+	err = h.RecipeStore.AssignTag(ctx, recipeIDInt, tag.ID)
 	if err != nil {
 		logging.AddError(ctx, err, "Failed to add tag to recipe")
 		logging.AddMany(ctx, map[string]any{
@@ -219,7 +219,7 @@ func (h *Handler) RemoveTagFromRecipeHandler(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	err = h.TagStore.RemoveFromRecipe(ctx, recipeIDInt, tagIDInt)
+	err = h.RecipeStore.UnassignTag(ctx, recipeIDInt, tagIDInt)
 	if err != nil {
 		logging.AddError(ctx, err, "Failed to remove tag from recipe")
 		logging.AddMany(ctx, map[string]any{

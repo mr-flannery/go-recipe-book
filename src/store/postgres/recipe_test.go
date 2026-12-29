@@ -28,7 +28,7 @@ func TestRecipeStore_Save_ReturnsIDWhenRecipeIsSaved(t *testing.T) {
 		AuthorID:       userID,
 	}
 
-	id, err := store.Save(context.Background(), recipe)
+	id, err := store.Save(context.Background(), recipe, nil)
 	if err != nil {
 		t.Fatalf("failed to save recipe: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestRecipeStore_Update_ModifiesExistingRecipe(t *testing.T) {
 	recipe.Title = "Updated Title"
 	recipe.Calories = 500
 
-	err := store.Update(context.Background(), recipe)
+	err := store.Update(context.Background(), recipe, nil)
 	if err != nil {
 		t.Fatalf("failed to update recipe: %v", err)
 	}

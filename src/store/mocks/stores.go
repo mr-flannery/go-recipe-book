@@ -10,9 +10,11 @@ import (
 )
 
 type MockRecipeStore struct {
-	SaveFunc              func(ctx context.Context, recipe models.Recipe) (int, error)
+	SaveFunc              func(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error)
 	GetByIDFunc           func(ctx context.Context, id string) (models.Recipe, error)
-	UpdateFunc            func(ctx context.Context, recipe models.Recipe) error
+	UpdateFunc            func(ctx context.Context, recipe models.Recipe, tags []models.Tag) error
+	AssignTagFunc         func(ctx context.Context, recipeID, tagID int) error
+	UnassignTagFunc       func(ctx context.Context, recipeID, tagID int) error
 	DeleteFunc            func(ctx context.Context, id string) error
 	GetAllFunc            func(ctx context.Context) ([]models.Recipe, error)
 	GetByAuthorIDFunc     func(ctx context.Context, authorID int) ([]models.Recipe, error)
@@ -25,9 +27,9 @@ type MockRecipeStore struct {
 	GetThumbnailFunc      func(ctx context.Context, recipeID int) (models.RecipeImage, error)
 }
 
-func (m *MockRecipeStore) Save(ctx context.Context, recipe models.Recipe) (int, error) {
+func (m *MockRecipeStore) Save(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error) {
 	if m.SaveFunc != nil {
-		return m.SaveFunc(ctx, recipe)
+		return m.SaveFunc(ctx, recipe, tags)
 	}
 	return 0, nil
 }
@@ -39,9 +41,23 @@ func (m *MockRecipeStore) GetByID(ctx context.Context, id string) (models.Recipe
 	return models.Recipe{}, nil
 }
 
-func (m *MockRecipeStore) Update(ctx context.Context, recipe models.Recipe) error {
+func (m *MockRecipeStore) Update(ctx context.Context, recipe models.Recipe, tags []models.Tag) error {
 	if m.UpdateFunc != nil {
-		return m.UpdateFunc(ctx, recipe)
+		return m.UpdateFunc(ctx, recipe, tags)
+	}
+	return nil
+}
+
+func (m *MockRecipeStore) AssignTag(ctx context.Context, recipeID, tagID int) error {
+	if m.AssignTagFunc != nil {
+		return m.AssignTagFunc(ctx, recipeID, tagID)
+	}
+	return nil
+}
+
+func (m *MockRecipeStore) UnassignTag(ctx context.Context, recipeID, tagID int) error {
+	if m.UnassignTagFunc != nil {
+		return m.UnassignTagFunc(ctx, recipeID, tagID)
 	}
 	return nil
 }
@@ -117,13 +133,10 @@ func (m *MockRecipeStore) GetThumbnail(ctx context.Context, recipeID int) (model
 }
 
 type MockTagStore struct {
-	GetOrCreateFunc      func(ctx context.Context, name string) (models.Tag, error)
-	SearchFunc           func(ctx context.Context, query string) ([]models.Tag, error)
-	GetByRecipeIDFunc    func(ctx context.Context, recipeID int) ([]models.Tag, error)
-	GetForRecipesFunc    func(ctx context.Context, recipeIDs []int) (map[int][]models.Tag, error)
-	AddToRecipeFunc      func(ctx context.Context, recipeID, tagID int) error
-	RemoveFromRecipeFunc func(ctx context.Context, recipeID, tagID int) error
-	SetRecipeTagsFunc    func(ctx context.Context, recipeID int, tagNames []string) error
+	GetOrCreateFunc   func(ctx context.Context, name string) (models.Tag, error)
+	SearchFunc        func(ctx context.Context, query string) ([]models.Tag, error)
+	GetByRecipeIDFunc func(ctx context.Context, recipeID int) ([]models.Tag, error)
+	GetForRecipesFunc func(ctx context.Context, recipeIDs []int) (map[int][]models.Tag, error)
 }
 
 func (m *MockTagStore) GetOrCreate(ctx context.Context, name string) (models.Tag, error) {
@@ -152,27 +165,6 @@ func (m *MockTagStore) GetForRecipes(ctx context.Context, recipeIDs []int) (map[
 		return m.GetForRecipesFunc(ctx, recipeIDs)
 	}
 	return nil, nil
-}
-
-func (m *MockTagStore) AddToRecipe(ctx context.Context, recipeID, tagID int) error {
-	if m.AddToRecipeFunc != nil {
-		return m.AddToRecipeFunc(ctx, recipeID, tagID)
-	}
-	return nil
-}
-
-func (m *MockTagStore) RemoveFromRecipe(ctx context.Context, recipeID, tagID int) error {
-	if m.RemoveFromRecipeFunc != nil {
-		return m.RemoveFromRecipeFunc(ctx, recipeID, tagID)
-	}
-	return nil
-}
-
-func (m *MockTagStore) SetRecipeTags(ctx context.Context, recipeID int, tagNames []string) error {
-	if m.SetRecipeTagsFunc != nil {
-		return m.SetRecipeTagsFunc(ctx, recipeID, tagNames)
-	}
-	return nil
 }
 
 type MockUserTagStore struct {

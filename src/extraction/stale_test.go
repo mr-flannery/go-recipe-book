@@ -15,7 +15,7 @@ func TestRequeueStaleJobs_OnlyRequeuesInterruptedJobs(t *testing.T) {
 	worker, jobStore, userID := newTestWorker(t)
 	ctx := context.Background()
 
-	recipeID, err := worker.recipeStore.Save(ctx, models.Recipe{Title: "Saved", IngredientsMD: "a", InstructionsMD: "b", AuthorID: userID})
+	recipeID, err := worker.recipeStore.Save(ctx, models.Recipe{Title: "Saved", IngredientsMD: "a", InstructionsMD: "b", AuthorID: userID}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

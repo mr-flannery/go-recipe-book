@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/mr-flannery/go-recipe-book/src/testutil"
@@ -171,110 +173,22 @@ func TestTagStore_GetForRecipes_ReturnsEmptyMapForEmptyInput(t *testing.T) {
 	}
 }
 
-func TestTagStore_AddToRecipe_AddsTagToRecipe(t *testing.T) {
-
+func TestTagStore_GetOrCreate_ReturnsSameTagWhenCreatedConcurrently(t *testing.T) {
 	testDB := testutil.GetTestDatabase(t)
-
-	userID := testDB.SeedUser(t, "testuser", "test@example.com", "hashedpassword", false)
-	recipeID := testDB.SeedRecipe(t, "Test Recipe", "- flour", "Mix it", userID)
-	tagID := testDB.SeedTag(t, "dessert")
 	store := NewTagStore(testDB.DB)
 
-	err := store.AddToRecipe(context.Background(), recipeID, tagID)
-	if err != nil {
-		t.Fatalf("failed to add tag to recipe: %v", err)
-	}
-
-	tags, _ := store.GetByRecipeID(context.Background(), recipeID)
-	if len(tags) != 1 {
-		t.Errorf("expected 1 tag, got %d", len(tags))
-	}
-}
-
-func TestTagStore_AddToRecipe_HandlesConflictGracefully(t *testing.T) {
-
-	testDB := testutil.GetTestDatabase(t)
-
-	userID := testDB.SeedUser(t, "testuser", "test@example.com", "hashedpassword", false)
-	recipeID := testDB.SeedRecipe(t, "Test Recipe", "- flour", "Mix it", userID)
-	tagID := testDB.SeedTag(t, "dessert")
-	testDB.SeedRecipeTag(t, recipeID, tagID)
-	store := NewTagStore(testDB.DB)
-
-	err := store.AddToRecipe(context.Background(), recipeID, tagID)
-	if err != nil {
-		t.Fatalf("expected no error for duplicate add, got: %v", err)
-	}
-}
-
-func TestTagStore_RemoveFromRecipe_RemovesTagFromRecipe(t *testing.T) {
-
-	testDB := testutil.GetTestDatabase(t)
-
-	userID := testDB.SeedUser(t, "testuser", "test@example.com", "hashedpassword", false)
-	recipeID := testDB.SeedRecipe(t, "Test Recipe", "- flour", "Mix it", userID)
-	tagID := testDB.SeedTag(t, "dessert")
-	testDB.SeedRecipeTag(t, recipeID, tagID)
-	store := NewTagStore(testDB.DB)
-
-	err := store.RemoveFromRecipe(context.Background(), recipeID, tagID)
-	if err != nil {
-		t.Fatalf("failed to remove tag from recipe: %v", err)
-	}
-
-	tags, _ := store.GetByRecipeID(context.Background(), recipeID)
-	if len(tags) != 0 {
-		t.Errorf("expected 0 tags after removal, got %d", len(tags))
-	}
-}
-
-func TestTagStore_SetRecipeTags_ReplacesAllTags(t *testing.T) {
-
-	testDB := testutil.GetTestDatabase(t)
-
-	userID := testDB.SeedUser(t, "testuser", "test@example.com", "hashedpassword", false)
-	recipeID := testDB.SeedRecipe(t, "Test Recipe", "- flour", "Mix it", userID)
-	tagID := testDB.SeedTag(t, "old-tag")
-	testDB.SeedRecipeTag(t, recipeID, tagID)
-	store := NewTagStore(testDB.DB)
-
-	err := store.SetRecipeTags(context.Background(), recipeID, []string{"new-tag-1", "new-tag-2"})
-	if err != nil {
-		t.Fatalf("failed to set recipe tags: %v", err)
-	}
-
-	tags, _ := store.GetByRecipeID(context.Background(), recipeID)
-	if len(tags) != 2 {
-		t.Errorf("expected 2 tags, got %d", len(tags))
-	}
-
-	tagNames := make(map[string]bool)
-	for _, tag := range tags {
-		tagNames[tag.Name] = true
-	}
-	if tagNames["old-tag"] {
-		t.Error("old tag should have been removed")
-	}
-	if !tagNames["new-tag-1"] || !tagNames["new-tag-2"] {
-		t.Error("new tags should have been added")
-	}
-}
-
-func TestTagStore_SetRecipeTags_SkipsEmptyTagNames(t *testing.T) {
-
-	testDB := testutil.GetTestDatabase(t)
-
-	userID := testDB.SeedUser(t, "testuser", "test@example.com", "hashedpassword", false)
-	recipeID := testDB.SeedRecipe(t, "Test Recipe", "- flour", "Mix it", userID)
-	store := NewTagStore(testDB.DB)
-
-	err := store.SetRecipeTags(context.Background(), recipeID, []string{"valid", "", "   "})
-	if err != nil {
-		t.Fatalf("failed to set recipe tags: %v", err)
-	}
-
-	tags, _ := store.GetByRecipeID(context.Background(), recipeID)
-	if len(tags) != 1 {
-		t.Errorf("expected 1 tag (empty ones skipped), got %d", len(tags))
+	for round := range 5 {
+		name := fmt.Sprintf("tag-%d", round)
+		ids := make([]int, 8)
+		testutil.RunConcurrently(len(ids), func(i int) {
+			tag, err := store.GetOrCreate(context.Background(), name)
+			if err != nil {
+				t.Errorf("failed to get or create tag: %v", err)
+			}
+			ids[i] = tag.ID
+		})
+		if len(slices.Compact(ids)) != 1 {
+			t.Errorf("expected the same tag ID for all callers, got %v", ids)
+		}
 	}
 }

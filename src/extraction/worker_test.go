@@ -3,15 +3,19 @@ package extraction
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mr-flannery/go-recipe-book/src/mail"
+	"github.com/mr-flannery/go-recipe-book/src/models"
+	"github.com/mr-flannery/go-recipe-book/src/store/mocks"
 	"github.com/mr-flannery/go-recipe-book/src/store/postgres"
 	"github.com/mr-flannery/go-recipe-book/src/testutil"
 )
@@ -519,5 +523,22 @@ func TestIsPermanentFailure_DistinguishesCauses(t *testing.T) {
 		if got := isPermanentFailure(c.err); got != c.want {
 			t.Errorf("%s: expected %v, got %v", c.name, c.want, got)
 		}
+	}
+}
+
+func TestSaveRecipe_SavesWithoutTagsWhenTagCreationFails(t *testing.T) {
+	worker, _, userID := newTestWorker(t)
+	worker.tagStore = &mocks.MockTagStore{
+		GetOrCreateFunc: func(ctx context.Context, name string) (models.Tag, error) {
+			return models.Tag{}, errors.New("tag creation failed")
+		},
+	}
+
+	recipeID, err := worker.saveRecipe(context.Background(), models.Recipe{Title: "Cake", AuthorID: userID}, []string{"dessert"})
+	if err != nil {
+		t.Fatalf("expected the recipe to be saved, got: %v", err)
+	}
+	if _, err := worker.recipeStore.GetByID(context.Background(), strconv.Itoa(recipeID)); err != nil {
+		t.Errorf("failed to get saved recipe: %v", err)
 	}
 }

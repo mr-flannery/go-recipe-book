@@ -152,7 +152,7 @@ func (h *Handler) APICreateRecipeHandler(w http.ResponseWriter, r *http.Request)
 		AuthorID:       userID,
 	}
 
-	recipeID, err := h.RecipeStore.Save(ctx, recipe)
+	recipeID, err := h.RecipeStore.Save(ctx, recipe, nil)
 	if err != nil {
 		logging.AddError(ctx, err, "Failed to save recipe via API")
 		sendJSONError(w, "Failed to save recipe", http.StatusInternalServerError)

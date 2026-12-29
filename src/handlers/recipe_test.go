@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -235,16 +236,18 @@ func TestPostCreateRecipeHandler_RedirectsToLoginWhenNotAuthenticated(t *testing
 
 func TestPostCreateRecipeHandler_CreatesRecipeWhenAuthenticated(t *testing.T) {
 	var capturedRecipe models.Recipe
+	var capturedTags []models.Tag
 	mockRecipeStore := &mocks.MockRecipeStore{
-		SaveFunc: func(ctx context.Context, recipe models.Recipe) (int, error) {
+		SaveFunc: func(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error) {
 			capturedRecipe = recipe
+			capturedTags = tags
 			return 123, nil
 		},
 	}
 
 	mockTagStore := &mocks.MockTagStore{
-		SetRecipeTagsFunc: func(ctx context.Context, recipeID int, tagNames []string) error {
-			return nil
+		GetOrCreateFunc: func(ctx context.Context, name string) (models.Tag, error) {
+			return models.Tag{Name: name}, nil
 		},
 	}
 
@@ -301,6 +304,10 @@ func TestPostCreateRecipeHandler_CreatesRecipeWhenAuthenticated(t *testing.T) {
 	if capturedRecipe.AuthorID != 1 {
 		t.Errorf("expected author ID 1, got %d", capturedRecipe.AuthorID)
 	}
+
+	if !slices.Equal(capturedTags, []models.Tag{{Name: "dinner"}, {Name: "easy"}}) {
+		t.Errorf("expected tags dinner and easy, got %v", capturedTags)
+	}
 }
 
 func TestPostCreateRecipeHandler_ReturnsBadRequestWhenFormInvalid(t *testing.T) {
@@ -346,17 +353,13 @@ func TestPostUpdateRecipeHandler_UpdatesRecipeWhenUserIsAuthor(t *testing.T) {
 		GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
 			return models.Recipe{ID: 1, AuthorID: 1, Title: "Original"}, nil
 		},
-		UpdateFunc: func(ctx context.Context, recipe models.Recipe) error {
+		UpdateFunc: func(ctx context.Context, recipe models.Recipe, tags []models.Tag) error {
 			updatedRecipe = recipe
 			return nil
 		},
 	}
 
-	mockTagStore := &mocks.MockTagStore{
-		SetRecipeTagsFunc: func(ctx context.Context, recipeID int, tagNames []string) error {
-			return nil
-		},
-	}
+	mockTagStore := &mocks.MockTagStore{}
 
 	h := &Handler{
 		RecipeStore: mockRecipeStore,

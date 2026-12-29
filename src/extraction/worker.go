@@ -18,6 +18,7 @@ import (
 	"github.com/mr-flannery/go-recipe-book/src/logging"
 	"github.com/mr-flannery/go-recipe-book/src/mail"
 	"github.com/mr-flannery/go-recipe-book/src/models"
+	"github.com/mr-flannery/go-recipe-book/src/recipes"
 	"github.com/mr-flannery/go-recipe-book/src/store"
 )
 
@@ -437,7 +438,7 @@ func (w *Worker) processJob(ctx context.Context, job *store.ExtractionJob) error
 	}
 
 	saveCtx, saveSpan := tracer.Start(ctx, "extraction.save_recipe")
-	recipeID, err := w.recipeStore.Save(saveCtx, recipeModel)
+	recipeID, err := w.saveRecipe(saveCtx, recipeModel, recipe.SuggestedTags)
 	saveSpan.End()
 	if err != nil {
 		return fmt.Errorf("failed to save recipe: %w", err)
@@ -446,12 +447,6 @@ func (w *Worker) processJob(ctx context.Context, job *store.ExtractionJob) error
 	logging.Add(ctx, "recipe.id", recipeID)
 	logging.Add(ctx, "recipe.title", recipe.Title)
 	logging.Add(ctx, "recipe.confidence", recipe.Confidence)
-
-	if len(recipe.SuggestedTags) > 0 {
-		if err := w.tagStore.SetRecipeTags(ctx, recipeID, recipe.SuggestedTags); err != nil {
-			slog.Error("Failed to set recipe tags", "recipe_id", recipeID, "error", err)
-		}
-	}
 
 	if err := w.jobStore.SetRecipeID(ctx, job.ID, recipeID); err != nil {
 		slog.Error("Failed to set recipe ID on job", "job_id", job.ID, "error", err)
@@ -464,6 +459,16 @@ func (w *Worker) processJob(ctx context.Context, job *store.ExtractionJob) error
 	w.sendSuccessNotification(ctx, job, recipe.Title, recipeID)
 
 	return nil
+}
+
+// saveRecipe saves the recipe without tags if they can't be created. They are only
+// suggestions, and failing the job would pay for another LLM answer.
+func (w *Worker) saveRecipe(ctx context.Context, recipe models.Recipe, suggestedTags []string) (int, error) {
+	tags, err := recipes.EnsureTags(ctx, w.tagStore, suggestedTags)
+	if err != nil {
+		slog.Error("Failed to create suggested tags, saving recipe without tags", "error", err)
+	}
+	return w.recipeStore.Save(ctx, recipe, tags)
 }
 
 func (w *Worker) handleJobFailure(ctx context.Context, job *store.ExtractionJob, jobErr error) {
