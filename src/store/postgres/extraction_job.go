@@ -191,13 +191,31 @@ func (s *ExtractionJobStore) IncrementAttemptCount(ctx context.Context, id int) 
 	return nil
 }
 
+const resetForRetryQuery = `UPDATE extraction_jobs SET status = 'pending', error_message = NULL, retry_after = NULL, failure_notified_at = NULL, failed_permanently = FALSE, updated_at = NOW() WHERE id = $1`
+
 func (s *ExtractionJobStore) ResetForRetry(ctx context.Context, id int) error {
-	query := `UPDATE extraction_jobs SET status = 'pending', error_message = NULL, retry_after = NULL, failure_notified_at = NULL, failed_permanently = FALSE, updated_at = NOW() WHERE id = $1`
-	_, err := s.db.ExecContext(ctx, query, id)
+	_, err := s.db.ExecContext(ctx, resetForRetryQuery, id)
 	if err != nil {
 		return fmt.Errorf("failed to reset job for retry: %w", err)
 	}
 	return nil
+}
+
+func (s *ExtractionJobStore) ResetIfRetryable(ctx context.Context, id int) (bool, error) {
+	// The conditions must be part of the update, because a worker could claim the job after a separate check.
+	query := resetForRetryQuery + `
+		  AND (status = 'failed'
+		    OR (status = 'pending' AND retry_after > NOW())
+		    OR (status = 'processing' AND updated_at < NOW() - make_interval(secs => $2)))`
+	result, err := s.db.ExecContext(ctx, query, id, store.StaleJobThreshold.Seconds())
+	if err != nil {
+		return false, fmt.Errorf("failed to reset retryable job: %w", err)
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("failed to check whether job was reset: %w", err)
+	}
+	return count > 0, nil
 }
 
 func (s *ExtractionJobStore) ScheduleRetry(ctx context.Context, id int, retryAfter time.Time, errorMessage string) error {

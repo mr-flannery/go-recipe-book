@@ -238,7 +238,11 @@ type ExtractionJobStore interface {
 	UpdateLLMData(ctx context.Context, id int, llmInput, llmOutput string) error
 	MarkCompleted(ctx context.Context, id int) error
 	IncrementAttemptCount(ctx context.Context, id int) error
+	// ResetForRetry is for the worker that is running the job. It doesn't check the job's state.
 	ResetForRetry(ctx context.Context, id int) error
+	// ResetIfRetryable only resets jobs that have failed, are stuck or are waiting for a retry.
+	// It returns false for other jobs.
+	ResetIfRetryable(ctx context.Context, id int) (bool, error)
 	ScheduleRetry(ctx context.Context, id int, retryAfter time.Time, errorMessage string) error
 	MarkFailed(ctx context.Context, id int, errorMessage string, permanent bool) error
 	RequeueFailed(ctx context.Context) (int, error)

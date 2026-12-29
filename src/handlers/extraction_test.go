@@ -14,19 +14,17 @@ import (
 
 type mockExtractionJobStore struct {
 	getByIDFunc    func(ctx context.Context, id int) (*store.ExtractionJob, error)
-	resetForRetry  func(ctx context.Context, id int) error
+	isRetryable    bool
 	resetCallCount int
 }
 
 func (m *mockExtractionJobStore) GetByID(ctx context.Context, id int) (*store.ExtractionJob, error) {
 	return m.getByIDFunc(ctx, id)
 }
-func (m *mockExtractionJobStore) ResetForRetry(ctx context.Context, id int) error {
+func (m *mockExtractionJobStore) ResetForRetry(ctx context.Context, id int) error { return nil }
+func (m *mockExtractionJobStore) ResetIfRetryable(ctx context.Context, id int) (bool, error) {
 	m.resetCallCount++
-	if m.resetForRetry != nil {
-		return m.resetForRetry(ctx, id)
-	}
-	return nil
+	return m.isRetryable, nil
 }
 func (m *mockExtractionJobStore) Create(ctx context.Context, userID int, jobType string, inputURL *string, inputData []byte) (int, error) {
 	return 0, nil
@@ -67,102 +65,41 @@ func (m *mockExtractionJobStore) MarkFailureNotified(ctx context.Context, id int
 	return nil
 }
 
-func TestPostJobRetryHandler_StatusGuard(t *testing.T) {
-	userInfo := &auth.UserInfo{IsLoggedIn: true, UserID: 1}
-
+func TestPostJobRetryHandler_RedirectsAccordingToRetryResult(t *testing.T) {
 	tests := []struct {
-		name             string
-		job              *store.ExtractionJob
-		wantRetry        bool
-		wantRedirectPath string
+		name         string
+		jobOwnerID   int
+		isRetryable  bool
+		wantResets   int
+		wantLocation string
 	}{
-		{
-			name: "failed job is retried",
-			job: &store.ExtractionJob{
-				ID: 1, UserID: 1, Status: "failed",
-				UpdatedAt: time.Now().Add(-10 * time.Minute),
-			},
-			wantRetry:        true,
-			wantRedirectPath: "/account/jobs/1?success=Job queued for retry",
-		},
-		{
-			name: "processing job stuck > 5min is retried",
-			job: &store.ExtractionJob{
-				ID: 1, UserID: 1, Status: "processing",
-				UpdatedAt: time.Now().Add(-6 * time.Minute),
-			},
-			wantRetry:        true,
-			wantRedirectPath: "/account/jobs/1?success=Job queued for retry",
-		},
-		{
-			name: "processing job under 5min is rejected",
-			job: &store.ExtractionJob{
-				ID: 1, UserID: 1, Status: "processing",
-				UpdatedAt: time.Now().Add(-4 * time.Minute),
-			},
-			wantRetry:        false,
-			wantRedirectPath: "/account/jobs/1?error=Only failed, stuck, or rate-limited jobs can be retried",
-		},
-		{
-			name: "pending job is rejected",
-			job: &store.ExtractionJob{
-				ID: 1, UserID: 1, Status: "pending",
-				UpdatedAt: time.Now().Add(-10 * time.Minute),
-			},
-			wantRetry:        false,
-			wantRedirectPath: "/account/jobs/1?error=Only failed, stuck, or rate-limited jobs can be retried",
-		},
-		{
-			name: "pending job waiting for scheduled retry is retried",
-			job: &store.ExtractionJob{
-				ID: 1, UserID: 1, Status: "pending",
-				UpdatedAt:  time.Now().Add(-1 * time.Minute),
-				RetryAfter: func() *time.Time { t := time.Now().Add(10 * time.Minute); return &t }(),
-			},
-			wantRetry:        true,
-			wantRedirectPath: "/account/jobs/1?success=Job queued for retry",
-		},
-		{
-			name: "completed job is rejected",
-			job: &store.ExtractionJob{
-				ID: 1, UserID: 1, Status: "completed",
-				UpdatedAt: time.Now().Add(-10 * time.Minute),
-			},
-			wantRetry:        false,
-			wantRedirectPath: "/account/jobs/1?error=Only failed, stuck, or rate-limited jobs can be retried",
-		},
+		{"job is reset", 1, true, 1, "/account/jobs/1?success=Job queued for retry"},
+		{"job is not retryable", 1, false, 1, "/account/jobs/1?error=Only failed, stuck, or rate-limited jobs can be retried"},
+		{"job belongs to another user", 2, true, 0, "/account/jobs"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			jobStore := &mockExtractionJobStore{
 				getByIDFunc: func(_ context.Context, _ int) (*store.ExtractionJob, error) {
-					return tt.job, nil
+					return &store.ExtractionJob{ID: 1, UserID: tt.jobOwnerID, Status: "failed"}, nil
 				},
+				isRetryable: tt.isRetryable,
 			}
-
-			h := &Handler{
-				ExtractionJobStore: jobStore,
-				Renderer:           &tmocks.MockRenderer{},
-			}
+			h := &Handler{ExtractionJobStore: jobStore}
 
 			req := httptest.NewRequest(http.MethodPost, "/account/jobs/1/retry", nil)
 			req.SetPathValue("id", "1")
-			req = req.WithContext(auth.ContextWithUserInfo(req.Context(), userInfo))
+			req = req.WithContext(auth.ContextWithUserInfo(req.Context(), &auth.UserInfo{IsLoggedIn: true, UserID: 1}))
 			rec := httptest.NewRecorder()
 
 			h.PostJobRetryHandler(rec, req)
 
-			if tt.wantRetry && jobStore.resetCallCount != 1 {
-				t.Errorf("expected ResetForRetry to be called once, got %d", jobStore.resetCallCount)
+			if jobStore.resetCallCount != tt.wantResets {
+				t.Errorf("expected %d reset calls, got %d", tt.wantResets, jobStore.resetCallCount)
 			}
-			if !tt.wantRetry && jobStore.resetCallCount != 0 {
-				t.Errorf("expected ResetForRetry not to be called, got %d calls", jobStore.resetCallCount)
-			}
-
-			location := rec.Header().Get("Location")
-			if location != tt.wantRedirectPath {
-				t.Errorf("redirect location = %q, want %q", location, tt.wantRedirectPath)
+			if location := rec.Header().Get("Location"); location != tt.wantLocation {
+				t.Errorf("redirect location = %q, want %q", location, tt.wantLocation)
 			}
 		})
 	}
