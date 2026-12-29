@@ -101,3 +101,59 @@ func TestCreate_KeepsAllTagsWhenRecipesShareNewTags(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateFromExtraction_SavesWithoutTagsWhenTagCreationFails(t *testing.T) {
+	tagStore := &mocks.MockTagStore{
+		GetOrCreateFunc: func(ctx context.Context, name string) (models.Tag, error) {
+			return models.Tag{}, errors.New("tag creation failed")
+		},
+	}
+	recipeStore := &mocks.MockRecipeStore{
+		SaveFunc: func(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error) {
+			if len(tags) != 0 {
+				t.Errorf("expected no tags, got %v", tags)
+			}
+			return 123, nil
+		},
+	}
+
+	recipe, err := CreateFromExtraction(context.Background(), recipeStore, tagStore, models.Recipe{}, []string{"dessert"}, 1)
+	if err != nil {
+		t.Fatalf("expected the recipe to be saved, got: %v", err)
+	}
+	if recipe.ID != 123 {
+		t.Errorf("expected recipe ID 123, got %d", recipe.ID)
+	}
+}
+
+func TestCreateFromExtraction_ReturnsSameRecipeWhenSavedConcurrentlyForSameJob(t *testing.T) {
+	testDB := testutil.GetTestDatabase(t)
+	recipeStore := postgres.NewRecipeStore(testDB.DB)
+	tagStore := postgres.NewTagStore(testDB.DB)
+	userID := testDB.SeedUser(t, "testuser", "test@example.com", "hash", false)
+	url := "https://example.com"
+	jobID, err := postgres.NewExtractionJobStore(testDB.DB).Create(context.Background(), userID, "website", &url, nil)
+	if err != nil {
+		t.Fatalf("failed to create job: %v", err)
+	}
+
+	ids := make([]int, 8)
+	testutil.RunConcurrently(len(ids), func(i int) {
+		recipe, err := CreateFromExtraction(context.Background(), recipeStore, tagStore, models.Recipe{Title: "Cake", AuthorID: userID}, []string{"dessert"}, jobID)
+		if err != nil {
+			t.Errorf("failed to create recipe: %v", err)
+		}
+		ids[i] = recipe.ID
+	})
+
+	if len(slices.Compact(ids)) != 1 {
+		t.Errorf("expected the same recipe for all callers, got %v", ids)
+	}
+	all, err := recipeStore.GetAll(context.Background())
+	if err != nil {
+		t.Fatalf("failed to get recipes: %v", err)
+	}
+	if len(all) != 1 {
+		t.Errorf("expected 1 recipe, got %d", len(all))
+	}
+}

@@ -3,19 +3,16 @@ package extraction
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mr-flannery/go-recipe-book/src/mail"
 	"github.com/mr-flannery/go-recipe-book/src/models"
-	"github.com/mr-flannery/go-recipe-book/src/store/mocks"
 	"github.com/mr-flannery/go-recipe-book/src/store/postgres"
 	"github.com/mr-flannery/go-recipe-book/src/testutil"
 )
@@ -526,19 +523,82 @@ func TestIsPermanentFailure_DistinguishesCauses(t *testing.T) {
 	}
 }
 
-func TestSaveRecipe_SavesWithoutTagsWhenTagCreationFails(t *testing.T) {
-	worker, _, userID := newTestWorker(t)
-	worker.tagStore = &mocks.MockTagStore{
-		GetOrCreateFunc: func(ctx context.Context, name string) (models.Tag, error) {
-			return models.Tag{}, errors.New("tag creation failed")
-		},
+func saveRecipeForInterruptedJob(t *testing.T, worker *Worker, jobID, userID int) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := worker.jobStore.ClaimPendingJob(ctx); err != nil {
+		t.Fatalf("failed to claim job: %v", err)
+	}
+	if _, err := worker.recipeStore.Save(ctx, models.Recipe{Title: "Pie", AuthorID: userID, ExtractionJobID: &jobID}, nil); err != nil {
+		t.Fatalf("failed to save recipe: %v", err)
+	}
+}
+
+func assertCompletedWithSingleRecipe(t *testing.T, worker *Worker, jobStore *postgres.ExtractionJobStore, jobID int, llmRequests *[]chatRequest) {
+	t.Helper()
+	if status := jobStatus(t, jobStore, jobID); status != "completed" {
+		t.Errorf("expected job to be completed, got %q", status)
+	}
+	recipes, err := worker.recipeStore.GetAll(context.Background())
+	if err != nil {
+		t.Fatalf("failed to get recipes: %v", err)
+	}
+	if len(recipes) != 1 {
+		t.Errorf("expected 1 recipe, got %d", len(recipes))
+	}
+	if len(*llmRequests) != 0 {
+		t.Errorf("expected no LLM requests, got %d", len(*llmRequests))
+	}
+}
+
+func TestProcessNextJob_CompletesStaleJobWithoutExtractingAgainWhenRecipeWasSaved(t *testing.T) {
+	testutil.SkipIfShort(t)
+	db := testutil.GetTestDatabase(t).DB
+	worker, jobStore, userID := newTestWorker(t)
+	fakeYouTubeWithCaptions(t, "bake it")
+	requests := fakeLLM(t, worker, http.StatusOK, testRecipeJSON)
+	jobID := createVideoJobWithAttempts(t, jobStore, userID, 0)
+	saveRecipeForInterruptedJob(t, worker, jobID, userID)
+	if _, err := db.Exec("UPDATE extraction_jobs SET updated_at = NOW() - INTERVAL '10 minutes' WHERE id = $1", jobID); err != nil {
+		t.Fatalf("failed to age job: %v", err)
 	}
 
-	recipeID, err := worker.saveRecipe(context.Background(), models.Recipe{Title: "Cake", AuthorID: userID}, []string{"dessert"})
-	if err != nil {
-		t.Fatalf("expected the recipe to be saved, got: %v", err)
+	worker.requeueStaleJobs()
+	worker.processNextJob(0)
+
+	assertCompletedWithSingleRecipe(t, worker, jobStore, jobID, requests)
+}
+
+func TestProcessNextJob_CompletesRetriedJobWithoutExtractingAgainWhenRecipeWasSaved(t *testing.T) {
+	testutil.SkipIfShort(t)
+	worker, jobStore, userID := newTestWorker(t)
+	fakeYouTubeWithCaptions(t, "bake it")
+	requests := fakeLLM(t, worker, http.StatusOK, testRecipeJSON)
+	jobID := createVideoJobWithAttempts(t, jobStore, userID, 0)
+	saveRecipeForInterruptedJob(t, worker, jobID, userID)
+
+	if err := jobStore.ResetForRetry(context.Background(), jobID); err != nil {
+		t.Fatalf("failed to reset job: %v", err)
 	}
-	if _, err := worker.recipeStore.GetByID(context.Background(), strconv.Itoa(recipeID)); err != nil {
-		t.Errorf("failed to get saved recipe: %v", err)
+	worker.processNextJob(0)
+
+	assertCompletedWithSingleRecipe(t, worker, jobStore, jobID, requests)
+}
+
+func TestProcessNextJob_LinksRecipeToJob(t *testing.T) {
+	testutil.SkipIfShort(t)
+	worker, jobStore, userID := newTestWorker(t)
+	fakeYouTubeWithCaptions(t, "bake it")
+	fakeLLM(t, worker, http.StatusOK, testRecipeJSON)
+	jobID := createVideoJobWithAttempts(t, jobStore, userID, 0)
+
+	worker.processNextJob(0)
+
+	job, err := jobStore.GetByID(context.Background(), jobID)
+	if err != nil {
+		t.Fatalf("failed to load job: %v", err)
+	}
+	if job.Status != "completed" || job.RecipeID == nil || job.RecipeTitle == nil || *job.RecipeTitle != "Pie" {
+		t.Errorf("expected a completed job with its recipe, got %+v", job)
 	}
 }
