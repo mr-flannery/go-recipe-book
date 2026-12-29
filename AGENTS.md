@@ -8,3 +8,4 @@
 - the template that's under active development is editorial. ignore other templates for now when doing any changes.
 - this is a personal app for the author and their friends/family. avoid marketing fluff, taglines, or sales-oriented copy. keep the UX functional and focused.
 - when running browser tests (Playwright), always use `npx playwright test --reporter=list` to output results to stdout instead of opening an HTML report in the browser.
+- when a pull request depends on another open one, link them as a GitHub stack, from bottom to top: `gh stack link <pr> <pr> ...`. a dependency can be code or migration order, because migrations older than the database's current version are skipped without an error. keep independent pull requests out of the stack and base them on main.
