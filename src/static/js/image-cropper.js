@@ -119,10 +119,11 @@ const ImageCropper = {
         event.preventDefault();
         const { x, y, width, height } = selection;
         if (Math.abs(next.width - width) <= tolerance) {
-            selection.$change(
-                Math.min(Math.max(next.x, 0), canvasRect.width - width),
-                Math.min(Math.max(next.y, 0), canvasRect.height - height),
-            );
+            const limitedX = Math.min(Math.max(next.x, 0), canvasRect.width - width);
+            const limitedY = Math.min(Math.max(next.y, 0), canvasRect.height - height);
+            selection.$change(limitedX, limitedY);
+            // Otherwise, parts of a zoomed image could not be reached.
+            this.panImage(limitedX - next.x, limitedY - next.y);
             return;
         }
 
@@ -142,28 +143,43 @@ const ImageCropper = {
     zoom(ratio, pageX, pageY) {
         if (!this.cropper) return;
 
-        const image = this.cropper.getCropperImage();
         const canvasRect = this.cropper.getCropperCanvas().getBoundingClientRect();
-        const imageRect = image.getBoundingClientRect();
+        const imageRect = this.cropper.getCropperImage().getBoundingClientRect();
         const originX = pageX === undefined ? canvasRect.width / 2 : pageX - window.scrollX - canvasRect.left;
         const originY = pageY === undefined ? canvasRect.height / 2 : pageY - window.scrollY - canvasRect.top;
 
         const factor = Math.max(ratio < 0 ? 1 / (1 - ratio) : 1 + ratio, canvasRect.width / imageRect.width);
+        this.placeImage(
+            originX - (originX - (imageRect.left - canvasRect.left)) * factor,
+            originY - (originY - (imageRect.top - canvasRect.top)) * factor,
+            factor,
+        );
+        this.scheduleOutput();
+    },
+
+    panImage(deltaX, deltaY) {
+        const canvasRect = this.cropper.getCropperCanvas().getBoundingClientRect();
+        const imageRect = this.cropper.getCropperImage().getBoundingClientRect();
+        this.placeImage(imageRect.left - canvasRect.left + deltaX, imageRect.top - canvasRect.top + deltaY);
+    },
+
+    // The position is relative to the canvas and limited so that the image always covers the canvas.
+    placeImage(left, top, factor = 1) {
+        const image = this.cropper.getCropperImage();
+        const canvasRect = this.cropper.getCropperCanvas().getBoundingClientRect();
+        const imageRect = image.getBoundingClientRect();
         const width = imageRect.width * factor;
         const height = imageRect.height * factor;
-        const oldLeft = imageRect.left - canvasRect.left;
-        const oldTop = imageRect.top - canvasRect.top;
-        const left = Math.min(0, Math.max(canvasRect.width - width, originX - (originX - oldLeft) * factor));
-        const top = Math.min(0, Math.max(canvasRect.height - height, originY - (originY - oldTop) * factor));
+        const limitedLeft = Math.min(0, Math.max(canvasRect.width - width, left));
+        const limitedTop = Math.min(0, Math.max(canvasRect.height - height, top));
 
         // The image is scaled around its center.
         const [scale, , , , x, y] = image.$getTransform();
         image.$setTransform(
             scale * factor, 0, 0, scale * factor,
-            x + left - oldLeft + (width - imageRect.width) / 2,
-            y + top - oldTop + (height - imageRect.height) / 2,
+            x + limitedLeft - (imageRect.left - canvasRect.left) + (width - imageRect.width) / 2,
+            y + limitedTop - (imageRect.top - canvasRect.top) + (height - imageRect.height) / 2,
         );
-        this.scheduleOutput();
     },
 
     // Cropper emits "change" before it applies the change.

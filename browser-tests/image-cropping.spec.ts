@@ -6,23 +6,36 @@ import { uniqueId } from './unique-id';
 
 type Color = 'red' | 'lime' | 'blue';
 
-/** A portrait PNG with a red, a green and a blue band, each as high as a 16:9 crop of the full width. */
-async function createBandedImage(page: Page): Promise<Buffer> {
-  const dataUrl = await page.evaluate(() => {
+interface BandedImage {
+  width: number;
+  height: number;
+  bands: 'rows' | 'columns';
+}
+
+/** Each band is as high as a 16:9 crop of the full width. */
+const PORTRAIT: BandedImage = { width: 800, height: 1350, bands: 'rows' };
+
+/** A PNG with a red, a green and a blue band of equal size. */
+async function createBandedImage(page: Page, image: BandedImage): Promise<Buffer> {
+  const dataUrl = await page.evaluate(({ width, height, bands }) => {
     const canvas = document.createElement('canvas');
-    canvas.width = 800;
-    canvas.height = 1350;
+    canvas.width = width;
+    canvas.height = height;
     const context = canvas.getContext('2d')!;
     ['red', 'lime', 'blue'].forEach((color, i) => {
       context.fillStyle = color;
-      context.fillRect(0, i * 450, 800, 450);
+      if (bands === 'rows') {
+        context.fillRect(0, (i * height) / 3, width, height / 3);
+      } else {
+        context.fillRect((i * width) / 3, 0, width / 3, height);
+      }
     });
     return canvas.toDataURL('image/png');
-  });
+  }, image);
   return Buffer.from(dataUrl.split(',')[1], 'base64');
 }
 
-/** Returns the image size and the dominant color channel near the top, in the middle and near the bottom. */
+/** Returns the image size and the dominant color channel near the top left, in the middle and near the bottom right. */
 async function describeImage(page: Page, selector: string) {
   return page.locator(selector).evaluate(async (img: HTMLImageElement) => {
     await img.decode();
@@ -31,8 +44,8 @@ async function describeImage(page: Page, selector: string) {
     canvas.height = img.naturalHeight;
     const context = canvas.getContext('2d')!;
     context.drawImage(img, 0, 0);
-    const colors = [0.1, 0.5, 0.9].map(y => {
-      const pixel = context.getImageData(canvas.width / 2, Math.floor(canvas.height * y), 1, 1).data;
+    const colors = [0.1, 0.5, 0.9].map(position => {
+      const pixel = context.getImageData(Math.floor(canvas.width * position), Math.floor(canvas.height * position), 1, 1).data;
       return ['red', 'lime', 'blue'][[0, 1, 2].reduce((max, i) => (pixel[i] > pixel[max] ? i : max), 0)];
     });
     return { width: canvas.width, height: canvas.height, colors };
@@ -45,10 +58,10 @@ async function selectionBox(page: Page) {
   return (await page.locator('cropper-selection').boundingBox())!;
 }
 
-async function chooseImage(page: Page) {
-  const buffer = await createBandedImage(page);
+async function chooseImage(page: Page, image = PORTRAIT, expected = crop('lime', 'lime', 'lime')) {
+  const buffer = await createBandedImage(page, image);
   await page.locator('#image').setInputFiles({ name: 'bands.png', mimeType: 'image/png', buffer });
-  await expect.poll(() => describeImage(page, '#preview-result')).toEqual(crop('lime', 'lime', 'lime'));
+  await expect.poll(() => describeImage(page, '#preview-result')).toEqual(expected);
   await page.locator('cropper-canvas').scrollIntoViewIfNeeded();
 }
 
@@ -62,10 +75,10 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
   await page.mouse.up();
 }
 
-async function dragSelection(page: Page, deltaY: number) {
+async function dragSelection(page: Page, deltaY: number, deltaX = 0) {
   const box = await selectionBox(page);
   const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  await drag(page, center, { x: center.x, y: center.y + deltaY });
+  await drag(page, center, { x: center.x + deltaX, y: center.y + deltaY });
 }
 
 test.describe('Image cropping', () => {
@@ -120,6 +133,37 @@ test.describe('Image cropping', () => {
     await page.locator('#reset-crop').click();
     await expect.poll(() => describeImage(page, '#preview-result')).toEqual(crop('lime', 'lime', 'lime'));
   });
+
+  const zoomedImages: { name: string; image: BandedImage }[] = [
+    { name: '16:9 image vertically', image: { width: 1600, height: 900, bands: 'rows' } },
+    { name: '16:9 image horizontally', image: { width: 1600, height: 900, bands: 'columns' } },
+    { name: 'portrait image horizontally', image: { ...PORTRAIT, bands: 'columns' } },
+  ];
+  for (const { name, image } of zoomedImages) {
+    test(`reaches every part of a zoomed ${name}`, async ({ user1Page: page }) => {
+      await page.goto('/recipes/create');
+      await chooseImage(page, image, crop('red', 'lime', 'blue'));
+      for (let i = 0; i < 5; i++) {
+        await page.locator('#zoom-in').click();
+      }
+      await page.locator('cropper-canvas').scrollIntoViewIfNeeded();
+
+      const { width, height } = await selectionBox(page);
+      // Each drag starts in the center and may be cut short by the viewport, so it takes several to get across.
+      const dragFar = async (direction: 1 | -1) => {
+        for (let i = 0; i < 3; i++) {
+          await (image.bands === 'rows'
+            ? dragSelection(page, direction * height)
+            : dragSelection(page, 0, direction * width));
+        }
+      };
+
+      await dragFar(1);
+      await expect.poll(() => describeImage(page, '#preview-result')).toEqual(crop('lime', 'blue', 'blue'));
+      await dragFar(-1);
+      await expect.poll(() => describeImage(page, '#preview-result')).toEqual(crop('red', 'red', 'lime'));
+    });
+  }
 
   test('crops the existing image of a recipe', async ({ user1Api, user1Page: page }) => {
     const recipeId = await createRecipe(user1Api, { title: `Crop Existing ${uniqueId()}` });
