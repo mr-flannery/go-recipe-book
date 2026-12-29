@@ -809,6 +809,47 @@ func TestPostRegisterHandler_SendsNotificationEmailOnSuccess(t *testing.T) {
 	}
 }
 
+func TestPostRegisterHandler_ShowsErrorWithoutNotifyingAdminWhenRequestIsPending(t *testing.T) {
+	var capturedData any
+	h := &Handler{
+		AuthStore: &mocks.MockAuthStore{
+			CreateRegistrationRequestFunc: func(ctx context.Context, username, email, passwordHash string) error {
+				return store.ErrRegistrationPending
+			},
+		},
+		Renderer: &tmocks.MockRenderer{
+			RenderPageFunc: func(w http.ResponseWriter, name string, data any) {
+				capturedData = data
+			},
+		},
+		MailClient: &mailmocks.MockMailClient{
+			SendEmailFunc: func(ctx context.Context, recipientEmail, recipientName, subject, plainContent string) error {
+				t.Error("expected no notification email")
+				return nil
+			},
+		},
+	}
+
+	form := url.Values{}
+	form.Set("username", "newuser")
+	form.Set("email", "new@example.com")
+	form.Set("password", "StrongPass123!")
+	form.Set("confirm_password", "StrongPass123!")
+	req := httptest.NewRequest(http.MethodPost, "/register", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req = req.WithContext(auth.ContextWithUserInfo(req.Context(), &auth.UserInfo{}))
+
+	h.PostRegisterHandler(httptest.NewRecorder(), req)
+
+	registerData, ok := capturedData.(RegisterData)
+	if !ok {
+		t.Fatal("expected capturedData to be RegisterData")
+	}
+	if registerData.Error != store.ErrRegistrationPending.Error() {
+		t.Errorf("expected the pending request error, got %q", registerData.Error)
+	}
+}
+
 func TestPostRegisterHandler_SucceedsEvenWhenEmailFails(t *testing.T) {
 	mockMailClient := &mailmocks.MockMailClient{
 		SendEmailFunc: func(ctx context.Context, recipientEmail, recipientName, subject, plainContent string) error {

@@ -1,0 +1,2 @@
+DROP INDEX IF EXISTS idx_registration_requests_pending_username;
+DROP INDEX IF EXISTS idx_registration_requests_pending_email;
