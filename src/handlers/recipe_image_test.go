@@ -9,29 +9,29 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mr-flannery/go-recipe-book/src/models"
-	"github.com/mr-flannery/go-recipe-book/src/store/mocks"
+	"github.com/mr-flannery/go-recipe-book/src/adapters/fakes"
+	"github.com/mr-flannery/go-recipe-book/src/recipes"
 	"github.com/mr-flannery/go-recipe-book/src/testutil"
 )
 
 var imageUpdatedAt = time.UnixMicro(1000)
 
-func imageStore(original, thumbnail []byte) *mocks.MockRecipeStore {
-	return &mocks.MockRecipeStore{
+func imageRepository(original, thumbnail []byte) *fakes.RecipeRepository {
+	return &fakes.RecipeRepository{
 		GetImageUpdatedAtFunc: func(ctx context.Context, recipeID int) (time.Time, error) {
 			return imageUpdatedAt, nil
 		},
-		GetImageFunc: func(ctx context.Context, recipeID int) (models.RecipeImage, error) {
-			return models.RecipeImage{Data: original, UpdatedAt: imageUpdatedAt}, nil
+		GetImageFunc: func(ctx context.Context, recipeID int) (recipes.RecipeImage, error) {
+			return recipes.RecipeImage{Data: original, UpdatedAt: imageUpdatedAt}, nil
 		},
-		GetThumbnailFunc: func(ctx context.Context, recipeID int) (models.RecipeImage, error) {
-			return models.RecipeImage{Data: thumbnail, UpdatedAt: imageUpdatedAt}, nil
+		GetThumbnailFunc: func(ctx context.Context, recipeID int) (recipes.Thumbnail, error) {
+			return recipes.Thumbnail{IsGenerated: true, RecipeImage: recipes.RecipeImage{Data: thumbnail, UpdatedAt: imageUpdatedAt}}, nil
 		},
 	}
 }
 
-func requestImage(recipeStore *mocks.MockRecipeStore, url, ifNoneMatch string) *httptest.ResponseRecorder {
-	h := &Handler{RecipeStore: recipeStore}
+func requestImage(repo *fakes.RecipeRepository, url, ifNoneMatch string) *httptest.ResponseRecorder {
+	h := &Handler{Recipes: newRecipeService(repo)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /recipes/{id}/image", h.RecipeImageHandler)
 
@@ -60,7 +60,7 @@ func TestRecipeImageHandler_ServesImageWithDetectedContentType(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec := requestImage(imageStore(original, thumbnail), tt.url, "")
+			rec := requestImage(imageRepository(original, thumbnail), tt.url, "")
 
 			if rec.Code != http.StatusOK {
 				t.Fatalf("expected status 200, got %d", rec.Code)
@@ -84,7 +84,7 @@ func TestRecipeImageHandler_ServesImageWithDetectedContentType(t *testing.T) {
 
 func TestRecipeImageHandler_RequiresRevalidationWhenVersionIsMissingOrOutdated(t *testing.T) {
 	for _, url := range []string{"/recipes/1/image", "/recipes/1/image?v=999"} {
-		rec := requestImage(imageStore(testutil.PNGImage(t, 1, 1), nil), url, "")
+		rec := requestImage(imageRepository(testutil.PNGImage(t, 1, 1), nil), url, "")
 		if got := rec.Header().Get("Cache-Control"); got != "private, no-cache" {
 			t.Errorf("%s: unexpected Cache-Control %q", url, got)
 		}
@@ -92,14 +92,14 @@ func TestRecipeImageHandler_RequiresRevalidationWhenVersionIsMissingOrOutdated(t
 }
 
 func TestRecipeImageHandler_ReturnsNotModifiedWithoutLoadingImageWhenETagMatches(t *testing.T) {
-	recipeStore := imageStore(nil, nil)
-	recipeStore.GetImageFunc = func(ctx context.Context, recipeID int) (models.RecipeImage, error) {
+	repo := imageRepository(nil, nil)
+	repo.GetImageFunc = func(ctx context.Context, recipeID int) (recipes.RecipeImage, error) {
 		t.Error("expected image not to be loaded")
-		return models.RecipeImage{}, nil
+		return recipes.RecipeImage{}, nil
 	}
 
 	for _, ifNoneMatch := range []string{`"1000-full"`, `W/"1000-full"`, `"other", "1000-full"`} {
-		rec := requestImage(recipeStore, "/recipes/1/image", ifNoneMatch)
+		rec := requestImage(repo, "/recipes/1/image", ifNoneMatch)
 		if rec.Code != http.StatusNotModified {
 			t.Errorf("%s: expected status 304, got %d", ifNoneMatch, rec.Code)
 		}
@@ -115,7 +115,7 @@ func TestRecipeImageHandler_ReturnsNotModifiedWithoutLoadingImageWhenETagMatches
 func TestRecipeImageHandler_ServesImageWhenETagIsOutdated(t *testing.T) {
 	image := testutil.PNGImage(t, 1, 1)
 	for _, ifNoneMatch := range []string{`"999-full"`, `"1000-thumb"`} {
-		rec := requestImage(imageStore(image, nil), "/recipes/1/image", ifNoneMatch)
+		rec := requestImage(imageRepository(image, nil), "/recipes/1/image", ifNoneMatch)
 		if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), image) {
 			t.Errorf("%s: expected image with status 200, got %d", ifNoneMatch, rec.Code)
 		}
@@ -125,19 +125,19 @@ func TestRecipeImageHandler_ServesImageWhenETagIsOutdated(t *testing.T) {
 func TestRecipeImageHandler_ReturnsNotFoundWhenThereIsNoServableImage(t *testing.T) {
 	tests := []struct {
 		name        string
-		store       *mocks.MockRecipeStore
+		repo        *fakes.RecipeRepository
 		url         string
 		ifNoneMatch string
 	}{
-		{"recipe has no image", &mocks.MockRecipeStore{}, "/recipes/1/image", ""},
-		{"recipe has no image and client has ETag", &mocks.MockRecipeStore{}, "/recipes/1/image", `"1000-full"`},
-		{"recipe ID is not a number", &mocks.MockRecipeStore{}, "/recipes/abc/image", ""},
-		{"stored data is not an image", imageStore([]byte("<script>alert(1)</script>"), nil), "/recipes/1/image", ""},
+		{"recipe has no image", &fakes.RecipeRepository{}, "/recipes/1/image", ""},
+		{"recipe has no image and client has ETag", &fakes.RecipeRepository{}, "/recipes/1/image", `"1000-full"`},
+		{"recipe ID is not a number", &fakes.RecipeRepository{}, "/recipes/abc/image", ""},
+		{"stored data is not an image", imageRepository([]byte("<script>alert(1)</script>"), nil), "/recipes/1/image", ""},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if rec := requestImage(tt.store, tt.url, tt.ifNoneMatch); rec.Code != http.StatusNotFound {
+			if rec := requestImage(tt.repo, tt.url, tt.ifNoneMatch); rec.Code != http.StatusNotFound {
 				t.Errorf("expected status 404, got %d", rec.Code)
 			}
 		})
@@ -145,12 +145,12 @@ func TestRecipeImageHandler_ReturnsNotFoundWhenThereIsNoServableImage(t *testing
 }
 
 func TestRecipeImageHandler_ReturnsInternalServerErrorWhenStoreFails(t *testing.T) {
-	recipeStore := &mocks.MockRecipeStore{
-		GetImageFunc: func(ctx context.Context, recipeID int) (models.RecipeImage, error) {
-			return models.RecipeImage{}, errors.New("database error")
+	repo := &fakes.RecipeRepository{
+		GetImageFunc: func(ctx context.Context, recipeID int) (recipes.RecipeImage, error) {
+			return recipes.RecipeImage{}, errors.New("database error")
 		},
 	}
-	if rec := requestImage(recipeStore, "/recipes/1/image", ""); rec.Code != http.StatusInternalServerError {
+	if rec := requestImage(repo, "/recipes/1/image", ""); rec.Code != http.StatusInternalServerError {
 		t.Errorf("expected status 500, got %d", rec.Code)
 	}
 }

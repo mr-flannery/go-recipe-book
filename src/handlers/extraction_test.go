@@ -2,67 +2,23 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/mr-flannery/go-recipe-book/src/adapters/fakes"
 	"github.com/mr-flannery/go-recipe-book/src/auth"
-	"github.com/mr-flannery/go-recipe-book/src/store"
+	"github.com/mr-flannery/go-recipe-book/src/extraction"
 	tmocks "github.com/mr-flannery/go-recipe-book/src/templates/mocks"
 )
 
-type mockExtractionJobStore struct {
-	getByIDFunc    func(ctx context.Context, id int) (*store.ExtractionJob, error)
-	isRetryable    bool
-	resetCallCount int
-}
-
-func (m *mockExtractionJobStore) GetByID(ctx context.Context, id int) (*store.ExtractionJob, error) {
-	return m.getByIDFunc(ctx, id)
-}
-func (m *mockExtractionJobStore) ResetForRetry(ctx context.Context, id int) error { return nil }
-func (m *mockExtractionJobStore) ResetIfRetryable(ctx context.Context, id int) (bool, error) {
-	m.resetCallCount++
-	return m.isRetryable, nil
-}
-func (m *mockExtractionJobStore) Create(ctx context.Context, userID int, jobType string, inputURL *string, inputData []byte) (int, error) {
-	return 0, nil
-}
-func (m *mockExtractionJobStore) GetByUserID(ctx context.Context, userID int, limit, offset int) ([]store.ExtractionJob, error) {
-	return nil, nil
-}
-func (m *mockExtractionJobStore) CountByUserID(ctx context.Context, userID int) (int, error) {
-	return 0, nil
-}
-func (m *mockExtractionJobStore) GetAll(ctx context.Context, limit, offset int) ([]store.ExtractionJob, error) {
-	return nil, nil
-}
-func (m *mockExtractionJobStore) CountAll(ctx context.Context) (int, error) { return 0, nil }
-func (m *mockExtractionJobStore) ClaimPendingJob(ctx context.Context) (*store.ExtractionJob, error) {
-	return nil, nil
-}
-func (m *mockExtractionJobStore) UpdateStatus(ctx context.Context, id int, status string, errorMessage *string) error {
-	return nil
-}
-func (m *mockExtractionJobStore) UpdateLLMData(ctx context.Context, id int, llmInput, llmOutput string) error {
-	return nil
-}
-func (m *mockExtractionJobStore) MarkCompleted(ctx context.Context, id int) error { return nil }
-func (m *mockExtractionJobStore) IncrementAttemptCount(ctx context.Context, id int) error {
-	return nil
-}
-func (m *mockExtractionJobStore) ScheduleRetry(ctx context.Context, id int, retryAfter time.Time, errorMessage string) error {
-	return nil
-}
-func (m *mockExtractionJobStore) MarkFailed(ctx context.Context, id int, errorMessage string, permanent bool) error {
-	return nil
-}
-func (m *mockExtractionJobStore) RequeueFailed(ctx context.Context) (int, error) { return 0, nil }
-func (m *mockExtractionJobStore) Heartbeat(ctx context.Context, id int) error    { return nil }
-func (m *mockExtractionJobStore) RequeueStale(ctx context.Context) (int, error)  { return 0, nil }
-func (m *mockExtractionJobStore) MarkFailureNotified(ctx context.Context, id int) error {
-	return nil
+func getJobOf(userID int, status extraction.JobStatus) func(context.Context, int) (extraction.Job, error) {
+	return func(_ context.Context, id int) (extraction.Job, error) {
+		return extraction.Job{ID: id, UserID: userID, JobState: extraction.JobState{Status: status, UpdatedAt: time.Now()}}, nil
+	}
 }
 
 func TestPostJobRetryHandler_RedirectsAccordingToRetryResult(t *testing.T) {
@@ -80,13 +36,14 @@ func TestPostJobRetryHandler_RedirectsAccordingToRetryResult(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			jobStore := &mockExtractionJobStore{
-				getByIDFunc: func(_ context.Context, _ int) (*store.ExtractionJob, error) {
-					return &store.ExtractionJob{ID: 1, UserID: tt.jobOwnerID, Status: "failed"}, nil
+			resets := 0
+			h := &Handler{Extraction: extraction.NewService(&fakes.ExtractionRepository{
+				GetJobFunc: getJobOf(tt.jobOwnerID, extraction.JobStatusFailed),
+				SetJobStateIfUnchangedFunc: func(context.Context, int, extraction.JobState, extraction.JobState) (bool, error) {
+					resets++
+					return tt.isRetryable, nil
 				},
-				isRetryable: tt.isRetryable,
-			}
-			h := &Handler{ExtractionJobStore: jobStore}
+			}, time.Now)}
 
 			req := httptest.NewRequest(http.MethodPost, "/account/jobs/1/retry", nil)
 			req.SetPathValue("id", "1")
@@ -95,8 +52,8 @@ func TestPostJobRetryHandler_RedirectsAccordingToRetryResult(t *testing.T) {
 
 			h.PostJobRetryHandler(rec, req)
 
-			if jobStore.resetCallCount != tt.wantResets {
-				t.Errorf("expected %d reset calls, got %d", tt.wantResets, jobStore.resetCallCount)
+			if resets != tt.wantResets {
+				t.Errorf("expected %d reset calls, got %d", tt.wantResets, resets)
 			}
 			if location := rec.Header().Get("Location"); location != tt.wantLocation {
 				t.Errorf("redirect location = %q, want %q", location, tt.wantLocation)
@@ -106,17 +63,11 @@ func TestPostJobRetryHandler_RedirectsAccordingToRetryResult(t *testing.T) {
 }
 
 func TestGetJobStatusSSEHandler_ClosesStreamWhenServerShutsDown(t *testing.T) {
-	jobStore := &mockExtractionJobStore{
-		getByIDFunc: func(ctx context.Context, id int) (*store.ExtractionJob, error) {
-			return &store.ExtractionJob{ID: 1, UserID: 1, Status: "processing", UpdatedAt: time.Now()}, nil
-		},
-	}
 	shuttingDown := make(chan struct{})
 	h := &Handler{
-		ExtractionJobStore:      jobStore,
-		ExtractionFeedbackStore: &mockExtractionFeedbackStore{},
-		Renderer:                &tmocks.MockRenderer{},
-		ShuttingDown:            shuttingDown,
+		Extraction:   extraction.NewService(&fakes.ExtractionRepository{GetJobFunc: getJobOf(1, extraction.JobStatusProcessing)}, time.Now),
+		Renderer:     &tmocks.MockRenderer{},
+		ShuttingDown: shuttingDown,
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/account/jobs/1/ws", nil)
@@ -142,8 +93,66 @@ func TestGetJobStatusSSEHandler_ClosesStreamWhenServerShutsDown(t *testing.T) {
 	}
 }
 
-type mockExtractionFeedbackStore struct{ store.ExtractionFeedbackStore }
+func TestExtractionHandlers_ShowWhyInputWasRejected(t *testing.T) {
+	h := &Handler{Extraction: extraction.NewService(&fakes.ExtractionRepository{
+		GetJobFunc: getJobOf(1, extraction.JobStatusCompleted),
+	}, time.Now)}
+	tests := []struct {
+		name         string
+		handler      http.HandlerFunc
+		form         string
+		wantLocation string
+	}{
+		{"website", h.PostExtractWebsiteHandler, "url=example.com", "/extract?error=Please enter a valid URL (starting with http:// or https://)"},
+		{"video", h.PostExtractVideoHandler, "url=https://example.com", "/extract?error=Please enter a valid YouTube URL"},
+		{"rating", h.PostJobFeedbackHandler, "rating=x&feedback_type=good", "/account/jobs/1?error=Invalid rating"},
+		{"feedback type", h.PostJobFeedbackHandler, "rating=5&feedback_type=x", "/account/jobs/1?error=Invalid feedback type"},
+		{"valid feedback", h.PostJobFeedbackHandler, "rating=5&feedback_type=good", "/account/jobs/1?success=Feedback submitted"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tt.form))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.SetPathValue("id", "1")
+			rec := httptest.NewRecorder()
 
-func (m *mockExtractionFeedbackStore) GetByJobID(ctx context.Context, jobID int) (*store.ExtractionFeedback, error) {
-	return nil, nil
+			tt.handler(rec, withUser(req, 1, "testuser"))
+
+			if location := rec.Header().Get("Location"); location != tt.wantLocation {
+				t.Errorf("redirect location = %q, want %q", location, tt.wantLocation)
+			}
+		})
+	}
+}
+
+func TestGetAccountJobDetailHandler_MapsErrorsToStatusCodes(t *testing.T) {
+	tests := []struct {
+		name   string
+		getJob func(context.Context, int) (extraction.Job, error)
+		want   int
+	}{
+		{"own job", getJobOf(1, extraction.JobStatusFailed), http.StatusOK},
+		{"job of another user", getJobOf(2, extraction.JobStatusFailed), http.StatusForbidden},
+		{"missing job", nil, http.StatusNotFound},
+		{"database failure", func(context.Context, int) (extraction.Job, error) {
+			return extraction.Job{}, errors.New("connection lost")
+		}, http.StatusInternalServerError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := http.StatusOK
+			h := &Handler{
+				Extraction: extraction.NewService(&fakes.ExtractionRepository{GetJobFunc: tt.getJob}, time.Now),
+				Renderer: &tmocks.MockRenderer{RenderErrorFunc: func(_ http.ResponseWriter, _ *http.Request, statusCode int, _ string) {
+					got = statusCode
+				}},
+			}
+			req := httptest.NewRequest(http.MethodGet, "/account/jobs/1", nil)
+			req.SetPathValue("id", "1")
+			h.GetAccountJobDetailHandler(httptest.NewRecorder(), withUser(req, 1, "testuser"))
+			if got != tt.want {
+				t.Errorf("expected status %d, got %d", tt.want, got)
+			}
+		})
+	}
 }

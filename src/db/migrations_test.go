@@ -14,6 +14,9 @@ import (
 const (
 	beforeRecipeJobLink = 20261228145642
 	recipeJobLink       = 20261229150714
+
+	beforeProposedChangesDrop = 20261229151714
+	proposedChangesDrop       = 20261229175734
 )
 
 func newDatabaseAtVersion(t *testing.T, version uint) (*sql.DB, *migrate.Migrate) {
@@ -110,5 +113,32 @@ func TestRecipeJobLinkMigration_KeepsNewLinksWhenRolledBack(t *testing.T) {
 
 	if got := queryNullInt(t, database, "SELECT recipe_id FROM extraction_jobs WHERE id = 14"); got != 4 {
 		t.Errorf("expected job 14 to be linked to recipe 4, got %d", got)
+	}
+}
+
+func TestDropProposedChangesMigration_KeepsTableOnlyWhenItHasData(t *testing.T) {
+	for name, tt := range map[string]struct {
+		seed      string
+		wantExist bool
+	}{
+		"empty":     {"SELECT 1", false},
+		"with data": {"INSERT INTO proposed_changes (title) VALUES ('Pie')", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			database, migrations := newDatabaseAtVersion(t, beforeProposedChangesDrop)
+			mustExec(t, database, tt.seed)
+
+			if err := migrations.Migrate(proposedChangesDrop); err != nil {
+				t.Fatalf("failed to migrate up: %v", err)
+			}
+			if got := queryNullInt(t, database, "SELECT (to_regclass('proposed_changes') IS NOT NULL)::int") == 1; got != tt.wantExist {
+				t.Errorf("expected table to exist: %v, got %v", tt.wantExist, got)
+			}
+
+			if err := migrations.Migrate(beforeProposedChangesDrop); err != nil {
+				t.Fatalf("failed to migrate down: %v", err)
+			}
+			mustExec(t, database, "SELECT id, status FROM proposed_changes")
+		})
 	}
 }

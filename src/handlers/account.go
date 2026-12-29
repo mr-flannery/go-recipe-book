@@ -1,29 +1,20 @@
 package handlers
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
+	"github.com/mr-flannery/go-recipe-book/src/accounts"
 	"github.com/mr-flannery/go-recipe-book/src/auth"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
-	"github.com/mr-flannery/go-recipe-book/src/models"
-	"github.com/mr-flannery/go-recipe-book/src/store"
-	"github.com/mr-flannery/go-recipe-book/src/utils"
 )
-
-type APIKeyDisplay struct {
-	store.APIKey
-	DecryptedKey string
-}
 
 type AccountSettingsData struct {
 	UserInfo *auth.UserInfo
-	APIKeys  []APIKeyDisplay
+	APIKeys  []accounts.RevealedAPIKey
 	NewKey   string
 	Success  string
 	Error    string
@@ -48,26 +39,12 @@ func (h *Handler) renderAPIKeysPage(w http.ResponseWriter, r *http.Request, data
 	ctx := r.Context()
 	data.UserInfo = auth.GetUserInfoFromContext(ctx)
 
-	apiKeys, err := h.APIKeyStore.GetByUserID(ctx, data.UserInfo.UserID)
+	apiKeys, err := h.Accounts.ListAPIKeys(ctx, auth.ActorFromContext(ctx))
 	if err != nil {
 		logging.AddError(ctx, err, "Failed to fetch API keys")
-		apiKeys = []store.APIKey{}
 	}
 
-	displayKeys := make([]APIKeyDisplay, len(apiKeys))
-	for i, key := range apiKeys {
-		displayKeys[i] = APIKeyDisplay{APIKey: key}
-		if key.EncryptedKey != "" && len(h.APIEncryptionKey) > 0 {
-			decrypted, err := utils.Decrypt(key.EncryptedKey, h.APIEncryptionKey)
-			if err != nil {
-				logging.AddError(ctx, err, "Failed to decrypt API key")
-			} else {
-				displayKeys[i].DecryptedKey = decrypted
-			}
-		}
-	}
-
-	data.APIKeys = displayKeys
+	data.APIKeys = apiKeys
 	w.Header().Set("Cache-Control", "no-store")
 	h.Renderer.RenderPage(w, "account-api-keys.gohtml", data)
 }
@@ -90,12 +67,12 @@ func (h *Handler) GetAccountDeleteHandler(w http.ResponseWriter, r *http.Request
 }
 
 type UserDataExport struct {
-	ExportedAt  string                  `json:"exported_at"`
-	Account     UserDataAccount         `json:"account"`
-	Preferences *models.UserPreferences `json:"preferences,omitempty"`
-	Recipes     []UserDataRecipe        `json:"recipes"`
-	Comments    []UserDataComment       `json:"comments"`
-	UserTags    []UserDataUserTag       `json:"user_tags"`
+	ExportedAt  string               `json:"exported_at"`
+	Account     UserDataAccount      `json:"account"`
+	Preferences accounts.Preferences `json:"preferences"`
+	Recipes     []UserDataRecipe     `json:"recipes"`
+	Comments    []UserDataComment    `json:"comments"`
+	UserTags    []UserDataUserTag    `json:"user_tags"`
 }
 
 type UserDataAccount struct {
@@ -108,6 +85,8 @@ type UserDataAccount struct {
 type UserDataRecipe struct {
 	ID           int      `json:"id"`
 	Title        string   `json:"title"`
+	Description  string   `json:"description"`
+	Source       string   `json:"source"`
 	Ingredients  string   `json:"ingredients"`
 	Instructions string   `json:"instructions"`
 	PrepTime     int      `json:"prep_time_minutes"`
@@ -130,95 +109,80 @@ type UserDataUserTag struct {
 	Name     string `json:"name"`
 }
 
-func (h *Handler) ExportUserDataHandler(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	userInfo := auth.GetUserInfoFromContext(ctx)
-	if !userInfo.IsLoggedIn {
-		h.Renderer.RenderError(w, r, http.StatusUnauthorized, "You must be logged in to export your data.")
-		return
-	}
-
-	user, err := h.AuthStore.GetFullUserByID(ctx, userInfo.UserID)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to get user for export")
-		h.Renderer.RenderError(w, r, http.StatusInternalServerError, "Failed to export data. Please try again.")
-		return
-	}
-
+func newUserDataExport(data accounts.DataExport) UserDataExport {
 	export := UserDataExport{
-		ExportedAt: time.Now().UTC().Format(time.RFC3339),
+		ExportedAt: data.ExportedAt.UTC().Format(time.RFC3339),
 		Account: UserDataAccount{
-			Username:  user.Username,
-			Email:     user.Email,
-			CreatedAt: user.CreatedAt.Format(time.RFC3339),
+			Username:  data.User.Username,
+			Email:     data.User.Email,
+			CreatedAt: data.User.CreatedAt.Format(time.RFC3339),
 		},
-		Recipes:  []UserDataRecipe{},
-		Comments: []UserDataComment{},
-		UserTags: []UserDataUserTag{},
+		Preferences: data.Preferences,
+		Recipes:     []UserDataRecipe{},
+		Comments:    []UserDataComment{},
+		UserTags:    []UserDataUserTag{},
 	}
-
-	if user.LastLogin != nil {
-		formatted := user.LastLogin.Format(time.RFC3339)
+	if data.User.LastLogin != nil {
+		formatted := data.User.LastLogin.Format(time.RFC3339)
 		export.Account.LastLogin = &formatted
 	}
-
-	prefs, err := h.UserPreferencesStore.Get(ctx, userInfo.UserID)
-	if err == nil && prefs != nil {
-		export.Preferences = prefs
-	}
-
-	recipes, err := h.RecipeStore.GetByAuthorID(ctx, userInfo.UserID)
-	if err == nil {
-		for _, recipe := range recipes {
-			tags := make([]string, len(recipe.Tags))
-			for i, t := range recipe.Tags {
-				tags[i] = t.Name
-			}
-			export.Recipes = append(export.Recipes, UserDataRecipe{
-				ID:           recipe.ID,
-				Title:        recipe.Title,
-				Ingredients:  recipe.IngredientsMD,
-				Instructions: recipe.InstructionsMD,
-				PrepTime:     recipe.PrepTime,
-				CookTime:     recipe.CookTime,
-				Calories:     recipe.Calories,
-				Tags:         tags,
-				CreatedAt:    recipe.CreatedAt.Format(time.RFC3339),
-				UpdatedAt:    recipe.UpdatedAt.Format(time.RFC3339),
-			})
+	for _, recipe := range data.Recipes {
+		tags := make([]string, len(recipe.Tags))
+		for i, t := range recipe.Tags {
+			tags[i] = t.Name
 		}
+		export.Recipes = append(export.Recipes, UserDataRecipe{
+			ID:           recipe.ID,
+			Title:        recipe.Title,
+			Description:  recipe.Description,
+			Source:       recipe.Source,
+			Ingredients:  recipe.IngredientsMD,
+			Instructions: recipe.InstructionsMD,
+			PrepTime:     recipe.PrepTime,
+			CookTime:     recipe.CookTime,
+			Calories:     recipe.Calories,
+			Tags:         tags,
+			CreatedAt:    recipe.CreatedAt.Format(time.RFC3339),
+			UpdatedAt:    recipe.UpdatedAt.Format(time.RFC3339),
+		})
+	}
+	for _, comment := range data.Comments {
+		export.Comments = append(export.Comments, UserDataComment{
+			RecipeID:  comment.RecipeID,
+			Content:   comment.ContentMD,
+			CreatedAt: comment.CreatedAt.Format(time.RFC3339),
+			UpdatedAt: comment.UpdatedAt.Format(time.RFC3339),
+		})
+	}
+	for _, tag := range data.UserTags {
+		export.UserTags = append(export.UserTags, UserDataUserTag{RecipeID: tag.RecipeID, Name: tag.Name})
+	}
+	return export
+}
+
+func (h *Handler) ExportUserDataHandler(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if h.rejectAnonymous(w, r, "export your data") {
+		return
 	}
 
-	comments, err := h.CommentStore.GetByUserID(ctx, userInfo.UserID)
-	if err == nil {
-		for _, comment := range comments {
-			export.Comments = append(export.Comments, UserDataComment{
-				RecipeID:  comment.RecipeID,
-				Content:   comment.ContentMD,
-				CreatedAt: comment.CreatedAt.Format(time.RFC3339),
-				UpdatedAt: comment.UpdatedAt.Format(time.RFC3339),
-			})
-		}
+	const failureMessage = "Failed to export data. Please try again."
+	data, err := h.Accounts.ExportData(ctx, auth.ActorFromContext(ctx))
+	if err != nil {
+		logging.AddError(ctx, err, "Failed to export data")
+		h.Renderer.RenderError(w, r, http.StatusInternalServerError, failureMessage)
+		return
 	}
 
-	userTags, err := h.UserTagStore.GetByUserID(ctx, userInfo.UserID)
-	if err == nil {
-		for _, tag := range userTags {
-			export.UserTags = append(export.UserTags, UserDataUserTag{
-				RecipeID: tag.RecipeID,
-				Name:     tag.Name,
-			})
-		}
-	}
-
+	export := newUserDataExport(data)
 	jsonData, err := json.MarshalIndent(export, "", "  ")
 	if err != nil {
 		logging.AddError(ctx, err, "Failed to marshal export data")
-		h.Renderer.RenderError(w, r, http.StatusInternalServerError, "Failed to export data. Please try again.")
+		h.Renderer.RenderError(w, r, http.StatusInternalServerError, failureMessage)
 		return
 	}
 
-	filename := "recipe-book-data-" + time.Now().Format("2006-01-02") + ".json"
+	filename := "recipe-book-data-" + data.ExportedAt.Format("2006-01-02") + ".json"
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Content-Disposition", "attachment; filename=\""+filename+"\"")
 	w.Write(jsonData)
@@ -232,124 +196,56 @@ func (h *Handler) ExportUserDataHandler(w http.ResponseWriter, r *http.Request) 
 
 func (h *Handler) DeleteOwnAccountHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	userInfo := auth.GetUserInfoFromContext(ctx)
-	if !userInfo.IsLoggedIn {
-		h.Renderer.RenderError(w, r, http.StatusUnauthorized, "You must be logged in to delete your account.")
-		return
-	}
-
-	if userInfo.IsAdmin {
-		http.Redirect(w, r, "/account/delete?error=Admin accounts cannot be deleted through self-service. Please contact another administrator.", http.StatusSeeOther)
+	if h.rejectAnonymous(w, r, "delete your account") {
 		return
 	}
 
 	r.ParseForm()
-	password := r.FormValue("password")
-	confirmDelete := r.FormValue("confirm_delete")
-
-	if confirmDelete != "DELETE" {
-		http.Redirect(w, r, "/account/delete?error=Please type DELETE to confirm account deletion.", http.StatusSeeOther)
-		return
-	}
-
-	user, err := h.AuthStore.GetUserByID(ctx, userInfo.UserID)
+	user, err := h.Accounts.DeleteOwnAccount(ctx, auth.ActorFromContext(ctx), r.FormValue("password"), r.FormValue("confirm_delete"))
 	if err != nil {
-		logging.AddError(ctx, err, "Failed to get user for deletion")
-		http.Redirect(w, r, "/account/delete?error=Failed to verify account. Please try again.", http.StatusSeeOther)
+		redirectWithFailure(w, r, "/account/delete", err, errorMessages{
+			notFound: "Failed to verify account. Please try again.",
+			failed:   "Failed to delete account. Please try again.",
+		})
 		return
 	}
 
-	_, err = auth.Authenticate(ctx, h.AuthStore, user.Email, password)
-	if err != nil {
-		http.Redirect(w, r, "/account/delete?error=Incorrect password. Please try again.", http.StatusSeeOther)
-		return
-	}
-
-	err = auth.DeleteUser(ctx, h.AuthStore, userInfo.UserID)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to delete user account")
-		http.Redirect(w, r, "/account/delete?error=Failed to delete account. Please try again.", http.StatusSeeOther)
-		return
-	}
-
-	auth.ClearSessionCookie(w)
+	h.SessionCookie.Clear(w)
 
 	logging.AddMany(ctx, map[string]any{
 		"action":           "account.delete_self",
-		"deleted.user_id":  userInfo.UserID,
+		"deleted.user_id":  user.ID,
 		"deleted.username": user.Username,
 	})
 
 	http.Redirect(w, r, "/?account_deleted=true", http.StatusSeeOther)
 }
 
-func generateAPIKey() (string, error) {
-	bytes := make([]byte, 32)
-	if _, err := rand.Read(bytes); err != nil {
-		return "", err
-	}
-	return "rb_" + hex.EncodeToString(bytes), nil
-}
-
 func (h *Handler) CreateAPIKeyHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	userInfo := auth.GetUserInfoFromContext(ctx)
-	if !userInfo.IsLoggedIn {
-		h.Renderer.RenderError(w, r, http.StatusUnauthorized, "You must be logged in to create API keys.")
+	if h.rejectAnonymous(w, r, "create API keys") {
 		return
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Redirect(w, r, "/account/api-keys?error=Invalid form data.", http.StatusSeeOther)
+		redirectWithError(w, r, "/account/api-keys", "Invalid form data.")
 		return
 	}
 
-	name := strings.TrimSpace(r.FormValue("name"))
-	if name == "" {
-		http.Redirect(w, r, "/account/api-keys?error=API key name is required.", http.StatusSeeOther)
-		return
-	}
-	if len(name) > 100 {
-		http.Redirect(w, r, "/account/api-keys?error=API key name must be 100 characters or less.", http.StatusSeeOther)
-		return
-	}
-
-	rawKey, err := generateAPIKey()
+	key, err := h.Accounts.CreateAPIKey(ctx, auth.ActorFromContext(ctx), r.FormValue("name"))
 	if err != nil {
-		logging.AddError(ctx, err, "Failed to generate API key")
-		http.Redirect(w, r, "/account/api-keys?error=Failed to generate API key.", http.StatusSeeOther)
-		return
-	}
-
-	keyHash := auth.HashAPIKey(rawKey)
-	keyPrefix := rawKey[:10]
-
-	var encryptedKey string
-	if len(h.APIEncryptionKey) > 0 {
-		encryptedKey, err = utils.Encrypt(rawKey, h.APIEncryptionKey)
-		if err != nil {
-			logging.AddError(ctx, err, "Failed to encrypt API key")
-			http.Redirect(w, r, "/account/api-keys?error=Failed to create API key.", http.StatusSeeOther)
-			return
-		}
-	}
-
-	_, err = h.APIKeyStore.Create(ctx, userInfo.UserID, name, keyHash, keyPrefix, encryptedKey)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to save API key")
-		http.Redirect(w, r, "/account/api-keys?error=Failed to create API key.", http.StatusSeeOther)
+		redirectWithFailure(w, r, "/account/api-keys", err, errorMessages{failed: "Failed to create API key."})
 		return
 	}
 
 	logging.AddMany(ctx, map[string]any{
 		"action":         "account.api_key.create",
-		"api_key.name":   name,
-		"api_key.prefix": keyPrefix,
+		"api_key.name":   key.Name,
+		"api_key.prefix": key.KeyPrefix,
 	})
 
-	if encryptedKey == "" {
-		// Without an encryption key only the hash is stored, so this response is the only chance to show the key.
-		h.renderAPIKeysPage(w, r, AccountSettingsData{NewKey: rawKey})
+	if key.EncryptedKey == "" {
+		h.renderAPIKeysPage(w, r, AccountSettingsData{NewKey: key.DecryptedKey})
 		return
 	}
 
@@ -358,40 +254,19 @@ func (h *Handler) CreateAPIKeyHandler(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) DeleteAPIKeyHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	userInfo := auth.GetUserInfoFromContext(ctx)
-	if !userInfo.IsLoggedIn {
-		h.Renderer.RenderError(w, r, http.StatusUnauthorized, "You must be logged in to delete API keys.")
+	if h.rejectAnonymous(w, r, "delete API keys") {
 		return
 	}
 
-	keyIDStr := r.PathValue("id")
-	logging.AddMany(ctx, map[string]any{
-		"debug.path":       r.URL.Path,
-		"debug.key_id_str": keyIDStr,
-		"debug.method":     r.Method,
-	})
-	keyID, err := strconv.Atoi(keyIDStr)
+	keyID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
-		if r.Header.Get("HX-Request") == "true" {
-			w.Header().Set("Content-Type", "text/html")
-			w.WriteHeader(http.StatusBadRequest)
-			w.Write([]byte(`<tr><td colspan="5" style="color: red; padding: 16px;">Invalid API key ID</td></tr>`))
-			return
-		}
-		http.Redirect(w, r, "/account/api-keys?error=Invalid API key ID.", http.StatusSeeOther)
+		sendAPIKeyError(w, r, http.StatusBadRequest, "Invalid API key ID")
 		return
 	}
 
-	err = h.APIKeyStore.Delete(ctx, userInfo.UserID, keyID)
-	if err != nil {
+	if err := h.Accounts.DeleteAPIKey(ctx, auth.ActorFromContext(ctx), keyID); err != nil {
 		logging.AddError(ctx, err, "Failed to delete API key")
-		if r.Header.Get("HX-Request") == "true" {
-			w.Header().Set("Content-Type", "text/html")
-			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte(`<tr><td colspan="5" style="color: red; padding: 16px;">Failed to delete API key</td></tr>`))
-			return
-		}
-		http.Redirect(w, r, "/account/api-keys?error=Failed to delete API key.", http.StatusSeeOther)
+		sendAPIKeyError(w, r, http.StatusInternalServerError, "Failed to delete API key")
 		return
 	}
 
@@ -408,30 +283,22 @@ func (h *Handler) DeleteAPIKeyHandler(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/account/api-keys?success=API key deleted.", http.StatusSeeOther)
 }
 
-type ThemeOption struct {
-	ID          string
-	Name        string
-	Description string
+func sendAPIKeyError(w http.ResponseWriter, r *http.Request, statusCode int, message string) {
+	if r.Header.Get("HX-Request") != "true" {
+		redirectWithError(w, r, "/account/api-keys", message+".")
+		return
+	}
+	w.Header().Set("Content-Type", "text/html")
+	w.WriteHeader(statusCode)
+	fmt.Fprintf(w, `<tr><td colspan="5" style="color: red; padding: 16px;">%s</td></tr>`, message)
 }
 
 type ThemeSettingsData struct {
 	UserInfo     *auth.UserInfo
 	CurrentTheme string
-	Themes       []ThemeOption
+	Themes       []accounts.Theme
 	Success      string
 	Error        string
-}
-
-var AvailableThemes = []ThemeOption{
-	{ID: models.ThemeEditorial, Name: "Editorial", Description: "Clean, magazine-inspired design"},
-	{ID: models.ThemeNightowl, Name: "Night Owl Cafe", Description: "Dark theme with amber glow for late-night cooking"},
-	{ID: models.ThemeBistro, Name: "Parisian Bistro", Description: "Classic French elegance in black, white, and gold"},
-	{ID: models.ThemeSpeakeasy, Name: "Art Deco Speakeasy", Description: "1920s glamour with geometric gold and deep black"},
-	{ID: models.ThemePizzeriaV3, Name: "Forest Greens", Description: "Natural green hues with low contrast"},
-	{ID: models.ThemePizzeriaV4, Name: "Sunset Orange", Description: "Warm orange glow with medium contrast"},
-	{ID: models.ThemePizzeriaV8, Name: "Midnight Blue", Description: "Dark mode with cool blue accents"},
-	{ID: models.ThemePizzeriaV9, Name: "Terracotta", Description: "Warm Mediterranean earth tones"},
-	{ID: models.ThemePizzeriaV10, Name: "Lemon Zest", Description: "Bright and cheerful yellow accents"},
 }
 
 func (h *Handler) GetThemeSettingsHandler(w http.ResponseWriter, r *http.Request) {
@@ -440,13 +307,13 @@ func (h *Handler) GetThemeSettingsHandler(w http.ResponseWriter, r *http.Request
 
 	currentTheme := userInfo.Theme
 	if currentTheme == "" {
-		currentTheme = models.DefaultTheme
+		currentTheme = accounts.DefaultTheme
 	}
 
 	data := ThemeSettingsData{
 		UserInfo:     userInfo,
 		CurrentTheme: currentTheme,
-		Themes:       AvailableThemes,
+		Themes:       accounts.AvailableThemes,
 		Success:      r.URL.Query().Get("success"),
 		Error:        r.URL.Query().Get("error"),
 	}
@@ -455,35 +322,18 @@ func (h *Handler) GetThemeSettingsHandler(w http.ResponseWriter, r *http.Request
 
 func (h *Handler) SetThemeHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	userInfo := auth.GetUserInfoFromContext(ctx)
-	if !userInfo.IsLoggedIn {
-		h.Renderer.RenderError(w, r, http.StatusUnauthorized, "You must be logged in to change theme.")
+	if h.rejectAnonymous(w, r, "change theme") {
 		return
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Redirect(w, r, "/account/theme?error=Invalid form data.", http.StatusSeeOther)
+		redirectWithError(w, r, "/account/theme", "Invalid form data.")
 		return
 	}
 
 	theme := r.FormValue("theme")
-
-	validTheme := false
-	for _, t := range AvailableThemes {
-		if t.ID == theme {
-			validTheme = true
-			break
-		}
-	}
-	if !validTheme {
-		http.Redirect(w, r, "/account/theme?error=Invalid theme selection.", http.StatusSeeOther)
-		return
-	}
-
-	err := h.UserPreferencesStore.SetTheme(ctx, userInfo.UserID, theme)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to save theme preference")
-		http.Redirect(w, r, "/account/theme?error=Failed to save theme.", http.StatusSeeOther)
+	if err := h.Accounts.SaveTheme(ctx, auth.ActorFromContext(ctx), theme); err != nil {
+		redirectWithFailure(w, r, "/account/theme", err, errorMessages{failed: "Failed to save theme."})
 		return
 	}
 

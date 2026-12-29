@@ -1,7 +1,7 @@
 {{define "recipe-card"}}
 <div class="recipe-card" onclick="navigateToRecipe(event, {{.Recipe.ID}})" style="cursor: pointer;">
-    {{if .Recipe.ThumbnailURL}}
-    <img src="{{.Recipe.ThumbnailURL}}" loading="lazy" alt="{{.Recipe.Title}}" class="recipe-image">
+    {{if .Recipe.ImageUpdatedAt}}
+    <img src="{{thumbnailURL .Recipe.ID .Recipe.ImageUpdatedAt}}" loading="lazy" alt="{{.Recipe.Title}}" class="recipe-image">
     {{else}}
     <div class="no-image">No Image Available</div>
     {{end}}

@@ -1,311 +1,87 @@
-# Architecture: Store/Repository Pattern
+# Architecture: ports and adapters
 
-This document describes the store/repository pattern used in this codebase for data access.
-
-## Overview
-
-The application uses a layered architecture that separates HTTP handling from data access:
+Business rules live in domain packages that know nothing about HTTP, Postgres or any external service. Everything else is an adapter around them.
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                         main.go                                 │
-│   - Initializes DB pool                                         │
-│   - Creates store implementations                               │
-│   - Injects stores into Handler                                 │
-│   - Wires up routes                                             │
-└─────────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                      handlers.Handler                           │
-│   - Holds references to all stores (as interfaces)              │
-│   - All handler methods are receivers on this struct            │
-└─────────────────────────────────────────────────────────────────┘
-                              │
-            ┌─────────────────┼─────────────────┐
-            ▼                 ▼                 ▼
-┌───────────────────┐ ┌───────────────┐ ┌───────────────┐
-│ store.RecipeStore │ │store.TagStore │ │store.UserStore│  (interfaces)
-└───────────────────┘ └───────────────┘ └───────────────┘
-            │                 │                 │
-            ▼                 ▼                 ▼
-┌────────────────────┐┌────────────────┐┌────────────────┐
-│postgres.RecipeStore││postgres.TagStore││postgres.UserStore│ (implementations)
-└────────────────────┘└────────────────┘└────────────────┘
-                              │
-                              ▼
-                    ┌─────────────────┐
-                    │   *sql.DB pool  │
-                    └─────────────────┘
+ browser, scripts            clock, main.go
+        │                          │
+        ▼                          ▼
+┌───────────────┐          ┌────────────────┐
+│ handlers/     │          │ adapters/      │   driving adapters:
+│ auth/         │          │   worker/      │   call the domain
+└───────┬───────┘          └───────┬────────┘
+        ▼                          ▼
+┌───────────────────────────────────────────┐
+│ recipes/      accounts/      extraction/  │   domain: entities, rules,
+│                  domain/                  │   services and ports
+└───────────────────────────────────────────┘
+        ▲ implement the ports
+┌───────┴───────────────────────────────────┐
+│ adapters/postgres  imaging  mail          │   driven adapters:
+│          llm  web  youtube                │   called by the domain
+└───────────────────────────────────────────┘
 ```
 
-## Directory Structure
+## Packages
 
-```
-src/
-├── store/
-│   ├── interfaces.go       # Store interface definitions
-│   └── postgres/           # PostgreSQL implementations
-│       ├── recipe.go
-│       ├── tag.go
-│       ├── user_tag.go
-│       ├── comment.go
-│       └── user.go
-├── handlers/
-│   ├── handler.go          # Handler struct with dependencies
-│   ├── recipe.go           # Recipe-related handlers
-│   ├── tags.go             # Tag-related handlers
-│   ├── auth.go             # Authentication handlers
-│   └── api.go              # API handlers
-├── models/
-│   └── models.go           # Data structures only (no SQL)
-└── db/
-    └── db.go               # Connection pool management
-```
+| Package in `src/` | Content |
+|---|---|
+| `domain` | What the domain packages share: `Actor`, `Clock` and the errors `ErrNotFound`, `ErrForbidden`, `ErrInvalid` |
+| `recipes` | Recipes, tags, comments, images, filters |
+| `accounts` | Users, sessions, registrations, passwords, API keys, preferences, data export |
+| `extraction` | Extraction jobs: states, retries, feedback, turning input into a recipe |
+| `adapters/postgres` | One repository per domain package |
+| `adapters/imaging`, `mail`, `llm`, `web`, `youtube` | Thumbnails, emails, OpenRouter, websites, videos |
+| `adapters/worker` | Polls for extraction jobs and runs them |
+| `adapters/fakes` | Fakes of the ports for tests |
+| `handlers`, `auth`, `templates`, `middleware` | HTTP: parse the request, call a service, render the result |
+| `main.go` | Reads the configuration, creates the adapters and passes them to the services |
 
-## Store Interfaces
+## Dependency rule
 
-Interfaces define the contract for data access without implementation details:
+The domain packages import only each other, the standard library and `golang.org/x/crypto`. From the standard library, `database/sql`, `net/http`, `html/template` and `os` are off limits. Among each other, `extraction` may use `accounts` and `recipes`, and `accounts` may use `recipes`.
+
+`src/architecture_test.go` enforces the first two sentences. It also makes sure that only Postgres code imports `database/sql`.
+
+## Where things belong
+
+**Domain.** Anything a user would call a rule: who may do what, what valid input is, defaults, limits, state changes, retry delays. A service method is one use case. It takes the `Actor` on whose behalf it runs and returns `domain.ErrForbidden` itself, so no caller can forget the check. Time comes from an injected `Clock`.
+
+**Ports.** An interface is defined in the domain package that uses it, in `ports.go`. Repositories return `domain.ErrNotFound`, never `sql.ErrNoRows`.
+
+**Postgres.** Loads, stores and queries. It decides nothing: statuses, limits and the current time are parameters. Use cases that write more than once use `repo.Atomically`.
+
+Some rules need a set-based statement for speed or to be safe under concurrency, for example claiming the next job or deleting expired sessions. Such a method is named after its rule, takes thresholds and time as parameters, and has an integration test that compares it with the rule in the domain:
 
 ```go
-// src/store/interfaces.go
-type RecipeStore interface {
-    Save(recipe models.Recipe) (int, error)
-    GetByID(id string) (models.Recipe, error)
-    Update(recipe models.Recipe) error
-    Delete(id string) error
-    GetAll() ([]models.Recipe, error)
-    GetFiltered(params models.FilterParams) ([]models.Recipe, error)
-    GetRandomID() (int, error)
-}
+// accounts/accounts.go
+func (s Session) IsExpired(now time.Time) bool
 
-type TagStore interface {
-    GetOrCreate(name string) (models.Tag, error)
-    Search(query string) ([]models.Tag, error)
-    GetByRecipeID(recipeID int) ([]models.Tag, error)
-    GetForRecipes(recipeIDs []int) (map[int][]models.Tag, error)
-    AddToRecipe(recipeID, tagID int) error
-    RemoveFromRecipe(recipeID, tagID int) error
-    SetRecipeTags(recipeID int, tagNames []string) error
-}
-
-type UserTagStore interface {
-    GetOrCreate(userID, recipeID int, name string) (models.UserTag, error)
-    Search(userID int, query string) ([]string, error)
-    GetByRecipeID(userID, recipeID int) ([]models.UserTag, error)
-    Remove(userID, tagID int) error
-}
-
-type CommentStore interface {
-    GetByRecipeID(recipeID string) ([]models.Comment, error)
-    Save(comment models.Comment) error
-    GetLatestByUserAndRecipe(userID, recipeID int) (models.Comment, error)
-}
-
-type UserStore interface {
-    GetUsernameByID(userID int) (string, error)
-}
+// accounts/ports.go
+DeleteExpiredSessions(ctx context.Context, now time.Time) (int, error)
 ```
 
-## PostgreSQL Implementations
+**Handlers.** Parse the input, call a service, map the result. `errorMessages` in `handlers/errors.go` is the only place that turns domain errors into status codes, for pages, htmx fragments and JSON. An `InvalidError` carries a message for the user, everything else gets the text that the handler chose.
 
-Each store interface has a corresponding PostgreSQL implementation:
+**Templates.** Ask the entity (`{{if .IsPending}}`) instead of comparing statuses.
 
-```go
-// src/store/postgres/recipe.go
-type RecipeStore struct {
-    db *sql.DB
-}
+## Adding a use case
 
-func NewRecipeStore(db *sql.DB) *RecipeStore {
-    return &RecipeStore{db: db}
-}
+Example: archiving a recipe.
 
-func (s *RecipeStore) Save(recipe models.Recipe) (int, error) {
-    query := `INSERT INTO recipes (...) VALUES ($1, $2, ...) RETURNING id`
-    var id int
-    err := s.db.QueryRow(query, recipe.Title, ...).Scan(&id)
-    return id, err
-}
+1. Write the rule on the entity in `recipes/recipe.go`, with a unit test.
+2. If data has to be stored that isn't yet, add a method to `Repository` in `recipes/ports.go`, implement it in `adapters/postgres/recipe.go` with an integration test, and add it to `adapters/fakes`.
+3. Add the use case to `recipes.Service`:
 
-func (s *RecipeStore) GetByID(id string) (models.Recipe, error) {
-    var recipe models.Recipe
-    err := s.db.QueryRow("SELECT ... FROM recipes WHERE id = $1", id).
-        Scan(&recipe.ID, &recipe.Title, ...)
-    return recipe, err
-}
-```
+   ```go
+   func (s *Service) Archive(ctx context.Context, actor domain.Actor, recipeID int) error
+   ```
 
-## Handler Dependency Injection
+   It loads the recipe, checks `CanBeEditedBy(actor)`, applies the change and saves it. Test it with `fakes.RecipeRepository`.
+4. Add a handler that parses the ID, calls `h.Recipes.Archive` and passes errors to one of the helpers in `handlers/errors.go`. Register the route in `main.go`.
 
-The Handler struct holds all store dependencies as interfaces:
+A new external service gets a port in the domain package that needs it, an adapter in its own package below `adapters/`, and is created in `main.go`.
 
-```go
-// src/handlers/handler.go
-type Handler struct {
-    DB           *sql.DB
-    RecipeStore  store.RecipeStore
-    TagStore     store.TagStore
-    UserTagStore store.UserTagStore
-    CommentStore store.CommentStore
-    UserStore    store.UserStore
-}
+## Testing
 
-func NewHandler(
-    db *sql.DB,
-    recipeStore store.RecipeStore,
-    tagStore store.TagStore,
-    userTagStore store.UserTagStore,
-    commentStore store.CommentStore,
-    userStore store.UserStore,
-) *Handler {
-    return &Handler{
-        DB:           db,
-        RecipeStore:  recipeStore,
-        TagStore:     tagStore,
-        UserTagStore: userTagStore,
-        CommentStore: commentStore,
-        UserStore:    userStore,
-    }
-}
-```
-
-Handler methods use the injected stores:
-
-```go
-// src/handlers/recipe.go
-func (h *Handler) ListRecipesHandler(w http.ResponseWriter, r *http.Request) {
-    recipes, err := h.RecipeStore.GetAll()
-    if err != nil {
-        http.Error(w, "Failed to fetch recipes", http.StatusInternalServerError)
-        return
-    }
-
-    recipeIDs := make([]int, len(recipes))
-    for i, r := range recipes {
-        recipeIDs[i] = r.ID
-    }
-    tagsMap, _ := h.TagStore.GetForRecipes(recipeIDs)
-
-    for i := range recipes {
-        recipes[i].Tags = tagsMap[recipes[i].ID]
-    }
-    // ... render template
-}
-```
-
-## Wiring in main.go
-
-All dependencies are created and wired together at application startup:
-
-```go
-// src/main.go
-func main() {
-    // Initialize single connection pool
-    database, err := db.InitPool()
-    defer db.ClosePool()
-
-    // Create concrete store implementations
-    recipeStore := postgres.NewRecipeStore(database)
-    tagStore := postgres.NewTagStore(database)
-    userTagStore := postgres.NewUserTagStore(database)
-    commentStore := postgres.NewCommentStore(database)
-    userStore := postgres.NewUserStore(database)
-
-    // Inject into Handler
-    h := handlers.NewHandler(database, recipeStore, tagStore,
-                             userTagStore, commentStore, userStore)
-
-    // Wire routes
-    mux.Handle("GET /recipes", userContext(http.HandlerFunc(h.ListRecipesHandler)))
-    mux.Handle("POST /recipes/create",
-        userContext(requireAuth(http.HandlerFunc(h.PostCreateRecipeHandler))))
-}
-```
-
-## Connection Pool
-
-The database package manages a single shared connection pool:
-
-```go
-// src/db/db.go
-var pool *sql.DB
-
-func InitPool() (*sql.DB, error) {
-    if pool != nil {
-        return pool, nil
-    }
-
-    db, err := sql.Open("postgres", connectionString)
-    db.SetMaxOpenConns(25)
-    db.SetMaxIdleConns(25)
-    pool = db
-    return pool, nil
-}
-
-func ClosePool() error {
-    if pool != nil {
-        return pool.Close()
-    }
-    return nil
-}
-```
-
-## Benefits
-
-1. **Testability**: Create mock stores that return test data without a database
-2. **Separation of concerns**: HTTP handling and data access are cleanly separated
-3. **Swappable implementations**: Could add SQLite or other backends
-4. **Single source of truth**: One place for each SQL query
-5. **Dependency injection**: Clear visibility into handler dependencies
-
-## Adding a New Store
-
-1. Define the interface in `src/store/interfaces.go`
-2. Create implementation in `src/store/postgres/newstore.go`
-3. Add field to Handler struct in `src/handlers/handler.go`
-4. Update `NewHandler` function
-5. Create store instance in `main.go` and pass to `NewHandler`
-
-## Testing with Mocks
-
-To test handlers without a database, create mock implementations:
-
-```go
-// src/store/mock/recipe.go
-type RecipeStore struct {
-    Recipes []models.Recipe
-    SaveFn  func(models.Recipe) (int, error)
-}
-
-func (m *RecipeStore) GetAll() ([]models.Recipe, error) {
-    return m.Recipes, nil
-}
-
-func (m *RecipeStore) Save(recipe models.Recipe) (int, error) {
-    if m.SaveFn != nil {
-        return m.SaveFn(recipe)
-    }
-    return 1, nil
-}
-```
-
-Then in tests:
-
-```go
-func TestListRecipesHandler(t *testing.T) {
-    mockRecipeStore := &mock.RecipeStore{
-        Recipes: []models.Recipe{{ID: 1, Title: "Test"}},
-    }
-    mockTagStore := &mock.TagStore{}
-
-    h := handlers.NewHandler(nil, mockRecipeStore, mockTagStore, nil, nil, nil)
-
-    req := httptest.NewRequest("GET", "/recipes", nil)
-    w := httptest.NewRecorder()
-
-    h.ListRecipesHandler(w, req)
-
-    // assert response
-}
-```
+See [TESTING.md](../TESTING.md).

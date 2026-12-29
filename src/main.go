@@ -12,21 +12,27 @@ import (
 	"syscall"
 	"time"
 
+	_ "github.com/golang-migrate/migrate/v4/source/file"
 	"github.com/honeycombio/otel-config-go/otelconfig"
+	"github.com/mr-flannery/go-recipe-book/src/accounts"
+	"github.com/mr-flannery/go-recipe-book/src/adapters/imaging"
+	"github.com/mr-flannery/go-recipe-book/src/adapters/llm"
+	"github.com/mr-flannery/go-recipe-book/src/adapters/mail"
+	"github.com/mr-flannery/go-recipe-book/src/adapters/postgres"
+	"github.com/mr-flannery/go-recipe-book/src/adapters/web"
+	"github.com/mr-flannery/go-recipe-book/src/adapters/worker"
+	"github.com/mr-flannery/go-recipe-book/src/adapters/youtube"
 	"github.com/mr-flannery/go-recipe-book/src/auth"
 	"github.com/mr-flannery/go-recipe-book/src/config"
 	"github.com/mr-flannery/go-recipe-book/src/db"
 	"github.com/mr-flannery/go-recipe-book/src/extraction"
 	"github.com/mr-flannery/go-recipe-book/src/handlers"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
-	"github.com/mr-flannery/go-recipe-book/src/mail"
 	"github.com/mr-flannery/go-recipe-book/src/middleware"
-	"github.com/mr-flannery/go-recipe-book/src/store/postgres"
+	"github.com/mr-flannery/go-recipe-book/src/recipes"
 	"github.com/mr-flannery/go-recipe-book/src/templates"
 	"github.com/mr-flannery/go-recipe-book/src/utils"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
-
-	_ "github.com/golang-migrate/migrate/v4/source/file"
 )
 
 const (
@@ -84,17 +90,8 @@ func main() {
 	}
 	defer db.ClosePool()
 
-	authStore := postgres.NewAuthStore(database)
-
-	recipeStore := postgres.NewRecipeStore(database)
-	tagStore := postgres.NewTagStore(database)
-	userTagStore := postgres.NewUserTagStore(database)
-	commentStore := postgres.NewCommentStore(database)
-	ingredientStore := postgres.NewIngredientStore(database)
-	userPreferencesStore := postgres.NewUserPreferencesStore(database)
-	apiKeyStore := postgres.NewAPIKeyStore(database)
-	extractionJobStore := postgres.NewExtractionJobStore(database)
-	extractionFeedbackStore := postgres.NewExtractionFeedbackStore(database)
+	recipeService := recipes.NewService(postgres.NewRecipeRepository(database), imaging.NewProcessor(), time.Now)
+	extractionRepository := postgres.NewExtractionRepository(database)
 	renderer := templates.NewRenderer(templates.Templates)
 
 	var mailClient mail.MailClient
@@ -110,24 +107,40 @@ func main() {
 		}
 	}
 
-	var apiEncryptionKey []byte
+	// Stays nil without a key, because an interface with an empty cipher would not be nil.
+	var apiKeyCipher accounts.KeyCipher
 	if config.Api.EncryptionKey != "" {
-		apiEncryptionKey = []byte(config.Api.EncryptionKey)
-		if len(apiEncryptionKey) != 32 {
+		if len(config.Api.EncryptionKey) != 32 {
 			slog.Error("API_ENCRYPTION_KEY must be exactly 32 bytes for AES-256")
 			panic("API_ENCRYPTION_KEY must be exactly 32 bytes")
 		}
+		apiKeyCipher = utils.NewCipher([]byte(config.Api.EncryptionKey))
 	}
 
-	baseURL := os.Getenv("BASE_URL")
-	if baseURL == "" {
-		baseURL = "http://localhost:8080"
+	accountService := accounts.NewService(accounts.ServiceDeps{
+		Repo:          postgres.NewAccountRepository(database),
+		Recipes:       recipeService,
+		Notifier:      mail.NewAccountNotifier(mailClient, utils.GetAppBaseURL()),
+		Cipher:        apiKeyCipher,
+		Now:           time.Now,
+		Admin:         accounts.Contact{Username: config.DB.Admin.Username, Email: config.DB.Admin.Email},
+		LegacyAPIKeys: config.Api.Keys,
+	})
+
+	isDevelopment := config.Environment.Mode == "development"
+	sessionCookie := auth.NewSessionCookie(isDevelopment)
+
+	h := &handlers.Handler{
+		Recipes:       recipeService,
+		Extraction:    extraction.NewService(extractionRepository, time.Now),
+		Accounts:      accountService,
+		SessionCookie: sessionCookie,
+		Renderer:      renderer,
+		Imprint:       handlers.Imprint(config.Imprint),
+		ShuttingDown:  shutdownSignal.Done(),
 	}
 
-	h := handlers.NewHandler(database, recipeStore, tagStore, userTagStore, commentStore, authStore, ingredientStore, userPreferencesStore, apiKeyStore, extractionJobStore, extractionFeedbackStore, renderer, mailClient, apiEncryptionKey, baseURL)
-	h.ShuttingDown = shutdownSignal.Done()
-
-	var runningWorker atomic.Pointer[extraction.Worker]
+	var runningWorker atomic.Pointer[worker.Worker]
 
 	// onMigrationsReady runs the DB-dependent startup steps and flips the readiness
 	// flag. Called inline if startup migrations succeeded, otherwise by the
@@ -136,7 +149,7 @@ func main() {
 	onMigrationsReady := func() {
 		postInitOnce.Do(func() {
 			slog.Info("Creating seed admin account...")
-			if err := auth.CreateSeedAdmin(context.Background(), authStore, config.DB.Admin.Username, config.DB.Admin.Email, config.DB.Admin.Password); err != nil {
+			if err := accountService.EnsureAdminExists(context.Background(), config.DB.Admin.Password); err != nil {
 				slog.Error("Failed to create seed admin", "error", err)
 				return
 			}
@@ -144,24 +157,23 @@ func main() {
 			go func() {
 				for {
 					time.Sleep(1 * time.Hour)
-					if err := auth.CleanupExpiredSessions(context.Background(), authStore); err != nil {
-						slog.Error("Failed to cleanup expired sessions", "error", err)
-					}
-					if err := auth.CleanupExpiredPasswordResetTokens(context.Background(), authStore); err != nil {
-						slog.Error("Failed to cleanup expired password reset tokens", "error", err)
+					if err := accountService.CleanUp(context.Background()); err != nil {
+						slog.Error("Failed to clean up expired sessions and password reset tokens", "error", err)
 					}
 				}
 			}()
 
 			if config.Extraction.OpenRouterAPIKey != "" {
-				workerConfig := extraction.WorkerConfig{
-					Concurrency:      2,
-					PollInterval:     5 * time.Second,
-					OpenRouterAPIKey: config.Extraction.OpenRouterAPIKey,
-					YouTubeAPIKey:    config.Extraction.YouTubeAPIKey,
-					BaseURL:          baseURL,
-				}
-				extractionWorker := extraction.NewWorker(workerConfig, extractionJobStore, recipeStore, tagStore, authStore, mailClient)
+				extractionWorker := worker.New(worker.Config{Concurrency: 2, PollInterval: 5 * time.Second}, extraction.NewProcessor(extraction.ProcessorDeps{
+					Repo:      extractionRepository,
+					Recipes:   recipeService,
+					Extractor: llm.NewClient(config.Extraction.OpenRouterAPIKey),
+					Websites:  web.NewFetcher(),
+					Videos:    youtube.NewSource(config.Extraction.YouTubeAPIKey),
+					Users:     accountService,
+					Notifier:  mail.NewExtractionNotifier(mailClient, utils.GetAppBaseURL()),
+					Now:       time.Now,
+				}))
 				extractionWorker.Start()
 				runningWorker.Store(extractionWorker)
 				slog.Info("Extraction worker started")
@@ -180,9 +192,9 @@ func main() {
 		go retryMigrationsForever(onMigrationsReady)
 	}
 
-	userContext := auth.UserContextMiddleware(authStore, userPreferencesStore)
+	userContext := auth.UserContextMiddleware(accountService, sessionCookie, renderer.RenderError)
 	requireAuth := auth.RequireAuth()
-	requireAPIKey := auth.RequireAPIKey(apiKeyStore, authStore)
+	requireAPIKey := auth.RequireAPIKey(accountService)
 	limitLogin := middleware.LimitByClientIP(middleware.NewRateLimiter(config.RateLimits.Login), renderer)
 	limitRegister := middleware.LimitByClientIP(middleware.NewRateLimiter(config.RateLimits.Register), renderer)
 	limitForgotPassword := middleware.LimitByClientIP(middleware.NewRateLimiter(config.RateLimits.ForgotPassword), renderer)
@@ -195,7 +207,7 @@ func main() {
 
 	staticPath := filepath.Join(utils.GetBasePath(), "src", "static")
 	staticHandler := http.StripPrefix("/static/", http.FileServer(http.Dir(staticPath)))
-	if config.Environment.Mode == "development" {
+	if isDevelopment {
 		mux.Handle("/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 			staticHandler.ServeHTTP(w, r)
@@ -511,17 +523,17 @@ func flushTelemetry(flush func(context.Context) error) {
 	}
 }
 
-func shutDown(server *http.Server, worker *extraction.Worker) {
+func shutDown(server *http.Server, extractionWorker *worker.Worker) {
 	slog.Info("Shutting down...")
 	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 
 	var wg sync.WaitGroup
-	if worker != nil {
+	if extractionWorker != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			worker.Stop(ctx)
+			extractionWorker.Stop(ctx)
 		}()
 	}
 	if err := server.Shutdown(ctx); err != nil {

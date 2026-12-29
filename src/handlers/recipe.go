@@ -1,136 +1,61 @@
 package handlers
 
 import (
-	"encoding/base64"
+	"context"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
-	"strings"
 
+	"github.com/mr-flannery/go-recipe-book/src/accounts"
 	"github.com/mr-flannery/go-recipe-book/src/auth"
+	"github.com/mr-flannery/go-recipe-book/src/domain"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
-	"github.com/mr-flannery/go-recipe-book/src/models"
 	"github.com/mr-flannery/go-recipe-book/src/recipes"
 )
 
+const recipeNotFoundMessage = "The recipe you're looking for doesn't exist or has been removed."
+
 func (h *Handler) GetCreateRecipeHandler(w http.ResponseWriter, r *http.Request) {
-	data := struct {
-		UserInfo *auth.UserInfo
-	}{
-		UserInfo: auth.GetUserInfoFromContext(r.Context()),
-	}
-	h.Renderer.RenderPage(w, "create.gohtml", data)
+	h.renderRecipeForm(w, r, "create.gohtml", recipes.Recipe{})
 }
 
 func (h *Handler) PostCreateRecipeHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	err := r.ParseMultipartForm(10 << 20)
-	if err != nil {
+	logging.Add(ctx, "action", "recipe.create")
+	if err := r.ParseMultipartForm(maxRecipeFormMemory); err != nil {
 		logging.AddError(ctx, err, "Failed to parse multipart form")
 		http.Error(w, "Failed to parse form data", http.StatusBadRequest)
 		return
 	}
-
-	user := auth.GetUserFromContext(ctx)
-	if user == nil {
+	if auth.GetUserFromContext(ctx) == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
 
-	var prepTime, cookTime, calories int
-	if prepTimeStr := r.FormValue("preptime"); prepTimeStr != "" {
-		prepTime, err = strconv.Atoi(prepTimeStr)
-		if err != nil {
-			logging.AddError(ctx, err, "Invalid prep time")
-			http.Error(w, "Invalid prep time", http.StatusBadRequest)
-			return
-		}
-	}
-
-	if cookTimeStr := r.FormValue("cooktime"); cookTimeStr != "" {
-		cookTime, err = strconv.Atoi(cookTimeStr)
-		if err != nil {
-			logging.AddError(ctx, err, "Invalid cook time")
-			http.Error(w, "Invalid cook time", http.StatusBadRequest)
-			return
-		}
-	}
-
-	if caloriesStr := r.FormValue("calories"); caloriesStr != "" {
-		calories, err = strconv.Atoi(caloriesStr)
-		if err != nil {
-			logging.AddError(ctx, err, "Invalid calories")
-			http.Error(w, "Invalid calories", http.StatusBadRequest)
-			return
-		}
-	}
-
-	var imageData []byte
-
-	croppedImageData := r.FormValue("cropped_image_data")
-	if croppedImageData != "" {
-		if strings.HasPrefix(croppedImageData, "data:image/") {
-			commaIndex := strings.Index(croppedImageData, ",")
-			if commaIndex != -1 {
-				croppedImageData = croppedImageData[commaIndex+1:]
-			}
-		}
-
-		decodedData, err := base64.StdEncoding.DecodeString(croppedImageData)
-		if err != nil {
-			logging.AddError(ctx, err, "Failed to decode cropped image data")
-			http.Error(w, "Failed to process cropped image", http.StatusBadRequest)
-			return
-		}
-		imageData = decodedData
-	} else {
-		file, _, err := r.FormFile("image")
-		if err == nil {
-			defer file.Close()
-			imageData, err = io.ReadAll(file)
-			if err != nil {
-				logging.AddError(ctx, err, "Failed to read image file")
-				http.Error(w, "Failed to read image file", http.StatusInternalServerError)
-				return
-			}
-		} else if err != http.ErrMissingFile {
-			logging.AddError(ctx, err, "Error processing image file")
-			http.Error(w, "Error processing image file", http.StatusBadRequest)
-			return
-		}
-	}
-
-	recipe := models.Recipe{
-		Title:          r.FormValue("title"),
-		Description:    r.FormValue("description"),
-		IngredientsMD:  r.FormValue("ingredients"),
-		InstructionsMD: r.FormValue("instructions"),
-		PrepTime:       prepTime,
-		CookTime:       cookTime,
-		Calories:       calories,
-		Source:         r.FormValue("source"),
-		Image:          imageData,
-		AuthorID:       user.ID,
-	}
-
-	recipeID, err := recipes.Create(ctx, h.RecipeStore, h.TagStore, recipe, strings.Split(r.FormValue("tags"), ","))
+	draft, err := parseRecipeForm(r)
 	if err != nil {
-		logging.AddError(ctx, err, "Failed to save recipe")
-		http.Error(w, "Failed to save recipe", http.StatusInternalServerError)
+		sendTextError(w, r, err, errorMessages{failed: "Failed to read image file"})
+		return
+	}
+	logging.Add(ctx, "recipe.title", draft.Title)
+
+	recipeID, err := h.Recipes.Create(ctx, auth.ActorFromContext(ctx), draft)
+	if errors.Is(err, domain.ErrInvalid) {
+		h.renderRejectedRecipeForm(w, r, "create.gohtml", recipes.Recipe{}, draft, err)
+		return
+	}
+	if err != nil {
+		sendTextError(w, r, err, errorMessages{failed: "Failed to save recipe"})
 		return
 	}
 
-	logging.AddMany(ctx, map[string]any{
-		"action":       "recipe.create",
-		"recipe.id":    recipeID,
-		"recipe.title": recipe.Title,
-	})
+	logging.Add(ctx, "recipe.id", recipeID)
 	http.Redirect(w, r, fmt.Sprintf("/recipes/%d", recipeID), http.StatusSeeOther)
 }
 
 func listPreferences(userInfo *auth.UserInfo) (pageSize int, viewMode string) {
-	pageSize, viewMode = models.DefaultPageSize, models.DefaultViewMode
+	pageSize, viewMode = accounts.DefaultPageSize, accounts.DefaultViewMode
 	if userInfo.PageSize > 0 {
 		pageSize = userInfo.PageSize
 	}
@@ -140,933 +65,282 @@ func listPreferences(userInfo *auth.UserInfo) (pageSize int, viewMode string) {
 	return pageSize, viewMode
 }
 
-func (h *Handler) ListRecipesHandler(w http.ResponseWriter, r *http.Request) {
+// recipeListData is embedded, so that the page and the fragment use the same field names.
+type recipeListData struct {
+	Recipes     []recipes.RecipeListItem
+	IsLoggedIn  bool
+	CurrentUser *accounts.User
+	ViewMode    string
+	PaginationData
+}
+
+func (h *Handler) listRecipes(r *http.Request, filterState FilterState, viewMode string) (recipeListData, error) {
 	ctx := r.Context()
-	userInfo := auth.GetUserInfoFromContext(ctx)
-	currentUser := auth.GetUserFromContext(ctx)
-	pageSize, viewMode := listPreferences(userInfo)
-
-	query := r.URL.Query()
-
-	if ps := query.Get("page_size"); ps != "" {
-		if parsed, err := strconv.Atoi(ps); err == nil && parsed > 0 && parsed <= 100 {
-			pageSize = parsed
-		}
-	}
-
-	currentPage := 1
-	if p := query.Get("page"); p != "" {
-		if parsed, err := strconv.Atoi(p); err == nil && parsed > 0 {
-			currentPage = parsed
-		}
-	}
-
-	filterState := FilterState{
-		Page:         currentPage,
-		PageSize:     pageSize,
-		Search:       strings.TrimSpace(query.Get("search")),
-		Tags:         query.Get("tags"),
-		UserTags:     query.Get("user_tags"),
-		AuthoredByMe: query.Get("authored_by_me") == "1",
-	}
-
-	if calOp := query.Get("calories_op"); calOp != "" {
-		filterState.CaloriesOp = calOp
-		if calVal, err := strconv.Atoi(query.Get("calories_value")); err == nil && calVal > 0 {
-			filterState.CaloriesValue = calVal
-		}
-	}
-	if prepOp := query.Get("prep_time_op"); prepOp != "" {
-		filterState.PrepTimeOp = prepOp
-		if prepVal, err := strconv.Atoi(query.Get("prep_time_value")); err == nil && prepVal > 0 {
-			filterState.PrepTimeValue = prepVal
-		}
-	}
-	if cookOp := query.Get("cook_time_op"); cookOp != "" {
-		filterState.CookTimeOp = cookOp
-		if cookVal, err := strconv.Atoi(query.Get("cook_time_value")); err == nil && cookVal > 0 {
-			filterState.CookTimeValue = cookVal
-		}
-	}
-
-	offset := (currentPage - 1) * pageSize
-	limit := pageSize
-
-	filterParams := models.FilterParams{
-		Search:        filterState.Search,
-		Limit:         limit,
-		Offset:        offset,
-		CaloriesOp:    filterState.CaloriesOp,
-		CaloriesValue: filterState.CaloriesValue,
-		PrepTimeOp:    filterState.PrepTimeOp,
-		PrepTimeValue: filterState.PrepTimeValue,
-		CookTimeOp:    filterState.CookTimeOp,
-		CookTimeValue: filterState.CookTimeValue,
-	}
-
-	if filterState.Tags != "" {
-		for _, tag := range strings.Split(filterState.Tags, ",") {
-			tag = strings.TrimSpace(tag)
-			if tag != "" {
-				filterParams.Tags = append(filterParams.Tags, tag)
-			}
-		}
-	}
-
-	if filterState.AuthoredByMe && userInfo.IsLoggedIn && currentUser != nil {
-		filterParams.AuthorID = currentUser.ID
-	}
-
-	if filterState.UserTags != "" && userInfo.IsLoggedIn && currentUser != nil {
-		filterParams.UserID = currentUser.ID
-		for _, tag := range strings.Split(filterState.UserTags, ",") {
-			tag = strings.TrimSpace(tag)
-			if tag != "" {
-				filterParams.UserTags = append(filterParams.UserTags, tag)
-			}
-		}
-	}
-
-	recipes, err := h.RecipeStore.GetFiltered(ctx, filterParams)
+	actor := auth.ActorFromContext(ctx)
+	result, err := h.Recipes.List(ctx, actor, filterState.toFilter(actor))
 	if err != nil {
-		logging.AddError(ctx, err, "Failed to fetch recipes")
-		logging.Add(ctx, "action", "recipe.list")
-		h.Renderer.RenderError(w, r, http.StatusInternalServerError, "Failed to fetch recipes. Please try again later.")
-		return
+		return recipeListData{}, err
 	}
-
-	countParams := filterParams
-	countParams.Limit = 0
-	countParams.Offset = 0
-	totalCount, _ := h.RecipeStore.CountFiltered(ctx, countParams)
-
-	recipeIDs := make([]int, len(recipes))
-	for i, rec := range recipes {
-		recipeIDs[i] = rec.ID
-	}
-	tagsMap, _ := h.TagStore.GetForRecipes(ctx, recipeIDs)
-
-	for i := range recipes {
-		recipes[i].Tags = tagsMap[recipes[i].ID]
-	}
-
-	if userInfo.IsLoggedIn && currentUser != nil {
-		userTagsMap, _ := h.UserTagStore.GetForRecipes(ctx, currentUser.ID, recipeIDs)
-		for i := range recipes {
-			recipes[i].UserTags = userTagsMap[recipes[i].ID]
-		}
-	}
-
-	pagination := CalculatePagination(totalCount, currentPage, pageSize)
-
 	logging.AddMany(ctx, map[string]any{
-		"action":       "recipe.list",
-		"result.count": len(recipes),
-		"result.total": totalCount,
-		"filter.page":  currentPage,
+		"result.count": len(result.Recipes),
+		"result.total": result.Total,
+		"filter.page":  filterState.Page,
 	})
-
-	data := struct {
-		Recipes     []models.RecipeListItem
-		UserInfo    *auth.UserInfo
-		IsLoggedIn  bool
-		CurrentUser *auth.User
-		ViewMode    string
-		FilterState FilterState
-		PaginationData
-	}{
-		Recipes:        recipes,
-		UserInfo:       userInfo,
-		IsLoggedIn:     userInfo.IsLoggedIn,
+	currentUser := auth.GetUserFromContext(ctx)
+	return recipeListData{
+		Recipes:        result.Recipes,
+		IsLoggedIn:     currentUser != nil,
 		CurrentUser:    currentUser,
 		ViewMode:       viewMode,
-		FilterState:    filterState,
-		PaginationData: pagination,
+		PaginationData: CalculatePagination(result.Total, filterState.Page, filterState.PageSize),
+	}, nil
+}
+
+func (h *Handler) ListRecipesHandler(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	logging.Add(ctx, "action", "recipe.list")
+	userInfo := auth.GetUserInfoFromContext(ctx)
+	pageSize, viewMode := listPreferences(userInfo)
+	filterState := parseFilterState(r.URL.Query(), pageSize)
+
+	list, err := h.listRecipes(r, filterState, viewMode)
+	if err != nil {
+		h.renderErrorPage(w, r, err, errorMessages{failed: "Failed to fetch recipes. Please try again later."})
+		return
+	}
+	h.Renderer.RenderPage(w, "list.gohtml", struct {
+		recipeListData
+		UserInfo    *auth.UserInfo
+		FilterState FilterState
+	}{list, userInfo, filterState})
+}
+
+func (h *Handler) FilterRecipesHTMXHandler(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	logging.Add(ctx, "action", "recipe.filter")
+	r.ParseForm()
+	pageSize, viewMode := listPreferences(auth.GetUserInfoFromContext(ctx))
+	filterState := parseFilterState(r.Form, pageSize)
+
+	if requested := r.FormValue("view_mode"); accounts.IsViewMode(requested) {
+		viewMode = requested
+		if actor := auth.ActorFromContext(ctx); !actor.IsAnonymous() {
+			if err := h.Accounts.SaveViewMode(ctx, actor, viewMode); err != nil {
+				logging.AddError(ctx, err, "Failed to save view mode preference")
+			}
+		}
 	}
 
-	h.Renderer.RenderPage(w, "list.gohtml", data)
+	list, err := h.listRecipes(r, filterState, viewMode)
+	if err != nil {
+		sendTextError(w, r, err, errorMessages{failed: "Failed to fetch filtered recipes"})
+		return
+	}
+	w.Header().Set("HX-Replace-Url", filterState.ToURLQuery())
+	h.Renderer.RenderFragment(w, "recipe-cards", list)
 }
 
 func (h *Handler) GetUpdateRecipeHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	recipeID := r.PathValue("id")
-	recipe, err := h.RecipeStore.GetByID(ctx, recipeID)
+	messages := errorMessages{notFound: recipeNotFoundMessage, forbidden: "You can only edit your own recipes."}
+	recipeID, err := parseRecipePageID(r)
 	if err != nil {
-		h.Renderer.RenderError(w, r, http.StatusNotFound, "The recipe you're looking for doesn't exist or has been removed.")
+		h.renderErrorPage(w, r, err, messages)
 		return
 	}
 
-	currentUser := auth.GetUserFromContext(ctx)
-	if currentUser == nil {
+	recipe, err := h.Recipes.GetForEditing(ctx, auth.ActorFromContext(ctx), recipeID)
+	if errors.Is(err, domain.ErrForbidden) && auth.GetUserFromContext(ctx) == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-
-	if currentUser.ID != recipe.AuthorID {
-		h.Renderer.RenderError(w, r, http.StatusForbidden, "You can only edit your own recipes.")
+	if err != nil {
+		h.renderErrorPage(w, r, err, messages)
 		return
 	}
+	h.renderRecipeForm(w, r, "update.gohtml", recipe)
+}
 
-	recipeIDInt, _ := strconv.Atoi(recipeID)
-	recipe.Tags, _ = h.TagStore.GetByRecipeID(ctx, recipeIDInt)
-
-	data := struct {
-		Recipe   models.Recipe
-		UserInfo *auth.UserInfo
-	}{
-		Recipe:   recipe,
-		UserInfo: auth.GetUserInfoFromContext(ctx),
+// parseRecipePageID treats malformed IDs like those of recipes that don't exist.
+func parseRecipePageID(r *http.Request) (int, error) {
+	recipeID, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		return 0, domain.ErrNotFound
 	}
-
-	h.Renderer.RenderPage(w, "update.gohtml", data)
+	return recipeID, nil
 }
 
 func (h *Handler) PostUpdateRecipeHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	recipeID, err := strconv.Atoi(r.PathValue("id"))
+	logging.Add(ctx, "action", "recipe.update")
+	messages := errorMessages{
+		notFound:  "Recipe not found",
+		forbidden: "Forbidden: You can only edit your own recipes",
+		failed:    "Failed to update recipe",
+	}
+	recipeID, err := parsePathID(r, "id", "Recipe ID")
 	if err != nil {
-		logging.AddError(ctx, err, "Invalid recipe ID")
-		http.Error(w, "Invalid recipe ID", http.StatusBadRequest)
+		sendTextError(w, r, err, messages)
 		return
 	}
-
-	err = r.ParseMultipartForm(10 << 20)
-	if err != nil {
+	logging.Add(ctx, "recipe.id", recipeID)
+	if err := r.ParseMultipartForm(maxRecipeFormMemory); err != nil {
 		logging.AddError(ctx, err, "Failed to parse multipart form")
 		http.Error(w, "Failed to parse form data", http.StatusBadRequest)
 		return
 	}
-
-	user := auth.GetUserFromContext(ctx)
-	if user == nil {
+	if auth.GetUserFromContext(ctx) == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
 
-	existingRecipe, err := h.RecipeStore.GetByID(ctx, strconv.Itoa(recipeID))
+	// The form shows the current image, so it needs the recipe if the input is rejected.
+	actor := auth.ActorFromContext(ctx)
+	recipe, err := h.Recipes.GetForEditing(ctx, actor, recipeID)
 	if err != nil {
-		logging.AddError(ctx, err, "Recipe not found")
-		http.Error(w, "Recipe not found", http.StatusNotFound)
+		sendTextError(w, r, err, messages)
 		return
 	}
-
-	if user.ID != existingRecipe.AuthorID {
-		http.Error(w, "Forbidden: You can only edit your own recipes", http.StatusForbidden)
+	draft, err := parseRecipeForm(r)
+	if err != nil {
+		sendTextError(w, r, err, errorMessages{failed: "Failed to read image file"})
 		return
 	}
+	logging.Add(ctx, "recipe.title", draft.Title)
 
-	var prepTime, cookTime, calories int
-	if prepTimeStr := r.FormValue("preptime"); prepTimeStr != "" {
-		prepTime, err = strconv.Atoi(prepTimeStr)
-		if err != nil {
-			logging.AddError(ctx, err, "Invalid prep time")
-			http.Error(w, "Invalid prep time", http.StatusBadRequest)
-			return
-		}
-	}
-
-	if cookTimeStr := r.FormValue("cooktime"); cookTimeStr != "" {
-		cookTime, err = strconv.Atoi(cookTimeStr)
-		if err != nil {
-			logging.AddError(ctx, err, "Invalid cook time")
-			http.Error(w, "Invalid cook time", http.StatusBadRequest)
-			return
-		}
-	}
-
-	if caloriesStr := r.FormValue("calories"); caloriesStr != "" {
-		calories, err = strconv.Atoi(caloriesStr)
-		if err != nil {
-			logging.AddError(ctx, err, "Invalid calories")
-			http.Error(w, "Invalid calories", http.StatusBadRequest)
-			return
-		}
-	}
-
-	var imageData []byte
-	croppedImageData := r.FormValue("cropped_image_data")
-	if croppedImageData != "" {
-		if strings.HasPrefix(croppedImageData, "data:image/") {
-			commaIndex := strings.Index(croppedImageData, ",")
-			if commaIndex != -1 {
-				croppedImageData = croppedImageData[commaIndex+1:]
-			}
-		}
-
-		decodedData, err := base64.StdEncoding.DecodeString(croppedImageData)
-		if err != nil {
-			logging.AddError(ctx, err, "Failed to decode cropped image data")
-			http.Error(w, "Failed to process cropped image", http.StatusBadRequest)
-			return
-		}
-		imageData = decodedData
-	} else {
-		file, _, err := r.FormFile("image")
-		if err == nil {
-			defer file.Close()
-			imageData, err = io.ReadAll(file)
-			if err != nil {
-				logging.AddError(ctx, err, "Failed to read image file")
-				http.Error(w, "Failed to read image file", http.StatusInternalServerError)
-				return
-			}
-		} else if err != http.ErrMissingFile {
-			logging.AddError(ctx, err, "Error processing image file")
-			http.Error(w, "Error processing image file", http.StatusBadRequest)
-			return
-		}
-	}
-
-	updatedRecipe := models.Recipe{
-		ID:             recipeID,
-		Title:          r.FormValue("title"),
-		Description:    r.FormValue("description"),
-		IngredientsMD:  r.FormValue("ingredients"),
-		InstructionsMD: r.FormValue("instructions"),
-		PrepTime:       prepTime,
-		CookTime:       cookTime,
-		Calories:       calories,
-		Source:         r.FormValue("source"),
-		Image:          imageData,
-		AuthorID:       user.ID,
-	}
-
-	if err := recipes.Update(ctx, h.RecipeStore, h.TagStore, updatedRecipe, strings.Split(r.FormValue("tags"), ",")); err != nil {
-		logging.AddError(ctx, err, "Failed to update recipe")
-		http.Error(w, "Failed to update recipe", http.StatusInternalServerError)
+	err = h.Recipes.Update(ctx, actor, recipeID, draft)
+	if errors.Is(err, domain.ErrInvalid) {
+		h.renderRejectedRecipeForm(w, r, "update.gohtml", recipe, draft, err)
 		return
 	}
-
-	logging.AddMany(ctx, map[string]any{
-		"action":       "recipe.update",
-		"recipe.id":    recipeID,
-		"recipe.title": updatedRecipe.Title,
-	})
+	if err != nil {
+		sendTextError(w, r, err, messages)
+		return
+	}
 	http.Redirect(w, r, fmt.Sprintf("/recipes/%d", recipeID), http.StatusSeeOther)
 }
 
 func (h *Handler) ViewRecipeHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	recipeID := r.PathValue("id")
-	if recipeID == "" {
+	logging.Add(ctx, "action", "recipe.view")
+	if r.PathValue("id") == "" {
 		h.Renderer.RenderError(w, r, http.StatusBadRequest, "No recipe specified.")
 		return
 	}
+	messages := errorMessages{notFound: recipeNotFoundMessage, failed: "Failed to load comments. Please try again later."}
+	recipeID, err := parseRecipePageID(r)
+	if err != nil {
+		h.renderErrorPage(w, r, err, messages)
+		return
+	}
+	logging.Add(ctx, "recipe.id", recipeID)
 
-	recipeIDInt, _ := strconv.Atoi(recipeID)
+	actor := auth.ActorFromContext(ctx)
+	view, err := h.Recipes.View(ctx, actor, recipeID)
+	if err != nil {
+		h.renderErrorPage(w, r, err, messages)
+		return
+	}
+	logging.Add(ctx, "recipe.title", view.Recipe.Title)
 
-	userInfo := auth.GetUserInfoFromContext(ctx)
+	var comments []CommentTemplateData
+	for _, comment := range view.Comments {
+		comments = append(comments, newCommentTemplateData(comment, comment.AuthorUsername, comment.CanBeEditedBy(actor)))
+	}
 	currentUser := auth.GetUserFromContext(ctx)
-	isLoggedIn := currentUser != nil
-
-	type recipeResult struct {
-		recipe models.Recipe
-		err    error
-	}
-	type commentsResult struct {
-		comments []models.Comment
-		err      error
-	}
-	type tagsResult struct {
-		tags []models.Tag
-		err  error
-	}
-	type userTagsResult struct {
-		userTags []models.UserTag
-		err      error
-	}
-
-	recipeCh := make(chan recipeResult, 1)
-	commentsCh := make(chan commentsResult, 1)
-	tagsCh := make(chan tagsResult, 1)
-	userTagsCh := make(chan userTagsResult, 1)
-
-	go func() {
-		recipe, err := h.RecipeStore.GetByID(ctx, recipeID)
-		recipeCh <- recipeResult{recipe, err}
-	}()
-
-	go func() {
-		comments, err := h.CommentStore.GetByRecipeID(ctx, recipeID)
-		commentsCh <- commentsResult{comments, err}
-	}()
-
-	go func() {
-		tags, err := h.TagStore.GetByRecipeID(ctx, recipeIDInt)
-		tagsCh <- tagsResult{tags, err}
-	}()
-
-	go func() {
-		if isLoggedIn {
-			userTags, err := h.UserTagStore.GetByRecipeID(ctx, currentUser.ID, recipeIDInt)
-			userTagsCh <- userTagsResult{userTags, err}
-		} else {
-			userTagsCh <- userTagsResult{nil, nil}
-		}
-	}()
-
-	recipeRes := <-recipeCh
-	if recipeRes.err != nil {
-		logging.AddError(ctx, recipeRes.err, "Recipe not found")
-		logging.AddMany(ctx, map[string]any{
-			"action":    "recipe.view",
-			"recipe.id": recipeIDInt,
-		})
-		h.Renderer.RenderError(w, r, http.StatusNotFound, "The recipe you're looking for doesn't exist or has been removed.")
-		return
-	}
-	recipe := recipeRes.recipe
-
-	commentsRes := <-commentsCh
-	if commentsRes.err != nil {
-		logging.AddError(ctx, commentsRes.err, "Failed to load comments")
-		logging.AddMany(ctx, map[string]any{
-			"action":    "recipe.view",
-			"recipe.id": recipeIDInt,
-		})
-		h.Renderer.RenderError(w, r, http.StatusInternalServerError, "Failed to load comments. Please try again later.")
-		return
-	}
-
-	tagsRes := <-tagsCh
-	recipe.Tags = tagsRes.tags
-
-	userTagsRes := <-userTagsCh
-	var userTags []models.UserTag
-	if isLoggedIn {
-		userTags = userTagsRes.userTags
-	}
-
-	logging.AddMany(ctx, map[string]any{
-		"action":       "recipe.view",
-		"recipe.id":    recipeIDInt,
-		"recipe.title": recipe.Title,
-	})
-
-	isRecipeAuthor := isLoggedIn && currentUser.ID == recipe.AuthorID
-
-	var commentsWithUsernames []CommentTemplateData
-	for _, comment := range commentsRes.comments {
-		commentsWithUsernames = append(commentsWithUsernames, CommentTemplateData{
-			Comment:  comment,
-			Username: comment.AuthorUsername,
-			IsAuthor: isLoggedIn && currentUser.ID == comment.AuthorID,
-		})
-	}
-
-	data := struct {
-		Recipe      models.Recipe
-		UserTags    []models.UserTag
+	h.Renderer.RenderPage(w, "view.gohtml", struct {
+		Recipe      recipes.Recipe
+		UserTags    []recipes.UserTag
 		Comments    []CommentTemplateData
 		IsLoggedIn  bool
-		CurrentUser *auth.User
+		CurrentUser *accounts.User
 		IsAuthor    bool
 		UserInfo    *auth.UserInfo
 	}{
-		Recipe:      recipe,
-		UserTags:    userTags,
-		Comments:    commentsWithUsernames,
-		IsLoggedIn:  isLoggedIn,
+		Recipe:      view.Recipe,
+		UserTags:    view.Recipe.UserTags,
+		Comments:    comments,
+		IsLoggedIn:  currentUser != nil,
 		CurrentUser: currentUser,
-		IsAuthor:    isRecipeAuthor,
-		UserInfo:    userInfo,
-	}
-
-	h.Renderer.RenderPage(w, "view.gohtml", data)
-}
-
-func (h *Handler) CommentHTMXHandler(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	recipeID := r.PathValue("id")
-	if recipeID == "" {
-		http.Error(w, "Recipe ID is required", http.StatusBadRequest)
-		return
-	}
-
-	user := auth.GetUserFromContext(ctx)
-	if user == nil {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-
-	r.ParseForm()
-	commentContent := r.FormValue("comment")
-	if commentContent == "" {
-		http.Error(w, "Comment content is required", http.StatusBadRequest)
-		return
-	}
-
-	recipeIDInt, err := strconv.Atoi(recipeID)
-	if err != nil {
-		http.Error(w, "Invalid recipe ID", http.StatusBadRequest)
-		return
-	}
-
-	comment := models.Comment{
-		RecipeID:  recipeIDInt,
-		AuthorID:  user.ID,
-		ContentMD: commentContent,
-	}
-
-	if err := h.CommentStore.Save(ctx, comment); err != nil {
-		logging.AddError(ctx, err, "Failed to save comment")
-		logging.AddMany(ctx, map[string]any{
-			"action":    "comment.create",
-			"recipe.id": recipeIDInt,
-		})
-		http.Error(w, "Failed to save comment", http.StatusInternalServerError)
-		return
-	}
-
-	savedComment, err := h.CommentStore.GetLatestByUserAndRecipe(ctx, user.ID, recipeIDInt)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to retrieve saved comment")
-		logging.AddMany(ctx, map[string]any{
-			"action":    "comment.create",
-			"recipe.id": recipeIDInt,
-		})
-		http.Error(w, "Failed to retrieve saved comment", http.StatusInternalServerError)
-		return
-	}
-
-	logging.AddMany(ctx, map[string]any{
-		"action":     "comment.create",
-		"recipe.id":  recipeIDInt,
-		"comment.id": savedComment.ID,
+		IsAuthor:    view.Recipe.CanBeEditedBy(actor),
+		UserInfo:    auth.GetUserInfoFromContext(ctx),
 	})
-
-	commentData := CommentTemplateData{
-		Comment:  savedComment,
-		Username: user.Username,
-		IsAuthor: true,
-	}
-
-	h.Renderer.RenderFragment(w, "comment.gohtml", commentData)
-}
-
-type CommentTemplateData struct {
-	models.Comment
-	Username string
-	IsAuthor bool
-}
-
-func (h *Handler) UpdateCommentHandler(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	commentIDStr := r.PathValue("id")
-	if commentIDStr == "" {
-		http.Error(w, "Comment ID is required", http.StatusBadRequest)
-		return
-	}
-
-	commentID, err := strconv.Atoi(commentIDStr)
-	if err != nil {
-		http.Error(w, "Invalid comment ID", http.StatusBadRequest)
-		return
-	}
-
-	user := auth.GetUserFromContext(ctx)
-	if user == nil {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-
-	comment, err := h.CommentStore.GetByID(ctx, commentID)
-	if err != nil {
-		http.Error(w, "Comment not found", http.StatusNotFound)
-		return
-	}
-
-	if comment.AuthorID != user.ID {
-		http.Error(w, "Forbidden: You can only edit your own comments", http.StatusForbidden)
-		return
-	}
-
-	r.ParseForm()
-	newContent := r.FormValue("comment")
-	if newContent == "" {
-		http.Error(w, "Comment content is required", http.StatusBadRequest)
-		return
-	}
-
-	if err := h.CommentStore.Update(ctx, commentID, newContent); err != nil {
-		logging.AddError(ctx, err, "Failed to update comment")
-		logging.AddMany(ctx, map[string]any{
-			"action":     "comment.update",
-			"comment.id": commentID,
-		})
-		http.Error(w, "Failed to update comment", http.StatusInternalServerError)
-		return
-	}
-
-	updatedComment, err := h.CommentStore.GetByID(ctx, commentID)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to retrieve updated comment")
-		logging.AddMany(ctx, map[string]any{
-			"action":     "comment.update",
-			"comment.id": commentID,
-		})
-		http.Error(w, "Failed to retrieve updated comment", http.StatusInternalServerError)
-		return
-	}
-
-	logging.AddMany(ctx, map[string]any{
-		"action":     "comment.update",
-		"comment.id": commentID,
-	})
-
-	commentData := CommentTemplateData{
-		Comment:  updatedComment,
-		Username: user.Username,
-		IsAuthor: true,
-	}
-
-	h.Renderer.RenderFragment(w, "comment.gohtml", commentData)
-}
-
-func (h *Handler) DeleteCommentHandler(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	commentIDStr := r.PathValue("id")
-	if commentIDStr == "" {
-		http.Error(w, "Comment ID is required", http.StatusBadRequest)
-		return
-	}
-
-	commentID, err := strconv.Atoi(commentIDStr)
-	if err != nil {
-		http.Error(w, "Invalid comment ID", http.StatusBadRequest)
-		return
-	}
-
-	user := auth.GetUserFromContext(ctx)
-	if user == nil {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-
-	comment, err := h.CommentStore.GetByID(ctx, commentID)
-	if err != nil {
-		http.Error(w, "Comment not found", http.StatusNotFound)
-		return
-	}
-
-	if comment.AuthorID != user.ID {
-		http.Error(w, "Forbidden: You can only delete your own comments", http.StatusForbidden)
-		return
-	}
-
-	if err := h.CommentStore.Delete(ctx, commentID); err != nil {
-		logging.AddError(ctx, err, "Failed to delete comment")
-		logging.AddMany(ctx, map[string]any{
-			"action":     "comment.delete",
-			"comment.id": commentID,
-		})
-		http.Error(w, "Failed to delete comment", http.StatusInternalServerError)
-		return
-	}
-
-	logging.AddMany(ctx, map[string]any{
-		"action":     "comment.delete",
-		"comment.id": commentID,
-	})
-
-	w.WriteHeader(http.StatusOK)
 }
 
 func (h *Handler) DeleteRecipeHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	recipeID := r.PathValue("id")
-	if recipeID == "" {
-		logging.AddMany(ctx, map[string]any{
-			"action": "recipe.delete",
-			"error":  "recipe ID is required",
-		})
+	logging.AddMany(ctx, map[string]any{"action": "recipe.delete", "recipe.id": r.PathValue("id")})
+	if r.PathValue("id") == "" {
 		http.Error(w, "Recipe ID is required", http.StatusBadRequest)
 		return
 	}
-
-	currentUser := auth.GetUserFromContext(ctx)
-	if currentUser == nil {
-		logging.AddMany(ctx, map[string]any{
-			"action":    "recipe.delete",
-			"recipe.id": recipeID,
-			"error":     "unauthorized",
-		})
+	if auth.GetUserFromContext(ctx) == nil {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
 
-	recipe, err := h.RecipeStore.GetByID(ctx, recipeID)
+	messages := errorMessages{
+		notFound:  "Recipe not found",
+		forbidden: "Forbidden: You can only delete your own recipes",
+		failed:    "Failed to delete recipe",
+	}
+	recipeID, err := parseRecipePageID(r)
 	if err != nil {
-		logging.AddError(ctx, err, "Failed to find recipe for deletion")
-		logging.AddMany(ctx, map[string]any{
-			"action":    "recipe.delete",
-			"recipe.id": recipeID,
-			"error":     "recipe not found",
-		})
-		http.Error(w, "Recipe not found", http.StatusNotFound)
+		sendTextError(w, r, err, messages)
 		return
 	}
-
-	if currentUser.ID != recipe.AuthorID {
-		logging.AddMany(ctx, map[string]any{
-			"action":       "recipe.delete",
-			"recipe.id":    recipeID,
-			"recipe.title": recipe.Title,
-			"error":        "forbidden: user is not the author",
-		})
-		http.Error(w, "Forbidden: You can only delete your own recipes", http.StatusForbidden)
+	recipe, err := h.Recipes.Delete(ctx, auth.ActorFromContext(ctx), recipeID)
+	logging.Add(ctx, "recipe.title", recipe.Title)
+	if err != nil {
+		sendTextError(w, r, err, messages)
 		return
 	}
-
-	if err := h.RecipeStore.Delete(ctx, recipeID); err != nil {
-		logging.AddError(ctx, err, "Failed to delete recipe")
-		logging.AddMany(ctx, map[string]any{
-			"action":       "recipe.delete",
-			"recipe.id":    recipeID,
-			"recipe.title": recipe.Title,
-			"error":        "failed to delete recipe",
-		})
-		http.Error(w, "Failed to delete recipe", http.StatusInternalServerError)
-		return
-	}
-
-	logging.AddMany(ctx, map[string]any{
-		"action":       "recipe.delete",
-		"recipe.id":    recipeID,
-		"recipe.title": recipe.Title,
-	})
-
 	w.WriteHeader(http.StatusOK)
 	w.Write([]byte("Recipe deleted successfully"))
 }
 
 func (h *Handler) RandomRecipeHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	recipeID, err := h.RecipeStore.GetRandomID(ctx)
+	logging.Add(ctx, "action", "recipe.random")
+	recipeID, err := h.Recipes.RandomID(ctx)
 	if err != nil {
 		logging.AddError(ctx, err, "Failed to get random recipe")
-		logging.Add(ctx, "action", "recipe.random")
 		http.Redirect(w, r, "/recipes", http.StatusSeeOther)
 		return
 	}
-
-	logging.AddMany(ctx, map[string]any{
-		"action":    "recipe.random",
-		"recipe.id": recipeID,
-	})
+	logging.Add(ctx, "recipe.id", recipeID)
 	http.Redirect(w, r, fmt.Sprintf("/recipes/%d", recipeID), http.StatusSeeOther)
 }
 
-func (h *Handler) FilterRecipesHTMXHandler(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	r.ParseForm()
-
-	currentUser := auth.GetUserFromContext(ctx)
-	isLoggedIn := currentUser != nil
-
-	pageSize, viewMode := listPreferences(auth.GetUserInfoFromContext(ctx))
-	if pageSizeStr := r.FormValue("page_size"); pageSizeStr != "" {
-		if ps, err := strconv.Atoi(pageSizeStr); err == nil && ps > 0 && ps <= 100 {
-			pageSize = ps
-		}
-	}
-
-	if vm := r.FormValue("view_mode"); vm == models.ViewModeGrid || vm == models.ViewModeList {
-		viewMode = vm
-		if isLoggedIn {
-			h.UserPreferencesStore.SetViewMode(ctx, currentUser.ID, vm)
-		}
-	}
-
-	currentPage := 1
-	if p := r.FormValue("page"); p != "" {
-		if parsed, err := strconv.Atoi(p); err == nil && parsed > 0 {
-			currentPage = parsed
-		}
-	}
-
-	offset := (currentPage - 1) * pageSize
-	limit := pageSize
-
-	filterState := FilterState{
-		Page:         currentPage,
-		PageSize:     pageSize,
-		Search:       strings.TrimSpace(r.FormValue("search")),
-		Tags:         r.FormValue("tags"),
-		UserTags:     r.FormValue("user_tags"),
-		AuthoredByMe: r.FormValue("authored_by_me") == "1",
-	}
-
-	filterParams := models.FilterParams{
-		Search: filterState.Search,
-		Limit:  limit,
-		Offset: offset,
-	}
-
-	if caloriesStr := r.FormValue("calories_value"); caloriesStr != "" {
-		if calories, err := strconv.Atoi(caloriesStr); err == nil && calories > 0 {
-			filterParams.CaloriesValue = calories
-			filterParams.CaloriesOp = r.FormValue("calories_op")
-			filterState.CaloriesValue = calories
-			filterState.CaloriesOp = filterParams.CaloriesOp
-		}
-	}
-
-	if prepTimeStr := r.FormValue("prep_time_value"); prepTimeStr != "" {
-		if prepTime, err := strconv.Atoi(prepTimeStr); err == nil && prepTime > 0 {
-			filterParams.PrepTimeValue = prepTime
-			filterParams.PrepTimeOp = r.FormValue("prep_time_op")
-			filterState.PrepTimeValue = prepTime
-			filterState.PrepTimeOp = filterParams.PrepTimeOp
-		}
-	}
-
-	if cookTimeStr := r.FormValue("cook_time_value"); cookTimeStr != "" {
-		if cookTime, err := strconv.Atoi(cookTimeStr); err == nil && cookTime > 0 {
-			filterParams.CookTimeValue = cookTime
-			filterParams.CookTimeOp = r.FormValue("cook_time_op")
-			filterState.CookTimeValue = cookTime
-			filterState.CookTimeOp = filterParams.CookTimeOp
-		}
-	}
-
-	if filterState.Tags != "" {
-		tags := strings.Split(filterState.Tags, ",")
-		for _, tag := range tags {
-			tag = strings.TrimSpace(tag)
-			if tag != "" {
-				filterParams.Tags = append(filterParams.Tags, tag)
-			}
-		}
-	}
-
-	if filterState.AuthoredByMe && isLoggedIn {
-		filterParams.AuthorID = currentUser.ID
-	}
-
-	if filterState.UserTags != "" && isLoggedIn {
-		filterParams.UserID = currentUser.ID
-		tags := strings.Split(filterState.UserTags, ",")
-		for _, tag := range tags {
-			tag = strings.TrimSpace(tag)
-			if tag != "" {
-				filterParams.UserTags = append(filterParams.UserTags, tag)
-			}
-		}
-	}
-
-	recipes, err := h.RecipeStore.GetFiltered(ctx, filterParams)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to fetch filtered recipes")
-		http.Error(w, "Failed to fetch filtered recipes", http.StatusInternalServerError)
-		return
-	}
-
-	countParams := filterParams
-	countParams.Limit = 0
-	countParams.Offset = 0
-	totalCount, _ := h.RecipeStore.CountFiltered(ctx, countParams)
-
-	recipeIDs := make([]int, len(recipes))
-	for i, rec := range recipes {
-		recipeIDs[i] = rec.ID
-	}
-	tagsMap, _ := h.TagStore.GetForRecipes(ctx, recipeIDs)
-
-	for i := range recipes {
-		recipes[i].Tags = tagsMap[recipes[i].ID]
-	}
-
-	if isLoggedIn {
-		userTagsMap, _ := h.UserTagStore.GetForRecipes(ctx, currentUser.ID, recipeIDs)
-		for i := range recipes {
-			recipes[i].UserTags = userTagsMap[recipes[i].ID]
-		}
-	}
-
-	pagination := CalculatePagination(totalCount, currentPage, pageSize)
-
-	logging.AddMany(ctx, map[string]any{
-		"action":       "recipe.filter",
-		"result.count": len(recipes),
-		"result.total": totalCount,
-		"filter.page":  currentPage,
-	})
-
-	w.Header().Set("HX-Replace-Url", filterState.ToURLQuery())
-
-	data := struct {
-		Recipes     []models.RecipeListItem
-		IsLoggedIn  bool
-		CurrentUser *auth.User
-		ViewMode    string
-		PaginationData
-	}{
-		Recipes:        recipes,
-		IsLoggedIn:     isLoggedIn,
-		CurrentUser:    currentUser,
-		ViewMode:       viewMode,
-		PaginationData: pagination,
-	}
-
-	h.Renderer.RenderFragment(w, "recipe-cards", data)
-}
-
 func (h *Handler) SetPageSizeHandler(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	currentUser := auth.GetUserFromContext(ctx)
-	if currentUser == nil {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-
 	r.ParseForm()
-	pageSizeStr := r.FormValue("page_size")
-	pageSize, err := strconv.Atoi(pageSizeStr)
-	if err != nil || pageSize < 10 || pageSize > 100 {
-		http.Error(w, "Invalid page size", http.StatusBadRequest)
-		return
-	}
-
-	if err := h.UserPreferencesStore.SetPageSize(ctx, currentUser.ID, pageSize); err != nil {
-		logging.AddError(ctx, err, "Failed to save page size preference")
-		logging.Add(ctx, "action", "preferences.page_size")
-		http.Error(w, "Failed to save preference", http.StatusInternalServerError)
-		return
-	}
-
-	logging.AddMany(ctx, map[string]any{
-		"action":                "preferences.page_size",
-		"preferences.page_size": pageSize,
+	pageSize := parsePositive(r.FormValue("page_size"))
+	savePreference(w, r, "page_size", pageSize, func(ctx context.Context, actor domain.Actor) error {
+		return h.Accounts.SavePageSize(ctx, actor, pageSize)
 	})
-	w.WriteHeader(http.StatusOK)
 }
 
 func (h *Handler) SetViewModeHandler(w http.ResponseWriter, r *http.Request) {
+	r.ParseForm()
+	viewMode := r.FormValue("view_mode")
+	savePreference(w, r, "view_mode", viewMode, func(ctx context.Context, actor domain.Actor) error {
+		return h.Accounts.SaveViewMode(ctx, actor, viewMode)
+	})
+}
+
+// savePreference answers requests of scripts. The name and value are only logged.
+func savePreference(w http.ResponseWriter, r *http.Request, name string, value any, save func(context.Context, domain.Actor) error) {
 	ctx := r.Context()
-	currentUser := auth.GetUserFromContext(ctx)
-	if currentUser == nil {
+	actor := auth.ActorFromContext(ctx)
+	if actor.IsAnonymous() {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
-
-	r.ParseForm()
-	viewMode := r.FormValue("view_mode")
-	if viewMode != models.ViewModeGrid && viewMode != models.ViewModeList {
-		http.Error(w, "Invalid view mode", http.StatusBadRequest)
+	logging.Add(ctx, "action", "preferences."+name)
+	if err := save(ctx, actor); err != nil {
+		sendTextError(w, r, err, errorMessages{failed: "Failed to save preference"})
 		return
 	}
-
-	if err := h.UserPreferencesStore.SetViewMode(ctx, currentUser.ID, viewMode); err != nil {
-		logging.AddError(ctx, err, "Failed to save view mode preference")
-		logging.Add(ctx, "action", "preferences.view_mode")
-		http.Error(w, "Failed to save preference", http.StatusInternalServerError)
-		return
-	}
-
-	logging.AddMany(ctx, map[string]any{
-		"action":                "preferences.view_mode",
-		"preferences.view_mode": viewMode,
-	})
+	logging.Add(ctx, "preferences."+name, value)
 	w.WriteHeader(http.StatusOK)
 }

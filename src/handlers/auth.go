@@ -1,15 +1,15 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
 
+	"github.com/mr-flannery/go-recipe-book/src/accounts"
 	"github.com/mr-flannery/go-recipe-book/src/auth"
-	"github.com/mr-flannery/go-recipe-book/src/config"
+	"github.com/mr-flannery/go-recipe-book/src/domain"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
-	"github.com/mr-flannery/go-recipe-book/src/mail"
-	"github.com/mr-flannery/go-recipe-book/src/store"
 	"github.com/mr-flannery/go-recipe-book/src/utils"
 )
 
@@ -31,35 +31,32 @@ func (h *Handler) GetLoginHandler(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) PostLoginHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	r.ParseForm()
-	email := r.FormValue("email")
-	password := r.FormValue("password")
 	redirectURL := r.FormValue("redirect")
 
-	user, err := auth.Authenticate(ctx, h.AuthStore, email, password)
-	if err != nil {
-		data := LoginData{
+	session, err := h.Accounts.Login(ctx, accounts.LoginAttempt{
+		Email:     r.FormValue("email"),
+		Password:  r.FormValue("password"),
+		IPAddress: auth.GetClientIP(r),
+		UserAgent: r.UserAgent(),
+	})
+	if errors.Is(err, accounts.ErrInvalidCredentials) {
+		h.Renderer.RenderPage(w, "login.gohtml", LoginData{
 			RedirectURL: redirectURL,
-			Error:       "Invalid username or password. Please try again.",
+			Error:       err.Error(),
 			UserInfo:    auth.GetUserInfoFromContext(ctx),
-		}
-		h.Renderer.RenderPage(w, "login.gohtml", data)
+		})
 		return
 	}
-
-	clientIP := auth.GetClientIP(r)
-	userAgent := r.UserAgent()
-
-	session, err := auth.CreateSession(ctx, h.AuthStore, user.ID, clientIP, userAgent)
 	if err != nil {
-		h.Renderer.RenderError(w, r, http.StatusInternalServerError, "Failed to create session. Please try again.")
+		h.renderErrorPage(w, r, err, errorMessages{failed: "Failed to create session. Please try again."})
 		return
 	}
 
-	auth.SetSecureSessionCookie(w, session.ID)
+	h.SessionCookie.Set(w, session.ID, accounts.SessionDuration)
 
 	logging.AddMany(ctx, map[string]any{
 		"action":        "auth.login",
-		"login.user_id": user.ID,
+		"login.user_id": session.UserID,
 	})
 
 	http.Redirect(w, r, utils.SafeRedirectPath(redirectURL), http.StatusSeeOther)
@@ -67,14 +64,15 @@ func (h *Handler) PostLoginHandler(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) LogoutHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	sessionID, err := auth.GetSessionFromRequest(r)
-	if err == nil {
-		auth.InvalidateSession(ctx, h.AuthStore, sessionID)
+	if sessionID, err := h.SessionCookie.SessionID(r); err == nil {
+		if err := h.Accounts.Logout(ctx, sessionID); err != nil {
+			logging.AddError(ctx, err, "Failed to delete session")
+		}
 	}
 
 	logging.Add(ctx, "action", "auth.logout")
 
-	auth.ClearSessionCookie(w)
+	h.SessionCookie.Clear(w)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
@@ -91,6 +89,10 @@ func (h *Handler) GetRegisterHandler(w http.ResponseWriter, r *http.Request) {
 		UserInfo: auth.GetUserInfoFromContext(r.Context()),
 	}
 	h.Renderer.RenderPage(w, "register.gohtml", data)
+}
+
+var registrationMessages = errorMessages{
+	failed: "An error occurred while creating your registration request. Please try again.",
 }
 
 func (h *Handler) PostRegisterHandler(w http.ResponseWriter, r *http.Request) {
@@ -113,19 +115,10 @@ func (h *Handler) PostRegisterHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := auth.CreateRegistrationRequest(ctx, h.AuthStore, username, email, password)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to create registration request")
-		data.Error = registrationErrorMessage(err)
+	if err := h.Accounts.Register(ctx, username, email, password); err != nil {
+		_, data.Error = registrationMessages.resolve(ctx, err)
 		h.Renderer.RenderPage(w, "register.gohtml", data)
 		return
-	}
-
-	conf := config.GetConfig()
-	approvalURL := utils.GetAppBaseURL() + "/admin/registrations"
-	err = mail.SendNewRegistrationNotification(ctx, h.MailClient, conf.DB.Admin.Email, conf.DB.Admin.Username, username, email, approvalURL)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to send admin notification email")
 	}
 
 	logging.AddMany(ctx, map[string]any{
@@ -150,155 +143,86 @@ func (h *Handler) GetAdminIndexHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 type RegistrationsData struct {
-	Registrations []auth.RegistrationRequest
+	Registrations []accounts.RegistrationRequest
 	Success       string
 	Error         string
 	UserInfo      *auth.UserInfo
 	PaginationData
 }
 
-const registrationsPageSize = 20
+const (
+	registrationsPageSize = 20
+	adminsOnlyMessage     = "Only administrators can do this."
+)
 
 func (h *Handler) GetRegistrationsHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	query := r.URL.Query()
-
-	currentPage := 1
-	if p := query.Get("page"); p != "" {
-		if parsed, err := strconv.Atoi(p); err == nil && parsed > 0 {
-			currentPage = parsed
-		}
-	}
-
-	pageSize := registrationsPageSize
-	offset := (currentPage - 1) * pageSize
-
-	totalCount, err := auth.CountAllRegistrations(ctx, h.AuthStore)
+	page := pageFromQuery(r)
+	registrations, err := h.Accounts.ListRegistrations(ctx, auth.ActorFromContext(ctx), page, registrationsPageSize)
 	if err != nil {
-		logging.AddError(ctx, err, "Failed to count registrations")
-		h.Renderer.RenderError(w, r, http.StatusInternalServerError, "Failed to load registrations. Please try again later.")
+		h.renderErrorPage(w, r, err, errorMessages{forbidden: adminsOnlyMessage, failed: "Failed to load registrations. Please try again later."})
 		return
 	}
-
-	registrations, err := auth.GetAllRegistrationsPaginated(ctx, h.AuthStore, pageSize, offset)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to get registrations")
-		h.Renderer.RenderError(w, r, http.StatusInternalServerError, "Failed to load registrations. Please try again later.")
-		return
-	}
-
-	pagination := CalculatePagination(totalCount, currentPage, pageSize)
 
 	logging.AddMany(ctx, map[string]any{
 		"action":       "admin.registrations.list",
-		"result.count": len(registrations),
-		"page":         currentPage,
-		"total_count":  totalCount,
+		"result.count": len(registrations.Requests),
+		"page":         page,
+		"total_count":  registrations.Total,
 	})
 
-	data := RegistrationsData{
-		Registrations:  registrations,
-		Success:        query.Get("success"),
+	h.Renderer.RenderPage(w, "registrations.gohtml", RegistrationsData{
+		Registrations:  registrations.Requests,
+		Success:        r.URL.Query().Get("success"),
 		UserInfo:       auth.GetUserInfoFromContext(ctx),
-		PaginationData: pagination,
-	}
-	h.Renderer.RenderPage(w, "registrations.gohtml", data)
+		PaginationData: CalculatePagination(registrations.Total, page, registrationsPageSize),
+	})
 }
 
 func (h *Handler) ApproveRegistrationHandler(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	idStr := r.PathValue("id")
-	if idStr == "" {
-		h.Renderer.RenderError(w, r, http.StatusBadRequest, "Missing registration ID.")
-		return
-	}
-
-	registrationID, err := strconv.Atoi(idStr)
-	if err != nil {
-		h.Renderer.RenderError(w, r, http.StatusBadRequest, "Invalid registration ID.")
-		return
-	}
-
-	user := auth.GetUserFromContext(ctx)
-	if user == nil {
-		h.Renderer.RenderError(w, r, http.StatusUnauthorized, "You must be logged in to perform this action.")
-		return
-	}
-
-	regRequest, err := auth.GetRegistrationRequestByID(ctx, h.AuthStore, registrationID)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to get registration request")
-		h.Renderer.RenderError(w, r, http.StatusNotFound, "Registration request not found.")
-		return
-	}
-
-	err = auth.ApproveRegistration(ctx, h.AuthStore, registrationID, user.ID)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to approve registration")
-		h.Renderer.RenderError(w, r, http.StatusInternalServerError, "Failed to approve registration. Please try again.")
-		return
-	}
-
-	loginURL := utils.GetAppBaseURL() + "/login"
-	err = mail.SendRegistrationApprovedNotification(ctx, h.MailClient, regRequest.Email, regRequest.Username, loginURL)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to send approval email")
-	}
-
-	logging.AddMany(ctx, map[string]any{
-		"action":                "admin.registration.approve",
-		"registration.id":       registrationID,
-		"registration.username": regRequest.Username,
-	})
-
-	http.Redirect(w, r, "/admin/registrations?success=Registration approved successfully", http.StatusSeeOther)
+	h.reviewRegistration(w, r, h.Accounts.Approve, "admin.registration.approve",
+		"Failed to approve registration. Please try again.", "Registration approved successfully")
 }
 
 func (h *Handler) DenyRegistrationHandler(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	idStr := r.PathValue("id")
-	if idStr == "" {
-		h.Renderer.RenderError(w, r, http.StatusBadRequest, "Missing registration ID.")
-		return
-	}
+	h.reviewRegistration(w, r, h.Accounts.Reject, "admin.registration.deny",
+		"Failed to deny registration. Please try again.", "Registration denied successfully")
+}
 
-	registrationID, err := strconv.Atoi(idStr)
+type reviewFunc func(ctx context.Context, actor domain.Actor, requestID int) (accounts.RegistrationRequest, error)
+
+func (h *Handler) reviewRegistration(w http.ResponseWriter, r *http.Request, review reviewFunc, action, failureMessage, successMessage string) {
+	ctx := r.Context()
+	registrationID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
 		h.Renderer.RenderError(w, r, http.StatusBadRequest, "Invalid registration ID.")
 		return
 	}
-
-	user := auth.GetUserFromContext(ctx)
-	if user == nil {
-		h.Renderer.RenderError(w, r, http.StatusUnauthorized, "You must be logged in to perform this action.")
+	if h.rejectAnonymous(w, r, "perform this action") {
 		return
 	}
 
-	regRequest, err := auth.GetRegistrationRequestByID(ctx, h.AuthStore, registrationID)
+	request, err := review(ctx, auth.ActorFromContext(ctx), registrationID)
 	if err != nil {
-		logging.AddError(ctx, err, "Failed to get registration request")
-		h.Renderer.RenderError(w, r, http.StatusNotFound, "Registration request not found.")
-		return
-	}
-
-	err = auth.RejectRegistration(ctx, h.AuthStore, registrationID, user.ID)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to deny registration")
-		h.Renderer.RenderError(w, r, http.StatusInternalServerError, "Failed to deny registration. Please try again.")
+		h.renderErrorPage(w, r, err, errorMessages{
+			notFound:  "Registration request not found.",
+			forbidden: adminsOnlyMessage,
+			failed:    failureMessage,
+		})
 		return
 	}
 
 	logging.AddMany(ctx, map[string]any{
-		"action":                "admin.registration.deny",
+		"action":                action,
 		"registration.id":       registrationID,
-		"registration.username": regRequest.Username,
+		"registration.username": request.Username,
 	})
 
-	http.Redirect(w, r, "/admin/registrations?success=Registration denied successfully", http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/registrations?success="+successMessage, http.StatusSeeOther)
 }
 
 type UsersData struct {
-	Users    []auth.User
+	Users    []accounts.User
 	Success  string
 	Error    string
 	UserInfo *auth.UserInfo
@@ -306,10 +230,9 @@ type UsersData struct {
 
 func (h *Handler) GetUsersHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	users, err := auth.GetAllUsers(ctx, h.AuthStore)
+	users, err := h.Accounts.ListUsers(ctx, auth.ActorFromContext(ctx))
 	if err != nil {
-		logging.AddError(ctx, err, "Failed to get users")
-		h.Renderer.RenderError(w, r, http.StatusInternalServerError, "Failed to load users. Please try again later.")
+		h.renderErrorPage(w, r, err, errorMessages{forbidden: adminsOnlyMessage, failed: "Failed to load users. Please try again later."})
 		return
 	}
 
@@ -328,46 +251,23 @@ func (h *Handler) GetUsersHandler(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) DeleteUserHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	idStr := r.PathValue("id")
-	if idStr == "" {
-		http.Error(w, "Missing user ID", http.StatusBadRequest)
-		return
-	}
-
-	userID, err := strconv.Atoi(idStr)
+	messages := errorMessages{notFound: "User not found", forbidden: adminsOnlyMessage, failed: "Failed to delete user"}
+	userID, err := parsePathID(r, "id", "User ID")
 	if err != nil {
-		http.Error(w, "Invalid user ID", http.StatusBadRequest)
+		sendTextError(w, r, err, messages)
 		return
 	}
 
-	currentUser := auth.GetUserInfoFromContext(ctx)
-	if currentUser.UserID == userID {
-		http.Error(w, "Cannot delete your own account", http.StatusForbidden)
-		return
-	}
-
-	targetUser, err := h.AuthStore.GetUserByID(ctx, userID)
+	deletedUser, err := h.Accounts.DeleteUser(ctx, auth.ActorFromContext(ctx), userID)
 	if err != nil {
-		http.Error(w, "User not found", http.StatusNotFound)
-		return
-	}
-
-	if targetUser.IsAdmin {
-		http.Error(w, "Cannot delete admin users", http.StatusForbidden)
-		return
-	}
-
-	err = auth.DeleteUser(ctx, h.AuthStore, userID)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to delete user")
-		http.Error(w, "Failed to delete user", http.StatusInternalServerError)
+		sendTextError(w, r, err, messages)
 		return
 	}
 
 	logging.AddMany(ctx, map[string]any{
 		"action":           "admin.user.delete",
 		"deleted.user_id":  userID,
-		"deleted.username": targetUser.Username,
+		"deleted.username": deletedUser.Username,
 	})
 
 	w.WriteHeader(http.StatusOK)
@@ -393,42 +293,13 @@ func (h *Handler) PostForgotPasswordHandler(w http.ResponseWriter, r *http.Reque
 	r.ParseForm()
 	email := r.FormValue("email")
 
-	data := ForgotPasswordData{
-		Email:    email,
-		UserInfo: auth.GetUserInfoFromContext(ctx),
-	}
-
-	user, _, err := h.AuthStore.GetUserByEmail(ctx, email)
-	if err != nil {
-		logging.AddMany(ctx, map[string]any{
-			"action":                      "auth.password_reset.request",
-			"password_reset.email":        email,
-			"password_reset.user_existed": false,
-		})
-		h.ForgotPasswordSentHandler(w, r)
-		return
-	}
-
-	token, err := auth.CreatePasswordResetToken(ctx, h.AuthStore, user.ID)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to create password reset token")
-		data.Error = "An error occurred. Please try again later."
-		h.Renderer.RenderPage(w, "forgot-password.gohtml", data)
-		return
-	}
-
-	resetURL := auth.GetResetURL(token)
-	err = mail.SendPasswordResetEmail(ctx, h.MailClient, user.Email, user.Username, resetURL)
-	if err != nil {
-		logging.AddError(ctx, err, "Failed to send password reset email")
-	}
-
 	logging.AddMany(ctx, map[string]any{
-		"action":                      "auth.password_reset.request",
-		"password_reset.email":        email,
-		"password_reset.user_id":      user.ID,
-		"password_reset.user_existed": true,
+		"action":               "auth.password_reset.request",
+		"password_reset.email": email,
 	})
+
+	// Waiting for it would reveal by the response time whether there is an account.
+	go h.Accounts.RequestPasswordReset(context.WithoutCancel(ctx), email)
 
 	h.ForgotPasswordSentHandler(w, r)
 }
@@ -460,14 +331,11 @@ func (h *Handler) GetResetPasswordHandler(w http.ResponseWriter, r *http.Request
 		UserInfo: auth.GetUserInfoFromContext(ctx),
 	}
 
-	if token == "" {
-		data.InvalidToken = true
-		h.Renderer.RenderPage(w, "reset-password.gohtml", data)
-		return
-	}
-
-	_, err := auth.ValidateResetToken(ctx, h.AuthStore, token)
-	if err != nil {
+	if err := h.Accounts.CheckResetToken(ctx, token); err != nil {
+		if !errors.Is(err, accounts.ErrInvalidResetToken) {
+			h.renderErrorPage(w, r, err, errorMessages{failed: auth.FailureMessage})
+			return
+		}
 		data.InvalidToken = true
 	}
 
@@ -498,25 +366,19 @@ func (h *Handler) PostResetPasswordHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if err := auth.ValidatePasswordStrength(password); err != nil {
-		data.Error = err.Error()
+	userID, err := h.Accounts.ResetPassword(ctx, token, password)
+	if errors.Is(err, accounts.ErrInvalidResetToken) {
+		logging.AddMany(ctx, map[string]any{
+			"action":                   "auth.password_reset.complete",
+			"password_reset.succeeded": false,
+			"password_reset.reason":    "invalid_token",
+		})
+		data.InvalidToken = true
 		h.Renderer.RenderPage(w, "reset-password.gohtml", data)
 		return
 	}
-
-	userID, err := auth.ResetPasswordWithToken(ctx, h.AuthStore, token, password)
 	if err != nil {
-		if errors.Is(err, store.ErrInvalidResetToken) {
-			logging.AddMany(ctx, map[string]any{
-				"action":                   "auth.password_reset.complete",
-				"password_reset.succeeded": false,
-				"password_reset.reason":    "invalid_token",
-			})
-			data.InvalidToken = true
-		} else {
-			logging.AddError(ctx, err, "Failed to reset password")
-			data.Error = "An error occurred while resetting your password. Please try again."
-		}
+		_, data.Error = errorMessages{failed: "An error occurred while resetting your password. Please try again."}.resolve(ctx, err)
 		h.Renderer.RenderPage(w, "reset-password.gohtml", data)
 		return
 	}
@@ -529,18 +391,4 @@ func (h *Handler) PostResetPasswordHandler(w http.ResponseWriter, r *http.Reques
 
 	data.Success = "Your password has been reset successfully. You can now sign in with your new password."
 	h.Renderer.RenderPage(w, "reset-password.gohtml", data)
-}
-
-func registrationErrorMessage(err error) string {
-	for _, userError := range []error{
-		auth.ErrPasswordTooShort,
-		auth.ErrPasswordTooWeak,
-		store.ErrUserExists,
-		store.ErrRegistrationPending,
-	} {
-		if errors.Is(err, userError) {
-			return userError.Error()
-		}
-	}
-	return "An error occurred while creating your registration request. Please try again."
 }

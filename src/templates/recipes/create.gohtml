@@ -21,15 +21,16 @@
         </div>
 
         <div class="card" style="max-width: 800px; margin: 0 auto;">
+            {{if .Error}}<div class="error">{{.Error}}</div>{{end}}
             <form id="recipe-form" method="POST" enctype="multipart/form-data">
                 <div class="form-group">
                     <label for="title">Recipe Title *</label>
-                    <input type="text" id="title" name="title" required placeholder="Enter a descriptive title for your recipe">
+                    <input type="text" id="title" name="title" value="{{.Recipe.Title}}" required placeholder="Enter a descriptive title for your recipe">
                 </div>
 
                 <div class="form-group">
                     <label for="description">Description</label>
-                    <textarea id="description" name="description" rows="3" placeholder="A brief description of your recipe (supports markdown)"></textarea>
+                    <textarea id="description" name="description" rows="3" placeholder="A brief description of your recipe (supports markdown)">{{.Recipe.Description}}</textarea>
                     <div class="help-text">Optional. Describe what makes this recipe special.</div>
                 </div>
 
@@ -63,41 +64,41 @@
                         </div>
                     </div>
                     
-                    <input type="hidden" id="cropped-image-data" name="cropped_image_data">
+                    <input type="hidden" id="cropped-image-data" name="cropped_image_data" value="{{.CroppedImage}}">
                 </div>
 
                 <div class="form-row">
                     <div class="form-group">
                         <label for="preptime">Prep Time (minutes)</label>
-                        <input type="number" id="preptime" name="preptime" min="0" placeholder="15">
+                        <input type="number" id="preptime" name="preptime" value="{{if .Recipe.PrepTime}}{{.Recipe.PrepTime}}{{end}}" min="0" placeholder="15">
                     </div>
                     <div class="form-group">
                         <label for="cooktime">Cook Time (minutes)</label>
-                        <input type="number" id="cooktime" name="cooktime" min="0" placeholder="30">
+                        <input type="number" id="cooktime" name="cooktime" value="{{if .Recipe.CookTime}}{{.Recipe.CookTime}}{{end}}" min="0" placeholder="30">
                     </div>
                     <div class="form-group">
                         <label for="calories">Calories (per serving)</label>
-                        <input type="number" id="calories" name="calories" min="0" placeholder="350">
+                        <input type="number" id="calories" name="calories" value="{{if .Recipe.Calories}}{{.Recipe.Calories}}{{end}}" min="0" placeholder="350">
                     </div>
                 </div>
 
-                {{template "tag-input-form" dict "ID" "tags" "InitialTags" ""}}
+                {{template "tag-input-form" dict "ID" "tags" "InitialTags" (joinTagNames .Recipe.Tags)}}
 
                 <div class="form-group">
                     <label for="ingredients">Ingredients *</label>
-                    <textarea id="ingredients" name="ingredients" required></textarea>
+                    <textarea id="ingredients" name="ingredients" required>{{.Recipe.IngredientsMD}}</textarea>
                     <div class="help-text">Use @ingredient{name|quantity} for ingredients, e.g. @ingredient{flour|2 cups}. Link recipes with [[Recipe Name]].</div>
                 </div>
 
                 <div class="form-group">
                     <label for="instructions">Instructions *</label>
-                    <textarea id="instructions" name="instructions" required></textarea>
+                    <textarea id="instructions" name="instructions" required>{{.Recipe.InstructionsMD}}</textarea>
                     <div class="help-text">Use numbered lists for steps. Link to other recipes with [[Recipe Name]].</div>
                 </div>
 
                 <div class="form-group">
                     <label for="source">Source</label>
-                    <input type="text" id="source" name="source" placeholder="e.g., Grandma's cookbook or https://example.com/recipe">
+                    <input type="text" id="source" name="source" value="{{.Recipe.Source}}" placeholder="e.g., Grandma's cookbook or https://example.com/recipe">
                     <div class="help-text">Optional. Credit where this recipe came from.</div>
                 </div>
 

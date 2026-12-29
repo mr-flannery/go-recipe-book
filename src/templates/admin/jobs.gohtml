@@ -88,13 +88,13 @@
                                 </td>
                                 <td style="padding: 12px 16px; text-align: center;">{{.AttemptCount}}</td>
                                 <td style="padding: 12px 16px;">
-                                    {{if eq .Status "completed"}}
+                                    {{if .IsCompleted}}
                                         {{if .RecipeID}}
                                             <a href="/recipes/{{.RecipeID}}" style="color: var(--link);">Recipe #{{.RecipeID}}</a>
                                         {{else}}
                                             <span style="color: var(--muted);">-</span>
                                         {{end}}
-                                    {{else if eq .Status "failed"}}
+                                    {{else if .IsFailed}}
                                         <span style="color: #c53030; font-size: 0.85rem;" title="{{.ErrorMessage}}">
                                             {{if .ErrorMessage}}Error{{else}}Failed{{end}}
                                         </span>
@@ -106,7 +106,7 @@
                                     {{.CreatedAt.Format "Jan 2 15:04"}}
                                 </td>
                                 <td style="padding: 8px 16px;" onclick="event.stopPropagation()">
-                                    {{if or (eq .Status "failed") .IsStuck}}
+                                    {{if and (.CanRetry now) (not (.IsWaitingForRetry now))}}
                                     <form method="POST" action="/account/jobs/{{.ID}}/retry">
                                         <button type="submit" class="btn" style="padding: 4px 10px; font-size: 0.8rem;">Retry</button>
                                     </form>

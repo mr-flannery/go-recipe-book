@@ -9,8 +9,18 @@ import (
 	"io"
 )
 
-func Encrypt(plaintext string, key []byte) (string, error) {
-	block, err := aes.NewCipher(key)
+// Cipher encrypts and decrypts with a fixed key.
+type Cipher struct {
+	key []byte
+}
+
+// NewCipher expects a key of 32 bytes for AES-256.
+func NewCipher(key []byte) Cipher {
+	return Cipher{key: key}
+}
+
+func (c Cipher) Encrypt(plaintext string) (string, error) {
+	block, err := aes.NewCipher(c.key)
 	if err != nil {
 		return "", fmt.Errorf("failed to create cipher: %w", err)
 	}
@@ -29,13 +39,13 @@ func Encrypt(plaintext string, key []byte) (string, error) {
 	return base64.StdEncoding.EncodeToString(ciphertext), nil
 }
 
-func Decrypt(encryptedBase64 string, key []byte) (string, error) {
+func (c Cipher) Decrypt(encryptedBase64 string) (string, error) {
 	ciphertext, err := base64.StdEncoding.DecodeString(encryptedBase64)
 	if err != nil {
 		return "", fmt.Errorf("failed to decode base64: %w", err)
 	}
 
-	block, err := aes.NewCipher(key)
+	block, err := aes.NewCipher(c.key)
 	if err != nil {
 		return "", fmt.Errorf("failed to create cipher: %w", err)
 	}

@@ -10,22 +10,23 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mr-flannery/go-recipe-book/src/models"
-	"github.com/mr-flannery/go-recipe-book/src/store/mocks"
+	"github.com/mr-flannery/go-recipe-book/src/adapters/fakes"
+	"github.com/mr-flannery/go-recipe-book/src/domain"
+	"github.com/mr-flannery/go-recipe-book/src/recipes"
 )
 
 func TestSearchTagsHandler_SearchesTagsByQuery(t *testing.T) {
 	t.Run("returns matching tags when query matches", func(t *testing.T) {
-		mockTagStore := &mocks.MockTagStore{
-			SearchFunc: func(ctx context.Context, query string) ([]models.Tag, error) {
-				return []models.Tag{
+		repo := &fakes.RecipeRepository{
+			SearchTagsFunc: func(ctx context.Context, query string, limit int) ([]recipes.Tag, error) {
+				return []recipes.Tag{
 					{ID: 1, Name: "breakfast"},
 					{ID: 2, Name: "brunch"},
 				}, nil
 			},
 		}
 
-		h := &Handler{TagStore: mockTagStore}
+		h := &Handler{Recipes: newRecipeService(repo)}
 		req := httptest.NewRequest(http.MethodGet, "/api/tags/search?q=br", nil)
 		rec := httptest.NewRecorder()
 
@@ -47,13 +48,13 @@ func TestSearchTagsHandler_SearchesTagsByQuery(t *testing.T) {
 	})
 
 	t.Run("returns empty list when no tags match query", func(t *testing.T) {
-		mockTagStore := &mocks.MockTagStore{
-			SearchFunc: func(ctx context.Context, query string) ([]models.Tag, error) {
-				return []models.Tag{}, nil
+		repo := &fakes.RecipeRepository{
+			SearchTagsFunc: func(ctx context.Context, query string, limit int) ([]recipes.Tag, error) {
+				return []recipes.Tag{}, nil
 			},
 		}
 
-		h := &Handler{TagStore: mockTagStore}
+		h := &Handler{Recipes: newRecipeService(repo)}
 		req := httptest.NewRequest(http.MethodGet, "/api/tags/search?q=xyz", nil)
 		rec := httptest.NewRecorder()
 
@@ -72,13 +73,13 @@ func TestSearchTagsHandler_SearchesTagsByQuery(t *testing.T) {
 	})
 
 	t.Run("returns error when store fails", func(t *testing.T) {
-		mockTagStore := &mocks.MockTagStore{
-			SearchFunc: func(ctx context.Context, query string) ([]models.Tag, error) {
+		repo := &fakes.RecipeRepository{
+			SearchTagsFunc: func(ctx context.Context, query string, limit int) ([]recipes.Tag, error) {
 				return nil, errors.New("database error")
 			},
 		}
 
-		h := &Handler{TagStore: mockTagStore}
+		h := &Handler{Recipes: newRecipeService(repo)}
 		req := httptest.NewRequest(http.MethodGet, "/api/tags/search?q=test", nil)
 		rec := httptest.NewRecorder()
 
@@ -111,13 +112,13 @@ func TestSearchUserTagsHandler_SearchesUserSpecificTags(t *testing.T) {
 	})
 
 	t.Run("returns matching user tags when authenticated", func(t *testing.T) {
-		mockUserTagStore := &mocks.MockUserTagStore{
-			SearchFunc: func(ctx context.Context, userID int, query string) ([]string, error) {
+		repo := &fakes.RecipeRepository{
+			SearchUserTagsFunc: func(ctx context.Context, userID int, query string, limit int) ([]string, error) {
 				return []string{"favorite", "family"}, nil
 			},
 		}
 
-		h := &Handler{UserTagStore: mockUserTagStore}
+		h := &Handler{Recipes: newRecipeService(repo)}
 		req := httptest.NewRequest(http.MethodGet, "/api/tags/user/search?q=fa", nil)
 		req = withUser(req, 1, "testuser")
 		rec := httptest.NewRecorder()
@@ -178,13 +179,13 @@ func TestAddTagToRecipeHandler_AddsTagToRecipe(t *testing.T) {
 	})
 
 	t.Run("returns not found when recipe does not exist", func(t *testing.T) {
-		mockRecipeStore := &mocks.MockRecipeStore{
-			GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
-				return models.Recipe{}, errors.New("not found")
+		repo := &fakes.RecipeRepository{
+			GetRecipeFunc: func(ctx context.Context, id int) (recipes.Recipe, error) {
+				return recipes.Recipe{}, domain.ErrNotFound
 			},
 		}
 
-		h := &Handler{RecipeStore: mockRecipeStore}
+		h := &Handler{Recipes: newRecipeService(repo)}
 		req := httptest.NewRequest(http.MethodPost, "/recipes/999/tags", nil)
 		req.SetPathValue("id", "999")
 		req = withUser(req, 1, "testuser")
@@ -198,13 +199,13 @@ func TestAddTagToRecipeHandler_AddsTagToRecipe(t *testing.T) {
 	})
 
 	t.Run("returns forbidden when user is not the recipe author", func(t *testing.T) {
-		mockRecipeStore := &mocks.MockRecipeStore{
-			GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
-				return models.Recipe{ID: 1, AuthorID: 1}, nil
+		repo := &fakes.RecipeRepository{
+			GetRecipeFunc: func(ctx context.Context, id int) (recipes.Recipe, error) {
+				return recipes.Recipe{ID: 1, AuthorID: 1}, nil
 			},
 		}
 
-		h := &Handler{RecipeStore: mockRecipeStore}
+		h := &Handler{Recipes: newRecipeService(repo)}
 		req := httptest.NewRequest(http.MethodPost, "/recipes/1/tags", nil)
 		req.SetPathValue("id", "1")
 		req = withUser(req, 2, "testuser")
@@ -218,13 +219,13 @@ func TestAddTagToRecipeHandler_AddsTagToRecipe(t *testing.T) {
 	})
 
 	t.Run("returns error when tag name is empty", func(t *testing.T) {
-		mockRecipeStore := &mocks.MockRecipeStore{
-			GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
-				return models.Recipe{ID: 1, AuthorID: 1}, nil
+		repo := &fakes.RecipeRepository{
+			GetRecipeFunc: func(ctx context.Context, id int) (recipes.Recipe, error) {
+				return recipes.Recipe{ID: 1, AuthorID: 1}, nil
 			},
 		}
 
-		h := &Handler{RecipeStore: mockRecipeStore}
+		h := &Handler{Recipes: newRecipeService(repo)}
 		form := url.Values{}
 		form.Add("tag", "")
 		req := httptest.NewRequest(http.MethodPost, "/recipes/1/tags", strings.NewReader(form.Encode()))
@@ -241,23 +242,20 @@ func TestAddTagToRecipeHandler_AddsTagToRecipe(t *testing.T) {
 	})
 
 	t.Run("adds tag and returns success when all checks pass", func(t *testing.T) {
-		mockRecipeStore := &mocks.MockRecipeStore{
-			GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
-				return models.Recipe{ID: 1, AuthorID: 1}, nil
+		repo := &fakes.RecipeRepository{
+			GetRecipeFunc: func(ctx context.Context, id int) (recipes.Recipe, error) {
+				return recipes.Recipe{ID: 1, AuthorID: 1}, nil
 			},
 			AssignTagFunc: func(ctx context.Context, recipeID, tagID int) error {
 				return nil
 			},
-		}
-		mockTagStore := &mocks.MockTagStore{
-			GetOrCreateFunc: func(ctx context.Context, name string) (models.Tag, error) {
-				return models.Tag{ID: 5, Name: name}, nil
+			GetOrCreateTagFunc: func(ctx context.Context, name string) (recipes.Tag, error) {
+				return recipes.Tag{ID: 5, Name: name}, nil
 			},
 		}
 
 		h := &Handler{
-			RecipeStore: mockRecipeStore,
-			TagStore:    mockTagStore,
+			Recipes: newRecipeService(repo),
 		}
 		form := url.Values{}
 		form.Add("tag", "breakfast")
@@ -297,19 +295,17 @@ func TestRemoveTagFromRecipeHandler_RemovesTagFromRecipe(t *testing.T) {
 	})
 
 	t.Run("removes tag and returns success when authorized", func(t *testing.T) {
-		mockRecipeStore := &mocks.MockRecipeStore{
-			GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
-				return models.Recipe{ID: 1, AuthorID: 1}, nil
+		repo := &fakes.RecipeRepository{
+			GetRecipeFunc: func(ctx context.Context, id int) (recipes.Recipe, error) {
+				return recipes.Recipe{ID: 1, AuthorID: 1}, nil
 			},
 			UnassignTagFunc: func(ctx context.Context, recipeID, tagID int) error {
 				return nil
 			},
 		}
-		mockTagStore := &mocks.MockTagStore{}
 
 		h := &Handler{
-			RecipeStore: mockRecipeStore,
-			TagStore:    mockTagStore,
+			Recipes: newRecipeService(repo),
 		}
 		req := httptest.NewRequest(http.MethodDelete, "/recipes/1/tags/5", nil)
 		req.SetPathValue("id", "1")
@@ -333,20 +329,17 @@ func TestRemoveTagFromRecipeHandler_RemovesTagFromRecipe(t *testing.T) {
 
 func TestAddUserTagToRecipeHandler_AddsPersonalTagToRecipe(t *testing.T) {
 	t.Run("adds user tag and returns success when authenticated", func(t *testing.T) {
-		mockRecipeStore := &mocks.MockRecipeStore{
-			GetByIDFunc: func(ctx context.Context, id string) (models.Recipe, error) {
-				return models.Recipe{ID: 1, AuthorID: 2}, nil
+		repo := &fakes.RecipeRepository{
+			GetRecipeFunc: func(ctx context.Context, id int) (recipes.Recipe, error) {
+				return recipes.Recipe{ID: 1, AuthorID: 2}, nil
 			},
-		}
-		mockUserTagStore := &mocks.MockUserTagStore{
-			GetOrCreateFunc: func(ctx context.Context, userID, recipeID int, name string) (models.UserTag, error) {
-				return models.UserTag{ID: 10, UserID: userID, RecipeID: recipeID, Name: name}, nil
+			GetOrCreateUserTagFunc: func(ctx context.Context, userID, recipeID int, name string) (recipes.UserTag, error) {
+				return recipes.UserTag{ID: 10, UserID: userID, RecipeID: recipeID, Name: name}, nil
 			},
 		}
 
 		h := &Handler{
-			RecipeStore:  mockRecipeStore,
-			UserTagStore: mockUserTagStore,
+			Recipes: newRecipeService(repo),
 		}
 		form := url.Values{}
 		form.Add("tag", "must-try")
@@ -380,8 +373,8 @@ func TestRemoveUserTagHandler_RemovesPersonalTagFromRecipe(t *testing.T) {
 
 	t.Run("removes user tag and returns success when authenticated", func(t *testing.T) {
 		var removedUserID, removedTagID int
-		mockUserTagStore := &mocks.MockUserTagStore{
-			RemoveFunc: func(ctx context.Context, userID, tagID int) error {
+		repo := &fakes.RecipeRepository{
+			DeleteUserTagFunc: func(ctx context.Context, userID, tagID int) error {
 				removedUserID = userID
 				removedTagID = tagID
 				return nil
@@ -389,7 +382,7 @@ func TestRemoveUserTagHandler_RemovesPersonalTagFromRecipe(t *testing.T) {
 		}
 
 		h := &Handler{
-			UserTagStore: mockUserTagStore,
+			Recipes: newRecipeService(repo),
 		}
 		req := httptest.NewRequest(http.MethodDelete, "/user-tags/10", nil)
 		req.SetPathValue("tagId", "10")

@@ -4,7 +4,6 @@ import (
 	"net/http"
 
 	"github.com/mr-flannery/go-recipe-book/src/auth"
-	"github.com/mr-flannery/go-recipe-book/src/config"
 )
 
 func (h *Handler) HomeHandler(w http.ResponseWriter, r *http.Request) {
@@ -12,23 +11,24 @@ func (h *Handler) HomeHandler(w http.ResponseWriter, r *http.Request) {
 	h.Renderer.RenderPage(w, "home.gohtml", userInfo)
 }
 
-type ImprintData struct {
-	*auth.UserInfo
+// Imprint says who is responsible for the site.
+type Imprint struct {
 	Name    string
 	Address string
 	Email   string
 	Phone   string
 }
 
+type ImprintData struct {
+	*auth.UserInfo
+	Imprint
+}
+
 func (h *Handler) ImprintHandler(w http.ResponseWriter, r *http.Request) {
 	userInfo := auth.GetUserInfoFromContext(r.Context())
-	cfg := config.GetConfig()
 	data := ImprintData{
 		UserInfo: userInfo,
-		Name:     cfg.Imprint.Name,
-		Address:  cfg.Imprint.Address,
-		Email:    cfg.Imprint.Email,
-		Phone:    cfg.Imprint.Phone,
+		Imprint:  h.Imprint,
 	}
 	h.Renderer.RenderPage(w, "imprint.gohtml", data)
 }
@@ -40,10 +40,9 @@ type PrivacyData struct {
 
 func (h *Handler) PrivacyHandler(w http.ResponseWriter, r *http.Request) {
 	userInfo := auth.GetUserInfoFromContext(r.Context())
-	cfg := config.GetConfig()
 	data := PrivacyData{
 		UserInfo:     userInfo,
-		ContactEmail: cfg.Imprint.Email,
+		ContactEmail: h.Imprint.Email,
 	}
 	h.Renderer.RenderPage(w, "privacy.gohtml", data)
 }
