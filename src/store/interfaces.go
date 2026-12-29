@@ -11,6 +11,8 @@ import (
 var (
 	ErrUserExists          = errors.New("username or email already exists")
 	ErrRegistrationPending = errors.New("registration request already pending for this username or email")
+	// ErrInvalidResetToken also covers expired and already used tokens.
+	ErrInvalidResetToken = errors.New("invalid or expired reset token")
 )
 
 type RecipeStore interface {

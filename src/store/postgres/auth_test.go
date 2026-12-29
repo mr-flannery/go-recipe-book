@@ -2,6 +2,9 @@ package postgres
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -605,4 +608,103 @@ func TestAuthStore_UpdateUserPassword_ReturnsErrorWhenUserNotFound(t *testing.T)
 	if err == nil {
 		t.Error("expected error for non-existent user")
 	}
+}
+
+func seedResetToken(t *testing.T, authStore *AuthStore, testDB *testutil.TestDatabase, tokenHash string, expiresAt time.Time) (userID int) {
+	t.Helper()
+	userID = testDB.SeedUser(t, "testuser", "test@example.com", "old-password", false)
+	if err := authStore.CreatePasswordResetToken(context.Background(), userID, tokenHash, expiresAt); err != nil {
+		t.Fatalf("failed to create token: %v", err)
+	}
+	return userID
+}
+
+func assertPasswordHash(t *testing.T, authStore *AuthStore, want string) {
+	t.Helper()
+	_, got, err := authStore.GetUserByEmail(context.Background(), "test@example.com")
+	if err != nil {
+		t.Fatalf("failed to get user: %v", err)
+	}
+	if got != want {
+		t.Errorf("expected password hash %q, got %q", want, got)
+	}
+}
+
+func TestAuthStore_ResetPasswordWithToken_SucceedsOnceWhenUsedConcurrently(t *testing.T) {
+	testDB := testutil.GetTestDatabase(t)
+	authStore := NewAuthStore(testDB.DB)
+	seedResetToken(t, authStore, testDB, "token", time.Now().Add(time.Hour))
+
+	errs := make([]error, 8)
+	var wg sync.WaitGroup
+	for i := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, errs[i] = authStore.ResetPasswordWithToken(context.Background(), "token", fmt.Sprintf("password-%d", i))
+		}()
+	}
+	wg.Wait()
+
+	var winners []int
+	for i, err := range errs {
+		if err == nil {
+			winners = append(winners, i)
+		} else if !errors.Is(err, store.ErrInvalidResetToken) {
+			t.Errorf("expected ErrInvalidResetToken, got: %v", err)
+		}
+	}
+	if len(winners) != 1 {
+		t.Fatalf("expected exactly one reset to succeed, got %d", len(winners))
+	}
+	assertPasswordHash(t, authStore, fmt.Sprintf("password-%d", winners[0]))
+}
+
+func TestAuthStore_ResetPasswordWithToken_KeepsPasswordWhenTokenIsUsed(t *testing.T) {
+	testDB := testutil.GetTestDatabase(t)
+	authStore := NewAuthStore(testDB.DB)
+	seedResetToken(t, authStore, testDB, "token", time.Now().Add(time.Hour))
+	if _, err := authStore.ResetPasswordWithToken(context.Background(), "token", "first"); err != nil {
+		t.Fatalf("failed to reset password: %v", err)
+	}
+
+	_, err := authStore.ResetPasswordWithToken(context.Background(), "token", "second")
+
+	if !errors.Is(err, store.ErrInvalidResetToken) {
+		t.Errorf("expected ErrInvalidResetToken, got: %v", err)
+	}
+	assertPasswordHash(t, authStore, "first")
+}
+
+func TestAuthStore_ResetPasswordWithToken_KeepsPasswordWhenTokenIsExpired(t *testing.T) {
+	testDB := testutil.GetTestDatabase(t)
+	authStore := NewAuthStore(testDB.DB)
+	seedResetToken(t, authStore, testDB, "token", time.Now().Add(-time.Minute))
+
+	_, err := authStore.ResetPasswordWithToken(context.Background(), "token", "new")
+
+	if !errors.Is(err, store.ErrInvalidResetToken) {
+		t.Errorf("expected ErrInvalidResetToken, got: %v", err)
+	}
+	assertPasswordHash(t, authStore, "old-password")
+}
+
+func TestAuthStore_ResetPasswordWithToken_KeepsTokenUsableWhenPasswordUpdateFails(t *testing.T) {
+	testDB := testutil.GetTestDatabase(t)
+	authStore := NewAuthStore(testDB.DB)
+	userID := seedResetToken(t, authStore, testDB, "token", time.Now().Add(time.Hour))
+
+	const rejectedByPostgres = "\x00"
+	if _, err := authStore.ResetPasswordWithToken(context.Background(), "token", rejectedByPostgres); err == nil {
+		t.Fatal("expected the password update to fail")
+	}
+
+	got, err := authStore.ResetPasswordWithToken(context.Background(), "token", "new")
+	if err != nil {
+		t.Fatalf("expected the token to stay usable, got: %v", err)
+	}
+	if got != userID {
+		t.Errorf("expected user ID %d, got %d", userID, got)
+	}
+	assertPasswordHash(t, authStore, "new")
 }
