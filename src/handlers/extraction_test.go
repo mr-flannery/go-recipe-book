@@ -50,9 +50,6 @@ func (m *mockExtractionJobStore) UpdateStatus(ctx context.Context, id int, statu
 func (m *mockExtractionJobStore) UpdateLLMData(ctx context.Context, id int, llmInput, llmOutput string) error {
 	return nil
 }
-func (m *mockExtractionJobStore) SetRecipeID(ctx context.Context, id int, recipeID int) error {
-	return nil
-}
 func (m *mockExtractionJobStore) MarkCompleted(ctx context.Context, id int) error { return nil }
 func (m *mockExtractionJobStore) IncrementAttemptCount(ctx context.Context, id int) error {
 	return nil

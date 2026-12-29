@@ -9,6 +9,8 @@ import (
 )
 
 var (
+	// ErrJobHasRecipe is returned when saving a second recipe for the same extraction job.
+	ErrJobHasRecipe        = errors.New("extraction job already has a recipe")
 	ErrUserExists          = errors.New("username or email already exists")
 	ErrRegistrationPending = errors.New("registration request already pending for this username or email")
 	// ErrInvalidResetToken also covers expired and already used tokens.
@@ -19,8 +21,11 @@ var (
 // TagStore and must exist before they can be assigned.
 type RecipeStore interface {
 	// Save stores the recipe and its tag assignments together or not at all.
+	// It returns ErrJobHasRecipe if recipe.ExtractionJobID already has a recipe.
 	Save(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error)
 	GetByID(ctx context.Context, id string) (models.Recipe, error)
+	// GetByExtractionJobID returns sql.ErrNoRows if the job has no recipe.
+	GetByExtractionJobID(ctx context.Context, jobID int) (models.Recipe, error)
 	// Update replaces the recipe's tag assignments, together with the recipe or not at all.
 	// It keeps the stored image if recipe.Image is empty.
 	Update(ctx context.Context, recipe models.Recipe, tags []models.Tag) error
@@ -183,6 +188,7 @@ type ExtractionJob struct {
 	InputURL     *string
 	Status       string
 	ErrorMessage *string
+	// The recipe is not populated by ClaimPendingJob. It is missing if it was deleted.
 	RecipeID     *int
 	RecipeTitle  *string
 	AttemptCount int
@@ -230,7 +236,6 @@ type ExtractionJobStore interface {
 	ClaimPendingJob(ctx context.Context) (*ExtractionJob, error)
 	UpdateStatus(ctx context.Context, id int, status string, errorMessage *string) error
 	UpdateLLMData(ctx context.Context, id int, llmInput, llmOutput string) error
-	SetRecipeID(ctx context.Context, id int, recipeID int) error
 	MarkCompleted(ctx context.Context, id int) error
 	IncrementAttemptCount(ctx context.Context, id int) error
 	ResetForRetry(ctx context.Context, id int) error

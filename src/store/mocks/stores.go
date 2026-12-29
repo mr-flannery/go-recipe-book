@@ -10,21 +10,22 @@ import (
 )
 
 type MockRecipeStore struct {
-	SaveFunc              func(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error)
-	GetByIDFunc           func(ctx context.Context, id string) (models.Recipe, error)
-	UpdateFunc            func(ctx context.Context, recipe models.Recipe, tags []models.Tag) error
-	AssignTagFunc         func(ctx context.Context, recipeID, tagID int) error
-	UnassignTagFunc       func(ctx context.Context, recipeID, tagID int) error
-	DeleteFunc            func(ctx context.Context, id string) error
-	GetAllFunc            func(ctx context.Context) ([]models.Recipe, error)
-	GetByAuthorIDFunc     func(ctx context.Context, authorID int) ([]models.Recipe, error)
-	GetFilteredFunc       func(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error)
-	CountFilteredFunc     func(ctx context.Context, params models.FilterParams) (int, error)
-	GetRandomIDFunc       func(ctx context.Context) (int, error)
-	SearchByTitleFunc     func(ctx context.Context, query string, limit int) ([]models.RecipeSearchResult, error)
-	GetImageUpdatedAtFunc func(ctx context.Context, recipeID int) (time.Time, error)
-	GetImageFunc          func(ctx context.Context, recipeID int) (models.RecipeImage, error)
-	GetThumbnailFunc      func(ctx context.Context, recipeID int) (models.RecipeImage, error)
+	SaveFunc                 func(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error)
+	GetByIDFunc              func(ctx context.Context, id string) (models.Recipe, error)
+	GetByExtractionJobIDFunc func(ctx context.Context, jobID int) (models.Recipe, error)
+	UpdateFunc               func(ctx context.Context, recipe models.Recipe, tags []models.Tag) error
+	AssignTagFunc            func(ctx context.Context, recipeID, tagID int) error
+	UnassignTagFunc          func(ctx context.Context, recipeID, tagID int) error
+	DeleteFunc               func(ctx context.Context, id string) error
+	GetAllFunc               func(ctx context.Context) ([]models.Recipe, error)
+	GetByAuthorIDFunc        func(ctx context.Context, authorID int) ([]models.Recipe, error)
+	GetFilteredFunc          func(ctx context.Context, params models.FilterParams) ([]models.RecipeListItem, error)
+	CountFilteredFunc        func(ctx context.Context, params models.FilterParams) (int, error)
+	GetRandomIDFunc          func(ctx context.Context) (int, error)
+	SearchByTitleFunc        func(ctx context.Context, query string, limit int) ([]models.RecipeSearchResult, error)
+	GetImageUpdatedAtFunc    func(ctx context.Context, recipeID int) (time.Time, error)
+	GetImageFunc             func(ctx context.Context, recipeID int) (models.RecipeImage, error)
+	GetThumbnailFunc         func(ctx context.Context, recipeID int) (models.RecipeImage, error)
 }
 
 func (m *MockRecipeStore) Save(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error) {
@@ -39,6 +40,13 @@ func (m *MockRecipeStore) GetByID(ctx context.Context, id string) (models.Recipe
 		return m.GetByIDFunc(ctx, id)
 	}
 	return models.Recipe{}, nil
+}
+
+func (m *MockRecipeStore) GetByExtractionJobID(ctx context.Context, jobID int) (models.Recipe, error) {
+	if m.GetByExtractionJobIDFunc != nil {
+		return m.GetByExtractionJobIDFunc(ctx, jobID)
+	}
+	return models.Recipe{}, sql.ErrNoRows
 }
 
 func (m *MockRecipeStore) Update(ctx context.Context, recipe models.Recipe, tags []models.Tag) error {

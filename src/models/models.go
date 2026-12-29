@@ -35,10 +35,12 @@ type Recipe struct {
 	Image          []byte
 	ImageUpdatedAt *time.Time
 	ParentID       *int
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	Tags           []Tag
-	UserTags       []UserTag
+	// ExtractionJobID is the job that created the recipe. RecipeStore.Update ignores it.
+	ExtractionJobID *int
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	Tags            []Tag
+	UserTags        []UserTag
 }
 
 func (r Recipe) ImageURL() string {

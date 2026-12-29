@@ -2,6 +2,7 @@ package extraction
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -347,10 +348,20 @@ func (w *Worker) processNextJob(workerID int) {
 }
 
 func (w *Worker) processJob(ctx context.Context, job *store.ExtractionJob) error {
+	// An earlier run can have been interrupted after saving the recipe.
+	existing, err := w.recipeStore.GetByExtractionJobID(ctx, job.ID)
+	if err == nil {
+		slog.Info("Job already has a recipe, completing it", "job_id", job.ID, "recipe_id", existing.ID)
+		w.completeJob(ctx, job, existing)
+		return nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("failed to check for an existing recipe: %w", err)
+	}
+
 	var content string
 	var llmInput string
 	var recipe *ExtractedRecipe
-	var err error
 
 	switch job.JobType {
 	case "website":
@@ -438,37 +449,25 @@ func (w *Worker) processJob(ctx context.Context, job *store.ExtractionJob) error
 	}
 
 	saveCtx, saveSpan := tracer.Start(ctx, "extraction.save_recipe")
-	recipeID, err := w.saveRecipe(saveCtx, recipeModel, recipe.SuggestedTags)
+	saved, err := recipes.CreateFromExtraction(saveCtx, w.recipeStore, w.tagStore, recipeModel, recipe.SuggestedTags, job.ID)
 	saveSpan.End()
 	if err != nil {
 		return fmt.Errorf("failed to save recipe: %w", err)
 	}
 
-	logging.Add(ctx, "recipe.id", recipeID)
-	logging.Add(ctx, "recipe.title", recipe.Title)
+	logging.Add(ctx, "recipe.id", saved.ID)
+	logging.Add(ctx, "recipe.title", saved.Title)
 	logging.Add(ctx, "recipe.confidence", recipe.Confidence)
 
-	if err := w.jobStore.SetRecipeID(ctx, job.ID, recipeID); err != nil {
-		slog.Error("Failed to set recipe ID on job", "job_id", job.ID, "error", err)
-	}
-
-	if err := w.jobStore.MarkCompleted(ctx, job.ID); err != nil {
-		slog.Error("Failed to mark job completed", "job_id", job.ID, "error", err)
-	}
-
-	w.sendSuccessNotification(ctx, job, recipe.Title, recipeID)
-
+	w.completeJob(ctx, job, saved)
 	return nil
 }
 
-// saveRecipe saves the recipe without tags if they can't be created. They are only
-// suggestions, and failing the job would pay for another LLM answer.
-func (w *Worker) saveRecipe(ctx context.Context, recipe models.Recipe, suggestedTags []string) (int, error) {
-	tags, err := recipes.EnsureTags(ctx, w.tagStore, suggestedTags)
-	if err != nil {
-		slog.Error("Failed to create suggested tags, saving recipe without tags", "error", err)
+func (w *Worker) completeJob(ctx context.Context, job *store.ExtractionJob, recipe models.Recipe) {
+	if err := w.jobStore.MarkCompleted(ctx, job.ID); err != nil {
+		slog.Error("Failed to mark job completed", "job_id", job.ID, "error", err)
 	}
-	return w.recipeStore.Save(ctx, recipe, tags)
+	w.sendSuccessNotification(ctx, job, recipe.Title, recipe.ID)
 }
 
 func (w *Worker) handleJobFailure(ctx context.Context, job *store.ExtractionJob, jobErr error) {

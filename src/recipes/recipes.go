@@ -2,7 +2,9 @@ package recipes
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/mr-flannery/go-recipe-book/src/models"
@@ -17,6 +19,23 @@ func Create(ctx context.Context, recipeStore store.RecipeStore, tagStore store.T
 		return 0, err
 	}
 	return recipeStore.Save(ctx, recipe, tags)
+}
+
+// CreateFromExtraction creates the recipe that the job extracted. If the job already has a
+// recipe, that one is returned instead. If the suggested tags can't be created, the recipe
+// is saved without them, because repeating the job would pay for another LLM answer.
+func CreateFromExtraction(ctx context.Context, recipeStore store.RecipeStore, tagStore store.TagStore, recipe models.Recipe, suggestedTags []string, jobID int) (models.Recipe, error) {
+	tags, err := EnsureTags(ctx, tagStore, suggestedTags)
+	if err != nil {
+		slog.Error("Failed to create suggested tags, saving recipe without tags", "job_id", jobID, "error", err)
+	}
+
+	recipe.ExtractionJobID = &jobID
+	recipe.ID, err = recipeStore.Save(ctx, recipe, tags)
+	if errors.Is(err, store.ErrJobHasRecipe) {
+		return recipeStore.GetByExtractionJobID(ctx, jobID)
+	}
+	return recipe, err
 }
 
 // Update replaces the recipe's tags. It treats failures like Create does.

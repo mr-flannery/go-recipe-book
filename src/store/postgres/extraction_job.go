@@ -37,10 +37,10 @@ func (s *ExtractionJobStore) GetByID(ctx context.Context, id int) (*store.Extrac
 		SELECT 
 			ej.id, ej.user_id, u.username, ej.job_type, ej.input_url,
 			ej.status, ej.error_message,
-			ej.recipe_id, r.title, ej.attempt_count, ej.created_at, ej.updated_at, ej.completed_at, ej.retry_after
+			r.id, r.title, ej.attempt_count, ej.created_at, ej.updated_at, ej.completed_at, ej.retry_after
 		FROM extraction_jobs ej
 		JOIN users u ON ej.user_id = u.id
-		LEFT JOIN recipes r ON ej.recipe_id = r.id
+		LEFT JOIN recipes r ON r.extraction_job_id = ej.id
 		WHERE ej.id = $1`
 
 	var job store.ExtractionJob
@@ -64,10 +64,10 @@ func (s *ExtractionJobStore) GetByUserID(ctx context.Context, userID int, limit,
 		SELECT 
 			ej.id, ej.user_id, u.username, ej.job_type, ej.input_url,
 			ej.status, ej.error_message,
-			ej.recipe_id, r.title, ej.attempt_count, ej.created_at, ej.updated_at, ej.completed_at, ej.retry_after
+			r.id, r.title, ej.attempt_count, ej.created_at, ej.updated_at, ej.completed_at, ej.retry_after
 		FROM extraction_jobs ej
 		JOIN users u ON ej.user_id = u.id
-		LEFT JOIN recipes r ON ej.recipe_id = r.id
+		LEFT JOIN recipes r ON r.extraction_job_id = ej.id
 		WHERE ej.user_id = $1
 		ORDER BY ej.created_at DESC
 		LIMIT $2 OFFSET $3`
@@ -96,10 +96,10 @@ func (s *ExtractionJobStore) GetAll(ctx context.Context, limit, offset int) ([]s
 		SELECT 
 			ej.id, ej.user_id, u.username, ej.job_type, ej.input_url,
 			ej.status, ej.error_message,
-			ej.recipe_id, r.title, ej.attempt_count, ej.created_at, ej.updated_at, ej.completed_at, ej.retry_after
+			r.id, r.title, ej.attempt_count, ej.created_at, ej.updated_at, ej.completed_at, ej.retry_after
 		FROM extraction_jobs ej
 		JOIN users u ON ej.user_id = u.id
-		LEFT JOIN recipes r ON ej.recipe_id = r.id
+		LEFT JOIN recipes r ON r.extraction_job_id = ej.id
 		ORDER BY ej.created_at DESC
 		LIMIT $1 OFFSET $2`
 
@@ -135,14 +135,14 @@ func (s *ExtractionJobStore) ClaimPendingJob(ctx context.Context) (*store.Extrac
 			FOR UPDATE SKIP LOCKED
 		)
 		RETURNING id, user_id, job_type, input_url, input_data, status, error_message,
-		          llm_input, llm_output, recipe_id, attempt_count, created_at, updated_at, completed_at, retry_after,
+		          llm_input, llm_output, attempt_count, created_at, updated_at, completed_at, retry_after,
 		          failure_notified_at`
 
 	var job store.ExtractionJob
 	err := s.db.QueryRowContext(ctx, query).Scan(
 		&job.ID, &job.UserID, &job.JobType, &job.InputURL, &job.InputData,
 		&job.Status, &job.ErrorMessage, &job.LLMInput, &job.LLMOutput,
-		&job.RecipeID, &job.AttemptCount, &job.CreatedAt, &job.UpdatedAt, &job.CompletedAt, &job.RetryAfter,
+		&job.AttemptCount, &job.CreatedAt, &job.UpdatedAt, &job.CompletedAt, &job.RetryAfter,
 		&job.FailureNotifiedAt,
 	)
 	if err != nil {
@@ -169,15 +169,6 @@ func (s *ExtractionJobStore) UpdateLLMData(ctx context.Context, id int, llmInput
 	_, err := s.db.ExecContext(ctx, query, id, llmInput, llmOutput)
 	if err != nil {
 		return fmt.Errorf("failed to update LLM data: %w", err)
-	}
-	return nil
-}
-
-func (s *ExtractionJobStore) SetRecipeID(ctx context.Context, id int, recipeID int) error {
-	query := `UPDATE extraction_jobs SET recipe_id = $2, updated_at = NOW() WHERE id = $1`
-	_, err := s.db.ExecContext(ctx, query, id, recipeID)
-	if err != nil {
-		return fmt.Errorf("failed to set recipe ID: %w", err)
 	}
 	return nil
 }
@@ -261,13 +252,10 @@ func (s *ExtractionJobStore) Heartbeat(ctx context.Context, id int) error {
 	return nil
 }
 
-// RequeueStale completes jobs that were interrupted after their recipe was saved,
-// because running them again would create a duplicate recipe.
 func (s *ExtractionJobStore) RequeueStale(ctx context.Context) (int, error) {
 	query := `
 		UPDATE extraction_jobs
-		SET status = CASE WHEN recipe_id IS NULL THEN 'pending' ELSE 'completed' END,
-		    completed_at = CASE WHEN recipe_id IS NULL THEN NULL ELSE NOW() END,
+		SET status = 'pending',
 		    error_message = NULL,
 		    retry_after = NULL,
 		    updated_at = NOW()

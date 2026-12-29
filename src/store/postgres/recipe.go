@@ -9,6 +9,7 @@ import (
 
 	"github.com/mr-flannery/go-recipe-book/src/logging"
 	"github.com/mr-flannery/go-recipe-book/src/models"
+	"github.com/mr-flannery/go-recipe-book/src/store"
 	"github.com/mr-flannery/go-recipe-book/src/utils"
 )
 
@@ -31,11 +32,11 @@ const hasImageExpr = "COALESCE(octet_length(r.image), 0) > 0"
 
 const nullableImageUpdatedAtExpr = "CASE WHEN " + hasImageExpr + " THEN " + imageUpdatedAtExpr + " END"
 
-const recipeColumns = "r.id, r.title, COALESCE(r.description, ''), r.ingredients_md, r.instructions_md, r.prep_time, r.cook_time, r.calories, COALESCE(r.source, ''), r.author_id, " + nullableImageUpdatedAtExpr + ", r.parent_id, r.created_at, r.updated_at"
+const recipeColumns = "r.id, r.title, COALESCE(r.description, ''), r.ingredients_md, r.instructions_md, r.prep_time, r.cook_time, r.calories, COALESCE(r.source, ''), r.author_id, " + nullableImageUpdatedAtExpr + ", r.parent_id, r.extraction_job_id, r.created_at, r.updated_at"
 
 func scanRecipe(row interface{ Scan(dest ...any) error }) (models.Recipe, error) {
 	var recipe models.Recipe
-	err := row.Scan(&recipe.ID, &recipe.Title, &recipe.Description, &recipe.IngredientsMD, &recipe.InstructionsMD, &recipe.PrepTime, &recipe.CookTime, &recipe.Calories, &recipe.Source, &recipe.AuthorID, &recipe.ImageUpdatedAt, &recipe.ParentID, &recipe.CreatedAt, &recipe.UpdatedAt)
+	err := row.Scan(&recipe.ID, &recipe.Title, &recipe.Description, &recipe.IngredientsMD, &recipe.InstructionsMD, &recipe.PrepTime, &recipe.CookTime, &recipe.Calories, &recipe.Source, &recipe.AuthorID, &recipe.ImageUpdatedAt, &recipe.ParentID, &recipe.ExtractionJobID, &recipe.CreatedAt, &recipe.UpdatedAt)
 	if err != nil {
 		return models.Recipe{}, err
 	}
@@ -45,8 +46,9 @@ func scanRecipe(row interface{ Scan(dest ...any) error }) (models.Recipe, error)
 const assignTagQuery = "INSERT INTO recipe_tags (recipe_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING"
 
 func (s *RecipeStore) Save(ctx context.Context, recipe models.Recipe, tags []models.Tag) (int, error) {
-	query := `INSERT INTO recipes (title, description, ingredients_md, instructions_md, prep_time, cook_time, calories, source, author_id, parent_id, created_at, updated_at, image, image_thumbnail, image_updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`
+	query := `INSERT INTO recipes (title, description, ingredients_md, instructions_md, prep_time, cook_time, calories, source, author_id, parent_id, created_at, updated_at, image, image_thumbnail, image_updated_at, extraction_job_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+		ON CONFLICT (extraction_job_id) DO NOTHING RETURNING id`
 
 	now := time.Now()
 	var image, thumbnail, imageUpdatedAt any
@@ -65,7 +67,10 @@ func (s *RecipeStore) Save(ctx context.Context, recipe models.Recipe, tags []mod
 	defer tx.Rollback()
 
 	var id int
-	err = tx.QueryRowContext(ctx, query, recipe.Title, recipe.Description, recipe.IngredientsMD, recipe.InstructionsMD, recipe.PrepTime, recipe.CookTime, recipe.Calories, recipe.Source, recipe.AuthorID, recipe.ParentID, now, now, image, thumbnail, imageUpdatedAt).Scan(&id)
+	err = tx.QueryRowContext(ctx, query, recipe.Title, recipe.Description, recipe.IngredientsMD, recipe.InstructionsMD, recipe.PrepTime, recipe.CookTime, recipe.Calories, recipe.Source, recipe.AuthorID, recipe.ParentID, now, now, image, thumbnail, imageUpdatedAt, recipe.ExtractionJobID).Scan(&id)
+	if err == sql.ErrNoRows {
+		return 0, store.ErrJobHasRecipe
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -91,6 +96,10 @@ func assignTags(ctx context.Context, tx *sql.Tx, recipeID int, tags []models.Tag
 
 func (s *RecipeStore) GetByID(ctx context.Context, id string) (models.Recipe, error) {
 	return scanRecipe(s.db.QueryRowContext(ctx, "SELECT "+recipeColumns+" FROM recipes r WHERE r.id = $1", id))
+}
+
+func (s *RecipeStore) GetByExtractionJobID(ctx context.Context, jobID int) (models.Recipe, error) {
+	return scanRecipe(s.db.QueryRowContext(ctx, "SELECT "+recipeColumns+" FROM recipes r WHERE r.extraction_job_id = $1", jobID))
 }
 
 func (s *RecipeStore) Update(ctx context.Context, recipe models.Recipe, tags []models.Tag) error {
