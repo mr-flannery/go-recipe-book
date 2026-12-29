@@ -7,7 +7,6 @@
     <title>Submit a Recipe - Schmecken musset!</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicons/sm-text.svg">
     <script src="{{npmAsset `cropperjs/dist/cropper.min.js`}}"></script>
-    <link rel="stylesheet" href="{{npmAsset `cropperjs/dist/cropper.min.css`}}">
     <link rel="stylesheet" href="{{npmAsset `easymde/dist/easymde.min.css`}}">
     <link rel="stylesheet" href="{{npmAsset `font-awesome/css/font-awesome.min.css`}}">
     <script src="{{npmAsset `easymde/dist/easymde.min.js`}}"></script>
@@ -106,106 +105,10 @@
         </div>
     </main>
 
-    <script>
-        let cropper = null;
-        const imageInput = document.getElementById('image');
-        const previewSection = document.getElementById('image-preview-section');
-        const previewContainer = document.getElementById('preview-container');
-        const cropImage = document.getElementById('crop-image');
-        const previewResult = document.getElementById('preview-result');
-        const croppedImageData = document.getElementById('cropped-image-data');
-
-        imageInput.addEventListener('change', function(e) {
-            const file = e.target.files[0];
-            if (file) {
-                const reader = new FileReader();
-                reader.onload = function(e) {
-                    const imageUrl = e.target.result;
-                    
-                    previewSection.classList.add('has-image');
-                    previewContainer.style.display = 'block';
-                    
-                    cropImage.src = imageUrl;
-                    previewResult.src = imageUrl;
-                    
-                    cropImage.onload = function() {
-                        if (cropper) {
-                            cropper.destroy();
-                        }
-                        
-                        cropper = new Cropper(cropImage, {
-                            aspectRatio: 16 / 9,
-                            viewMode: 1,
-                            autoCropArea: 1,
-                            responsive: true,
-                            restore: false,
-                            guides: true,
-                            center: true,
-                            highlight: false,
-                            cropBoxMovable: true,
-                            cropBoxResizable: true,
-                            toggleDragModeOnDblclick: false,
-                            crop: function(event) {
-                                updatePreview();
-                            }
-                        });
-                    };
-                };
-                reader.readAsDataURL(file);
-            } else {
-                previewSection.classList.remove('has-image');
-                previewContainer.style.display = 'none';
-                if (cropper) {
-                    cropper.destroy();
-                    cropper = null;
-                }
-            }
-        });
-
-        function updatePreview() {
-            if (!cropper) return;
-            
-            const canvas = cropper.getCroppedCanvas({
-                width: 800,
-                height: 450,
-                imageSmoothingEnabled: true,
-                imageSmoothingQuality: 'high'
-            });
-            
-            if (canvas) {
-                const croppedImageUrl = canvas.toDataURL('image/jpeg', 0.9);
-                previewResult.src = croppedImageUrl;
-                croppedImageData.value = croppedImageUrl;
-            }
-        }
-
-        document.getElementById('reset-crop').addEventListener('click', function() {
-            if (cropper) {
-                cropper.reset();
-            }
-        });
-
-        document.getElementById('zoom-in').addEventListener('click', function() {
-            if (cropper) {
-                cropper.zoom(0.1);
-            }
-        });
-
-        document.getElementById('zoom-out').addEventListener('click', function() {
-            if (cropper) {
-                cropper.zoom(-0.1);
-            }
-        });
-
-        document.querySelector('form').addEventListener('submit', function(e) {
-            if (cropper && imageInput.files[0]) {
-                updatePreview();
-            }
-        });
-    </script>
     <script src="{{npmAsset `dompurify/dist/purify.min.js`}}"></script>
     <script src="/static/js/recipe-editor.js"></script>
     <script src="/static/js/form-validation.js"></script>
+    <script src="/static/js/image-cropper.js"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             RecipeEditor.init('ingredients', {
@@ -216,6 +119,7 @@
                 minHeight: '300px',
                 placeholder: 'Write step-by-step instructions...'
             });
+            ImageCropper.init();
             FormValidation.init('#recipe-form');
         });
     </script>
