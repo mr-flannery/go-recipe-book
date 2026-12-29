@@ -24,16 +24,9 @@ func (s *UserTagStore) GetOrCreate(ctx context.Context, userID int, recipeID int
 	}
 
 	var userTag models.UserTag
+	// DO NOTHING would not return the existing row.
 	err := s.db.QueryRowContext(ctx,
-		"SELECT id, user_id, recipe_id, name FROM user_tags WHERE user_id = $1 AND recipe_id = $2 AND name = $3",
-		userID, recipeID, normalizedName,
-	).Scan(&userTag.ID, &userTag.UserID, &userTag.RecipeID, &userTag.Name)
-	if err == nil {
-		return userTag, nil
-	}
-
-	err = s.db.QueryRowContext(ctx,
-		"INSERT INTO user_tags (user_id, recipe_id, name) VALUES ($1, $2, $3) RETURNING id, user_id, recipe_id, name",
+		"INSERT INTO user_tags (user_id, recipe_id, name) VALUES ($1, $2, $3) ON CONFLICT (user_id, recipe_id, name) DO UPDATE SET name = EXCLUDED.name RETURNING id, user_id, recipe_id, name",
 		userID, recipeID, normalizedName,
 	).Scan(&userTag.ID, &userTag.UserID, &userTag.RecipeID, &userTag.Name)
 	if err != nil {
