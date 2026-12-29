@@ -54,6 +54,18 @@ updates:
         update-types: [major]
 
   - package-ecosystem: npm
+    directory: /graph
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      routine-minor:
+        update-types: [minor, patch]
+      routine-major:
+        update-types: [major]
+
+  - package-ecosystem: npm
     directory: /browser-tests
     schedule:
       interval: weekly

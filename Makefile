@@ -21,7 +21,7 @@ help:
 	@echo "  make migrate              - Run database migrations"
 	@echo "  make ci-local             - Run GitHub Actions CI pipeline locally using act"
 	@echo "  make qr                   - Show QR code to access server from mobile"
-	@echo "  make graph                - Draw which packages import each other (requires Graphviz)"
+	@echo "  make graph                - Draw which packages import each other (requires Node.js)"
 	@echo "  make callgraph PKG=recipes - Draw the calls from and to a package below src (requires a C compiler)"
 
 assets: src/static/npm
@@ -102,16 +102,14 @@ qr:
 
 MODULE = github.com/mr-flannery/go-recipe-book
 
-graph:
-	@if ! command -v dot >/dev/null 2>&1; then \
-		echo "Error: Graphviz is not installed. Install it with:"; \
-		echo "  brew install graphviz        (macOS)"; \
-		echo "  sudo apt install graphviz    (Debian, Ubuntu)"; \
-		exit 1; \
-	fi
+graph/node_modules: graph/package.json graph/package-lock.json
+	cd graph && npm ci --ignore-scripts
+	@touch $@
+
+graph: graph/node_modules
 	@mkdir -p bin/graphs
-	go tool goda graph -short -cluster "$(MODULE)/src/... - $(MODULE)/src/testutil - $(MODULE)/src/adapters/fakes" > bin/graphs/packages.dot
-	dot -Tsvg -o bin/graphs/packages.svg bin/graphs/packages.dot
+	go tool goda graph -type edges "$(MODULE)/src/... - $(MODULE)/src/testutil - $(MODULE)/src/adapters/fakes" > bin/graphs/packages.edges
+	node graph/draw.mjs < bin/graphs/packages.edges > bin/graphs/packages.svg
 
 PKG ?= recipes
 callgraph:

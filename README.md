@@ -137,11 +137,11 @@ See [docs/architecture.md](docs/architecture.md) for how the domain packages and
 Two tools draw the current structure into `bin/graphs/`:
 
 ```sh
-make graph                  # which packages import each other, requires Graphviz
+make graph                  # which packages import each other, requires Node.js
 make callgraph PKG=recipes  # calls from and to one package below src/, requires a C compiler
 ```
 
-The tools themselves are pinned in `go.mod` and need no installation.
+In the first one, red arrows lead from business logic to the outside, which must not happen. The tools themselves need no installation, their versions are in `go.mod` and `graph/package.json`.
 
 ### Manual Development
 For development without live reloading:
