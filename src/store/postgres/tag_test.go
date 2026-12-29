@@ -2,6 +2,9 @@ package postgres
 
 import (
 	"context"
+	"fmt"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/mr-flannery/go-recipe-book/src/testutil"
@@ -277,4 +280,73 @@ func TestTagStore_SetRecipeTags_SkipsEmptyTagNames(t *testing.T) {
 	if len(tags) != 1 {
 		t.Errorf("expected 1 tag (empty ones skipped), got %d", len(tags))
 	}
+}
+
+func TestTagStore_GetOrCreate_ReturnsSameTagWhenCreatedConcurrently(t *testing.T) {
+	testDB := testutil.GetTestDatabase(t)
+	store := NewTagStore(testDB.DB)
+
+	for round := range 5 {
+		name := fmt.Sprintf("tag-%d", round)
+		ids := make([]int, 8)
+		runConcurrently(len(ids), func(i int) {
+			tag, err := store.GetOrCreate(context.Background(), name)
+			if err != nil {
+				t.Errorf("failed to get or create tag: %v", err)
+			}
+			ids[i] = tag.ID
+		})
+		if len(slices.Compact(ids)) != 1 {
+			t.Errorf("expected the same tag ID for all callers, got %v", ids)
+		}
+	}
+}
+
+func TestTagStore_SetRecipeTags_KeepsAllTagsWhenRecipesShareNewTags(t *testing.T) {
+	testDB := testutil.GetTestDatabase(t)
+	store := NewTagStore(testDB.DB)
+	userID := testDB.SeedUser(t, "testuser", "test@example.com", "hash", false)
+	recipeIDs := make([]int, 8)
+	for i := range recipeIDs {
+		recipeIDs[i] = testDB.SeedRecipe(t, fmt.Sprintf("Recipe %d", i), "ingredients", "instructions", userID)
+	}
+
+	for round := range 5 {
+		names := []string{fmt.Sprintf("a-%d", round), fmt.Sprintf("b-%d", round), fmt.Sprintf("c-%d", round)}
+		reversed := slices.Clone(names)
+		slices.Reverse(reversed)
+
+		runConcurrently(len(recipeIDs), func(i int) {
+			// Different orders would deadlock if tags were created while holding locks on other tags.
+			order := names
+			if i%2 == 1 {
+				order = reversed
+			}
+			if err := store.SetRecipeTags(context.Background(), recipeIDs[i], order); err != nil {
+				t.Errorf("failed to set recipe tags: %v", err)
+			}
+		})
+
+		for _, recipeID := range recipeIDs {
+			tags, err := store.GetByRecipeID(context.Background(), recipeID)
+			if err != nil {
+				t.Fatalf("failed to get tags: %v", err)
+			}
+			if len(tags) != len(names) {
+				t.Errorf("expected %d tags for recipe %d, got %v", len(names), recipeID, tags)
+			}
+		}
+	}
+}
+
+func runConcurrently(count int, run func(i int)) {
+	var wg sync.WaitGroup
+	for i := range count {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			run(i)
+		}()
+	}
+	wg.Wait()
 }

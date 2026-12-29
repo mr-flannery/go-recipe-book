@@ -32,7 +32,8 @@ func (s *TagStore) GetOrCreate(ctx context.Context, name string) (models.Tag, er
 		return models.Tag{}, fmt.Errorf("failed to query tag: %v", err)
 	}
 
-	err = s.db.QueryRowContext(ctx, "INSERT INTO tags (name) VALUES ($1) RETURNING id, name", normalizedName).Scan(&tag.ID, &tag.Name)
+	// Another request may have created the tag since the query above. DO NOTHING would not return the existing row.
+	err = s.db.QueryRowContext(ctx, "INSERT INTO tags (name) VALUES ($1) ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id, name", normalizedName).Scan(&tag.ID, &tag.Name)
 	if err != nil {
 		return models.Tag{}, fmt.Errorf("failed to create tag: %v", err)
 	}
@@ -141,6 +142,19 @@ func (s *TagStore) RemoveFromRecipe(ctx context.Context, recipeID int, tagID int
 }
 
 func (s *TagStore) SetRecipeTags(ctx context.Context, recipeID int, tagNames []string) error {
+	// Creating the tags inside the transaction could deadlock with other requests that create the same tags.
+	var tagIDs []int
+	for _, name := range tagNames {
+		if strings.TrimSpace(name) == "" {
+			continue
+		}
+		tag, err := s.GetOrCreate(ctx, name)
+		if err != nil {
+			return err
+		}
+		tagIDs = append(tagIDs, tag.ID)
+	}
+
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %v", err)
@@ -152,22 +166,7 @@ func (s *TagStore) SetRecipeTags(ctx context.Context, recipeID int, tagNames []s
 		return fmt.Errorf("failed to clear existing tags: %v", err)
 	}
 
-	for _, name := range tagNames {
-		normalizedName := strings.ToLower(strings.TrimSpace(name))
-		if normalizedName == "" {
-			continue
-		}
-
-		var tagID int
-		err = tx.QueryRowContext(ctx, "SELECT id FROM tags WHERE name = $1", normalizedName).Scan(&tagID)
-		if err != nil {
-			err = tx.QueryRowContext(ctx, "INSERT INTO tags (name) VALUES ($1) RETURNING id", normalizedName).Scan(&tagID)
-			if err != nil {
-				tx.Rollback()
-				return fmt.Errorf("failed to create tag: %v", err)
-			}
-		}
-
+	for _, tagID := range tagIDs {
 		_, err = tx.ExecContext(ctx, "INSERT INTO recipe_tags (recipe_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", recipeID, tagID)
 		if err != nil {
 			tx.Rollback()
