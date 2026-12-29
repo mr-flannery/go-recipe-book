@@ -2,6 +2,9 @@ package postgres
 
 import (
 	"context"
+	"fmt"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/mr-flannery/go-recipe-book/src/testutil"
@@ -47,6 +50,40 @@ func TestUserTagStore_GetOrCreate_ReturnsExistingUserTag(t *testing.T) {
 
 	if tag.ID != existingTagID {
 		t.Errorf("expected existing tag ID %d, got %d", existingTagID, tag.ID)
+	}
+}
+
+func TestUserTagStore_GetOrCreate_ReturnsSameTagWhenCreatedConcurrently(t *testing.T) {
+	testDB := testutil.GetTestDatabase(t)
+	userID := testDB.SeedUser(t, "testuser", "test@example.com", "hashedpassword", false)
+	recipeID := testDB.SeedRecipe(t, "Test Recipe", "- flour", "Mix it", userID)
+	store := NewUserTagStore(testDB.DB)
+
+	for round := range 5 {
+		name := fmt.Sprintf("tag-%d", round)
+		ids := make([]int, 8)
+		var wg sync.WaitGroup
+		for i := range ids {
+			wg.Go(func() {
+				tag, err := store.GetOrCreate(context.Background(), userID, recipeID, name)
+				if err != nil {
+					t.Errorf("failed to get or create user tag: %v", err)
+				}
+				ids[i] = tag.ID
+			})
+		}
+		wg.Wait()
+
+		if len(slices.Compact(ids)) != 1 {
+			t.Errorf("expected the same tag ID for all callers, got %v", ids)
+		}
+		tags, err := store.GetByRecipeID(context.Background(), userID, recipeID)
+		if err != nil {
+			t.Fatalf("failed to get user tags: %v", err)
+		}
+		if len(tags) != round+1 {
+			t.Errorf("expected %d stored tags, got %d", round+1, len(tags))
+		}
 	}
 }
 
