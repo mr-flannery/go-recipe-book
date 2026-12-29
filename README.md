@@ -61,7 +61,7 @@ Railway deploys every commit on `main` through its GitHub integration, after CI 
 ### Variables
 
 Variables are maintained in the Railway dashboard:
-- `DATABASE_PUBLIC_URL`: must be a reference to the Postgres service, not a copied URL, see below.
+- `DATABASE_URL`: must be the reference `${{Postgres.DATABASE_URL}}`, not a copied URL, see below. It uses Railway's private network. The GitHub secret of the same name for the backups needs the public URL instead.
 - `MAIL_API_KEY`, `MAIL_DOMAIN`
 - `DB_ADMIN_USERNAME`, `DB_ADMIN_EMAIL`, `DB_ADMIN_PASSWORD`: only used to create the first admin.
 - `API_ENCRYPTION_KEY`: exactly 32 bytes. Changing it makes stored API keys unreadable.
@@ -73,7 +73,7 @@ Variables are maintained in the Railway dashboard:
 
 If PR environments are enabled in the Railway project settings, each pull request gets a temporary environment, which Railway deletes when the pull request is merged or closed.
 
-- **The app runs its migrations on startup.** If `DATABASE_PUBLIC_URL` is a plain URL instead of a reference such as `${{Postgres.DATABASE_PUBLIC_URL}}`, a pull request environment could migrate and change the production database. The app can't detect this.
+- **The app runs its migrations on startup.** If `DATABASE_URL` is a plain URL instead of the reference `${{Postgres.DATABASE_URL}}`, a pull request environment could migrate and change the production database. The app can't detect this.
 - Emails are only sent in the environment named `production`. Everywhere else they are written to the log, including password reset links. Renaming that environment stops all emails.
 - Railway doesn't copy [sealed variables](https://docs.railway.com/variables#sealed-variables) to these environments.
 - Keep "Enable Bot PR Environments" disabled. Otherwise, dependency versions that nobody has reviewed run with any secrets that were copied.

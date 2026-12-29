@@ -12,8 +12,8 @@ import (
 )
 
 type Config struct {
-	DatabasePublicURL string
-	DB                struct {
+	DatabaseURL string
+	DB          struct {
 		Host     string `yaml:"host"`
 		Port     string `yaml:"port"`
 		User     string `yaml:"user"`
@@ -93,8 +93,8 @@ func GetConfig() Config {
 }
 
 func applyEnvOverrides(cfg *Config) {
-	if v := os.Getenv("DATABASE_PUBLIC_URL"); v != "" {
-		cfg.DatabasePublicURL = v
+	if v := os.Getenv("DATABASE_URL"); v != "" {
+		cfg.DatabaseURL = v
 	}
 	if v := os.Getenv("DB_HOST"); v != "" {
 		cfg.DB.Host = v
