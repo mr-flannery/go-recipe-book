@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { createRecipe, logIn } from './api';
-import { TEST_USERS } from './test-users';
+import { ADMIN_USER, TEST_USERS } from './test-users';
 import { uniqueId } from './unique-id';
 
 test('recipe language can be switched and a translation requested', async ({ page }) => {
@@ -19,8 +19,25 @@ test('recipe language can be switched and a translation requested', async ({ pag
   await expect(page.getByText('This recipe is not available in German yet.')).toBeVisible();
 
   await page.getByRole('button', { name: 'Translate' }).click();
-  await expect(page.getByText('It is being translated.')).toBeVisible();
+  await expect(page.getByText('The translation has been requested')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Translate' })).toHaveCount(0);
+});
+
+test('admins can follow a requested translation', async ({ page, playwright, baseURL }) => {
+  const user = await playwright.request.newContext({ baseURL });
+  await logIn(user, TEST_USERS.approved1);
+  const title = `Rice ${uniqueId()}`;
+  const recipeId = await createRecipe(user, { title });
+  await user.post(`/recipes/${recipeId}/translations/de`);
+  await user.dispose();
+
+  await logIn(page.request, ADMIN_USER);
+  await page.goto('/admin');
+  await page.getByRole('link', { name: 'Translation Jobs' }).click();
+  const job = page.getByRole('row', { name: title });
+  await expect(job).toContainText(TEST_USERS.approved1.username);
+  await expect(job).toContainText('German');
+  await expect(job).toContainText('pending');
 });
 
 test('author can correct the detected language', async ({ page }) => {

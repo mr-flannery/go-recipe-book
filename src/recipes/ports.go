@@ -50,11 +50,14 @@ type Repository interface {
 	// Jobs that have been processing since before staleBefore were interrupted and are due, too.
 	// It is one statement, so that no two workers get the same job.
 	ClaimTranslationJob(ctx context.Context, now, staleBefore time.Time) (TranslationJob, error)
-	// UpdateClaimedTranslationJob does nothing if the job was replaced or deleted since it was claimed.
-	UpdateClaimedTranslationJob(ctx context.Context, claimed, updated TranslationJob) error
-	// DeleteClaimedTranslationJob returns false if the job was replaced or deleted since it was claimed.
-	DeleteClaimedTranslationJob(ctx context.Context, claimed TranslationJob) (bool, error)
-	DeleteTranslationJob(ctx context.Context, recipeID int, language domain.Language) error
+	// UpdateClaimedTranslationJob returns false without changing anything if the job was replaced
+	// or deleted since it was claimed.
+	UpdateClaimedTranslationJob(ctx context.Context, claimed, updated TranslationJob) (bool, error)
+	// DeleteUnfinishedTranslationJob keeps completed jobs, which are only a record.
+	DeleteUnfinishedTranslationJob(ctx context.Context, recipeID int, language domain.Language) error
+	// ListTranslationJobs returns the latest jobs first.
+	ListTranslationJobs(ctx context.Context, limit, offset int) ([]TranslationJobListItem, error)
+	CountTranslationJobs(ctx context.Context) (int, error)
 
 	// The image lookups return domain.ErrNotFound for recipes without an image, too.
 	GetImageUpdatedAt(ctx context.Context, recipeID int) (time.Time, error)

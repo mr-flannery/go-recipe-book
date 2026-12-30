@@ -73,6 +73,7 @@ type TranslationJobStatus string
 const (
 	TranslationJobPending    TranslationJobStatus = "pending"
 	TranslationJobProcessing TranslationJobStatus = "processing"
+	TranslationJobCompleted  TranslationJobStatus = "completed"
 	TranslationJobFailed     TranslationJobStatus = "failed"
 )
 
@@ -80,12 +81,16 @@ const (
 	translationTimeout = 5 * time.Minute
 	// Must be longer than translationTimeout, or a running job would be started again.
 	staleTranslationThreshold = translationTimeout + time.Minute
+	// A due job that hasn't been started for this long is worth mentioning to the user.
+	translationDelayThreshold = time.Minute
+
+	maxTranslationErrorLength = 500
 )
 
 // There is one attempt more than there are delays.
 var translationRetryDelays = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute}
 
-// TranslationJob is deleted when it has succeeded.
+// TranslationJob is the latest one for its recipe and language.
 type TranslationJob struct {
 	RecipeID int
 	Language domain.Language
@@ -93,16 +98,54 @@ type TranslationJob struct {
 	// AttemptCount includes the current attempt.
 	AttemptCount int
 	RetryAfter   *time.Time
+	// RequestedBy is 0 if a change of the recipe started the job, or if the user was deleted.
+	RequestedBy int
+	// ErrorMessage is that of the last attempt. It is technical, so only admins get to see it.
+	ErrorMessage string
+	CreatedAt    time.Time
 	UpdatedAt    time.Time
 }
 
-func newTranslationJob(recipeID int, language domain.Language, now time.Time) TranslationJob {
-	return TranslationJob{RecipeID: recipeID, Language: language, Status: TranslationJobPending, UpdatedAt: now}
+// TranslationJobListItem adds what admins need to recognize a job.
+type TranslationJobListItem struct {
+	TranslationJob
+	RecipeTitle string
+	// Username is empty if RequestedBy is 0.
+	Username string
 }
 
-func (j TranslationJob) IsFailed() bool { return j.Status == TranslationJobFailed }
+func newTranslationJob(recipeID int, language domain.Language, requestedBy int, now time.Time) TranslationJob {
+	return TranslationJob{RecipeID: recipeID, Language: language, Status: TranslationJobPending, RequestedBy: requestedBy, CreatedAt: now, UpdatedAt: now}
+}
 
-func (j TranslationJob) afterFailedAttempt(now time.Time) TranslationJob {
+func (j TranslationJob) IsFailed() bool     { return j.Status == TranslationJobFailed }
+func (j TranslationJob) IsProcessing() bool { return j.Status == TranslationJobProcessing }
+func (j TranslationJob) IsUnfinished() bool {
+	return j.Status == TranslationJobPending || j.IsProcessing()
+}
+
+func (j TranslationJob) IsWaitingForRetry(now time.Time) bool {
+	return j.Status == TranslationJobPending && j.RetryAfter != nil && j.RetryAfter.After(now)
+}
+
+// IsDelayed is true if other jobs take long or if no worker is running.
+func (j TranslationJob) IsDelayed(now time.Time) bool {
+	dueSince := j.UpdatedAt
+	if j.RetryAfter != nil {
+		dueSince = *j.RetryAfter
+	}
+	return j.Status == TranslationJobPending && now.Sub(dueSince) > translationDelayThreshold
+}
+
+func (j TranslationJob) afterSuccess(now time.Time) TranslationJob {
+	j.Status = TranslationJobCompleted
+	j.ErrorMessage = ""
+	j.UpdatedAt = now
+	return j
+}
+
+func (j TranslationJob) afterFailedAttempt(cause error, now time.Time) TranslationJob {
+	j.ErrorMessage = storableError(cause)
 	j.UpdatedAt = now
 	j.RetryAfter = nil
 	if j.AttemptCount > len(translationRetryDelays) {
@@ -115,6 +158,13 @@ func (j TranslationJob) afterFailedAttempt(now time.Time) TranslationJob {
 	return j
 }
 
+// storableError removes what the database would reject, because an error can contain the response
+// of another service.
+func storableError(err error) string {
+	message := []rune(strings.ReplaceAll(strings.ToValidUTF8(err.Error(), ""), "\x00", ""))
+	return string(message[:min(len(message), maxTranslationErrorLength)])
+}
+
 // TranslationState says whether a recipe is available in a language.
 type TranslationState struct {
 	RecipeID int
@@ -124,7 +174,7 @@ type TranslationState struct {
 	// Translation is nil if there is none into Language.
 	Translation *Translation
 	IsOutdated  bool
-	// Job is nil if no translation is in progress and the last one has not failed.
+	// Job is the latest one, or nil if there never was one.
 	Job *TranslationJob
 }
 
@@ -148,7 +198,7 @@ func newTranslationState(recipe Recipe, translations []Translation, jobs []Trans
 
 func (s TranslationState) IsOriginal() bool   { return s.Language == s.OriginalLanguage }
 func (s TranslationState) IsAvailable() bool  { return s.Translation != nil }
-func (s TranslationState) IsInProgress() bool { return s.Job != nil && !s.Job.IsFailed() }
+func (s TranslationState) IsInProgress() bool { return s.Job != nil && s.Job.IsUnfinished() }
 func (s TranslationState) HasFailed() bool    { return s.Job != nil && s.Job.IsFailed() }
 
 // IsCurrent reports whether there is nothing left to translate.

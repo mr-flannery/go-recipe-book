@@ -1,6 +1,6 @@
 {{define "translation-status"}}
 <div id="translation-status" class="translation-status" role="status"
-     {{if .IsInProgress}}hx-get="/recipes/{{.RecipeID}}/translations/{{.Language}}" hx-trigger="every 3s" hx-swap="outerHTML"{{end}}>
+     {{if .IsInProgress}}hx-get="/recipes/{{.RecipeID}}/translations/{{.Language}}" hx-trigger="every {{if .Job.IsDelayed now}}15s{{else if .Job.IsWaitingForRetry now}}15s{{else}}3s{{end}}" hx-swap="outerHTML"{{end}}>
     {{if .IsReady}}
     {{t "The translation is ready."}} <a href="/recipes/{{.RecipeID}}?lang={{.Language}}">{{t "Show it"}}</a>
     {{else if .IsOriginal}}
@@ -13,7 +13,15 @@
         {{t "Translated automatically."}}
         {{end}}
         {{if .IsInProgress}}
-        {{t "It is being translated. This usually takes less than a minute."}}
+            {{if .Job.IsWaitingForRetry now}}
+            {{t "The last attempt to translate it failed. It will be tried again automatically in a few minutes."}}
+            {{else if .Job.IsDelayed now}}
+            {{t "The translation is taking longer than usual to start. You don't have to wait here, it will run in the background."}}
+            {{else if .Job.IsProcessing}}
+            {{t "It is being translated. This usually takes less than a minute."}}
+            {{else}}
+            {{t "The translation has been requested and will start in a moment."}}
+            {{end}}
         {{else if .HasFailed}}
         {{t "The last attempt to translate it failed."}}
         {{end}}

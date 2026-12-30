@@ -40,7 +40,7 @@ func (s *Service) RequestTranslation(ctx context.Context, actor domain.Actor, re
 	if err != nil || !state.CanBeRequested() {
 		return state, err
 	}
-	job := newTranslationJob(recipeID, language, s.now())
+	job := newTranslationJob(recipeID, language, actor.UserID, s.now())
 	state.Job = &job
 	return state, s.repo.SaveTranslationJob(ctx, job)
 }
@@ -79,7 +79,7 @@ func (s *Service) UpdateTranslation(ctx context.Context, actor domain.Actor, rec
 	}
 	return s.repo.Atomically(ctx, func(tx Repository) error {
 		// Without its job, a running translation is discarded.
-		if err := tx.DeleteTranslationJob(ctx, recipeID, language); err != nil {
+		if err := tx.DeleteUnfinishedTranslationJob(ctx, recipeID, language); err != nil {
 			return err
 		}
 		return tx.SaveTranslation(ctx, Translation{
@@ -112,9 +112,9 @@ func (s *Service) adaptTranslations(ctx context.Context, tx Repository, recipe R
 			}
 			continue
 		}
-		isWanted := state.Job != nil || state.IsAvailable() && !state.Translation.IsEdited
+		isWanted := state.IsInProgress() || state.HasFailed() || state.IsAvailable() && !state.Translation.IsEdited
 		if textsChanged && isWanted && !state.IsCurrent() {
-			if err := tx.SaveTranslationJob(ctx, newTranslationJob(recipe.ID, language, s.now())); err != nil {
+			if err := tx.SaveTranslationJob(ctx, newTranslationJob(recipe.ID, language, 0, s.now())); err != nil {
 				return err
 			}
 		}
@@ -126,7 +126,25 @@ func deleteTranslationAndJob(ctx context.Context, tx Repository, recipeID int, l
 	if err := tx.DeleteTranslation(ctx, recipeID, language); err != nil {
 		return err
 	}
-	return tx.DeleteTranslationJob(ctx, recipeID, language)
+	return tx.DeleteUnfinishedTranslationJob(ctx, recipeID, language)
+}
+
+type TranslationJobPage struct {
+	Jobs []TranslationJobListItem
+	// Total counts the jobs on all pages.
+	Total int
+}
+
+func (s *Service) ListTranslationJobs(ctx context.Context, actor domain.Actor, page, pageSize int) (TranslationJobPage, error) {
+	if !actor.IsAdmin {
+		return TranslationJobPage{}, domain.ErrForbidden
+	}
+	total, err := s.repo.CountTranslationJobs(ctx)
+	if err != nil {
+		return TranslationJobPage{}, err
+	}
+	jobs, err := s.repo.ListTranslationJobs(ctx, pageSize, (page-1)*pageSize)
+	return TranslationJobPage{Jobs: jobs, Total: total}, err
 }
 
 // GetEditedTranslationsByAuthor returns the translations of the author's recipes that are not

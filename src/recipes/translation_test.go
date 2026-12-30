@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mr-flannery/go-recipe-book/src/adapters/fakes"
 	"github.com/mr-flannery/go-recipe-book/src/domain"
@@ -79,8 +81,14 @@ func newTranslationRepo(recipe recipes.Recipe, translations ...recipes.Translati
 			r.jobs[job.Language] = job
 			return nil
 		},
-		DeleteTranslationJobFunc: func(_ context.Context, _ int, language domain.Language) error {
-			delete(r.jobs, language)
+		UpdateClaimedTranslationJobFunc: func(_ context.Context, _, job recipes.TranslationJob) (bool, error) {
+			r.jobs[job.Language] = job
+			return true, nil
+		},
+		DeleteUnfinishedTranslationJobFunc: func(_ context.Context, _ int, language domain.Language) error {
+			if r.jobs[language].IsUnfinished() || r.jobs[language].IsFailed() {
+				delete(r.jobs, language)
+			}
 			return nil
 		},
 	}
@@ -144,6 +152,7 @@ func TestRequestTranslation_CreatesJobOnlyWhenThereIsSomethingToTranslate(t *tes
 		"missing":             {nil, nil, domain.German, true},
 		"outdated":            {[]recipes.Translation{outdated(germanTranslation(recipe))}, nil, domain.German, true},
 		"failed":              {nil, new(germanJob(recipes.TranslationJobFailed)), domain.German, true},
+		"completed, outdated": {[]recipes.Translation{outdated(germanTranslation(recipe))}, new(germanJob(recipes.TranslationJobCompleted)), domain.German, true},
 		"current":             {[]recipes.Translation{germanTranslation(recipe)}, nil, domain.German, false},
 		"in progress":         {nil, new(germanJob(recipes.TranslationJobProcessing)), domain.German, false},
 		"outdated and edited": {[]recipes.Translation{edited(outdated(germanTranslation(recipe)))}, nil, domain.German, false},
@@ -158,7 +167,7 @@ func TestRequestTranslation_CreatesJobOnlyWhenThereIsSomethingToTranslate(t *tes
 			saved := false
 			repo.SaveTranslationJobFunc = func(_ context.Context, job recipes.TranslationJob) error {
 				saved = true
-				if job.Status != recipes.TranslationJobPending || job.AttemptCount != 0 || job.Language != tt.language {
+				if job.Status != recipes.TranslationJobPending || job.AttemptCount != 0 || job.Language != tt.language || job.RequestedBy != other.UserID || !job.CreatedAt.Equal(now) {
 					t.Errorf("unexpected job %+v", job)
 				}
 				return nil
@@ -197,6 +206,7 @@ func TestUpdate_RequestsNewTranslationWhenTextsChange(t *testing.T) {
 		"in progress":            {nil, new(germanJob(recipes.TranslationJobProcessing)), changed, true},
 		"edited translation":     {[]recipes.Translation{edited(germanTranslation(recipe))}, nil, changed, false},
 		"never translated":       {nil, nil, changed, false},
+		"only a record is left":  {nil, new(germanJob(recipes.TranslationJobCompleted)), changed, false},
 		"only the times changed": {[]recipes.Translation{germanTranslation(recipe)}, nil, sameTexts, false},
 	}
 	for name, tt := range tests {
@@ -284,16 +294,21 @@ func (f fakeTranslator) Translate(context.Context, recipes.Texts, domain.Languag
 	return f.texts, f.source, f.err
 }
 
-func process(repo *translationRepo, claimed recipes.TranslationJob, translator fakeTranslator) (*recipes.TranslationJob, error) {
-	repo.ClaimTranslationJobFunc = func(context.Context, time.Time, time.Time) (recipes.TranslationJob, error) { return claimed, nil }
-	return recipes.NewTranslationProcessor(repo, translator, func() time.Time { return now }).ProcessNext(context.Background())
+func process(repo *translationRepo, claimed recipes.TranslationJob, translator fakeTranslator) (recipes.TranslationJob, error) {
+	return recipes.NewTranslationProcessor(repo, translator, func() time.Time { return now }).Process(context.Background(), claimed)
 }
 
-func TestProcessNext_SavesTranslation(t *testing.T) {
+func TestProcess_SavesTranslationAndKeepsJobAsRecord(t *testing.T) {
 	recipe := englishRecipe()
 	repo := newTranslationRepo(recipe)
-	if _, err := process(repo, germanJob(recipes.TranslationJobProcessing), fakeTranslator{texts: germanTranslation(recipe).Texts, source: domain.English}); err != nil {
+	claimed := germanJob(recipes.TranslationJobProcessing)
+	claimed.ErrorMessage = "earlier attempt failed"
+	job, err := process(repo, claimed, fakeTranslator{texts: germanTranslation(recipe).Texts, source: domain.English})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if job.Status != recipes.TranslationJobCompleted || job.ErrorMessage != "" || repo.jobs[domain.German] != job {
+		t.Errorf("expected a completed job, got %+v, stored %+v", job, repo.jobs)
 	}
 	got := repo.translations[domain.German]
 	if got.Title != "Kuchen" || got.IsEdited || got.SourceFingerprint != recipe.Texts().Fingerprint() {
@@ -301,19 +316,20 @@ func TestProcessNext_SavesTranslation(t *testing.T) {
 	}
 }
 
-func TestProcessNext_DiscardsResultWhenJobWasReplacedMeanwhile(t *testing.T) {
+func TestProcess_DiscardsResultWhenJobWasReplacedMeanwhile(t *testing.T) {
 	recipe := englishRecipe()
 	repo := newTranslationRepo(recipe)
-	repo.DeleteClaimedTranslationJobFunc = func(context.Context, recipes.TranslationJob) (bool, error) { return false, nil }
-	if _, err := process(repo, germanJob(recipes.TranslationJobProcessing), fakeTranslator{texts: germanTranslation(recipe).Texts}); err != nil {
+	repo.UpdateClaimedTranslationJobFunc = func(context.Context, recipes.TranslationJob, recipes.TranslationJob) (bool, error) { return false, nil }
+	job, err := process(repo, germanJob(recipes.TranslationJobProcessing), fakeTranslator{texts: germanTranslation(recipe).Texts})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if len(repo.translations) != 0 {
+	if len(repo.translations) != 0 || !job.IsProcessing() {
 		t.Error("the result should be discarded")
 	}
 }
 
-func TestProcessNext_CorrectsLanguageWhenRecipeAlreadyWasInIt(t *testing.T) {
+func TestProcess_CorrectsLanguageWhenRecipeAlreadyWasInIt(t *testing.T) {
 	recipe := recipes.Recipe{ID: 7, Title: "Spätzle", IngredientsMD: "- Spätzle", InstructionsMD: "Fertig"}
 	repo := newTranslationRepo(recipe)
 	if _, err := process(repo, germanJob(recipes.TranslationJobProcessing), fakeTranslator{texts: recipe.Texts(), source: domain.German}); err != nil {
@@ -324,21 +340,20 @@ func TestProcessNext_CorrectsLanguageWhenRecipeAlreadyWasInIt(t *testing.T) {
 	}
 }
 
-func TestProcessNext_RetriesWithDelaysUntilItGivesUp(t *testing.T) {
+func TestProcess_RetriesWithDelaysUntilItGivesUp(t *testing.T) {
 	want := []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, 0}
 	var got []time.Duration
 	for attempt := 1; attempt <= len(want); attempt++ {
 		repo := newTranslationRepo(englishRecipe())
-		var updated recipes.TranslationJob
-		repo.UpdateClaimedTranslationJobFunc = func(_ context.Context, _, job recipes.TranslationJob) error { updated = job; return nil }
 		job := germanJob(recipes.TranslationJobProcessing)
 		job.AttemptCount = attempt
 
 		if _, err := process(repo, job, fakeTranslator{err: errRepo}); !errors.Is(err, errRepo) {
 			t.Fatalf("expected the cause, got %v", err)
 		}
-		if updated.IsFailed() != (attempt == len(want)) {
-			t.Errorf("attempt %d: unexpected status %s", attempt, updated.Status)
+		updated := repo.jobs[domain.German]
+		if updated.IsFailed() != (attempt == len(want)) || !strings.Contains(updated.ErrorMessage, errRepo.Error()) {
+			t.Errorf("attempt %d: unexpected job %+v", attempt, updated)
 		}
 		var delay time.Duration
 		if updated.RetryAfter != nil {
@@ -351,12 +366,64 @@ func TestProcessNext_RetriesWithDelaysUntilItGivesUp(t *testing.T) {
 	}
 }
 
-func TestProcessNext_FailsWhenTextIsMissing(t *testing.T) {
+func TestProcess_FailsWhenTextIsMissing(t *testing.T) {
 	repo := newTranslationRepo(englishRecipe())
 	if _, err := process(repo, germanJob(recipes.TranslationJobProcessing), fakeTranslator{texts: recipes.Texts{Title: "Kuchen"}}); err == nil {
 		t.Error("expected an error")
 	}
 	if len(repo.translations) != 0 {
 		t.Error("an incomplete translation should not be saved")
+	}
+}
+
+func TestProcess_StoresErrorThatTheDatabaseAccepts(t *testing.T) {
+	repo := newTranslationRepo(englishRecipe())
+	cause := errors.New("bad\x00 response \xff" + strings.Repeat("ä", 1000))
+	if _, err := process(repo, germanJob(recipes.TranslationJobProcessing), fakeTranslator{err: cause}); !errors.Is(err, cause) {
+		t.Fatalf("expected the cause, got %v", err)
+	}
+	message := repo.jobs[domain.German].ErrorMessage
+	if !utf8.ValidString(message) || strings.Contains(message, "\x00") || utf8.RuneCountInString(message) != 500 {
+		t.Errorf("unexpected message %q", message)
+	}
+}
+
+func TestTranslationJob_TellsWhyItHasNotStarted(t *testing.T) {
+	soon, justNow, longAgo := now.Add(time.Minute), now.Add(-time.Second), now.Add(-time.Hour)
+	tests := map[string]struct {
+		job                recipes.TranslationJob
+		isWaiting, isDelay bool
+	}{
+		"just requested":    {recipes.TranslationJob{Status: recipes.TranslationJobPending, UpdatedAt: justNow}, false, false},
+		"nobody starts it":  {recipes.TranslationJob{Status: recipes.TranslationJobPending, UpdatedAt: longAgo}, false, true},
+		"waits for retry":   {recipes.TranslationJob{Status: recipes.TranslationJobPending, UpdatedAt: longAgo, RetryAfter: &soon}, true, false},
+		"retry is due":      {recipes.TranslationJob{Status: recipes.TranslationJobPending, UpdatedAt: longAgo, RetryAfter: &justNow}, false, false},
+		"retry is overdue":  {recipes.TranslationJob{Status: recipes.TranslationJobPending, UpdatedAt: longAgo, RetryAfter: &longAgo}, false, true},
+		"running":           {recipes.TranslationJob{Status: recipes.TranslationJobProcessing, UpdatedAt: longAgo}, false, false},
+		"completed earlier": {recipes.TranslationJob{Status: recipes.TranslationJobCompleted, UpdatedAt: longAgo}, false, false},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			if tt.job.IsWaitingForRetry(now) != tt.isWaiting || tt.job.IsDelayed(now) != tt.isDelay {
+				t.Errorf("got waiting %v, delayed %v", tt.job.IsWaitingForRetry(now), tt.job.IsDelayed(now))
+			}
+		})
+	}
+}
+
+func TestListTranslationJobs_IsOnlyForAdmins(t *testing.T) {
+	repo := newTranslationRepo(englishRecipe())
+	var limit, offset int
+	repo.ListTranslationJobsFunc = func(_ context.Context, l, o int) ([]recipes.TranslationJobListItem, error) {
+		limit, offset = l, o
+		return []recipes.TranslationJobListItem{{}}, nil
+	}
+	repo.CountTranslationJobsFunc = func(context.Context) (int, error) { return 51, nil }
+	page, err := repo.service().ListTranslationJobs(context.Background(), domain.Actor{UserID: 1, IsAdmin: true}, 2, 50)
+	if err != nil || page.Total != 51 || len(page.Jobs) != 1 || limit != 50 || offset != 50 {
+		t.Errorf("unexpected page %+v with limit %d and offset %d, %v", page, limit, offset, err)
+	}
+	if _, err := repo.service().ListTranslationJobs(context.Background(), author, 1, 50); !errors.Is(err, domain.ErrForbidden) {
+		t.Errorf("expected ErrForbidden, got %v", err)
 	}
 }

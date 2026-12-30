@@ -91,10 +91,11 @@ To add a language, add it to `domain.Languages`, `i18n.Translations`, the matche
 Recipes are shown in the language of the request if there is a translation, or else in the original. `?lang=` chooses another language for a single recipe, without affecting the rest of the page. The recipe list uses translations as well, and the search looks at all of them.
 
 - **Original language.** Detected from typical words whenever it is needed, see `Recipe.OriginalLanguage`. `recipes.language` is only set if the author has chosen it, or if the LLM found out that the detection was wrong.
-- **Requests.** Every user can request a missing translation. That creates a row in `translation_jobs`, which `recipes.TranslationProcessor` turns into one in `recipe_translations`. The worker polls for jobs. A job is deleted when it succeeds, and has to be requested again after four failed attempts.
+- **Requests.** Every user can request a missing translation. That creates a row in `translation_jobs`, which `recipes.TranslationProcessor` turns into one in `recipe_translations`. The worker polls for jobs. After four failed attempts, the translation has to be requested again.
+- **Progress.** `translation_jobs` keeps the latest job for each recipe and language, also after it has finished. Admins see them at `/admin/translations`, including the last error. Each attempt is traced as `translation.process_job`.
 - **Changes of the original.** A translation stores the fingerprint of the texts that it was made from. If it differs from that of the original, the translation is outdated. Saving changed texts requests a new translation.
 - **Changes of the translation.** The author can edit it. From then on, it is only marked as outdated and never replaced.
-- **Concurrency.** Editing the original or the translation replaces or deletes the job. A running translation only saves its result if its job is still the one that it claimed.
+- **Concurrency.** Editing the original or the translation replaces or deletes the unfinished job. A running translation only saves its result if its job is still the one that it claimed.
 
 ## Adding a use case
 

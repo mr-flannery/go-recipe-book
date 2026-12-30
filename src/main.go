@@ -140,6 +140,8 @@ func main() {
 		Renderer:      renderer,
 		Imprint:       handlers.Imprint(config.Imprint),
 		ShuttingDown:  shutdownSignal.Done(),
+
+		RunsTranslations: config.Extraction.OpenRouterAPIKey != "",
 	}
 
 	var runningWorker atomic.Pointer[worker.Worker]
@@ -389,6 +391,16 @@ func main() {
 			requireAuth(
 				requireAdminAuth(
 					http.HandlerFunc(h.GetAdminJobsHandler)))))
+	mux.Handle("GET /admin/translations",
+		userContext(
+			requireAuth(
+				requireAdminAuth(
+					http.HandlerFunc(h.GetAdminTranslationsHandler)))))
+	mux.Handle("POST /admin/translations/{id}/{language}/retry",
+		userContext(
+			requireAuth(
+				requireAdminAuth(
+					http.HandlerFunc(h.RetryTranslationHandler)))))
 	mux.Handle("GET /admin/feedback",
 		userContext(
 			requireAuth(

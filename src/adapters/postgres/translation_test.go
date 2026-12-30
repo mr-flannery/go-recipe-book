@@ -137,6 +137,7 @@ func TestRecipeRepository_ClaimTranslationJob_ReturnsOnlyJobsThatAreDue(t *testi
 		"processing":        {recipes.TranslationJob{Status: recipes.TranslationJobProcessing, UpdatedAt: before}, false},
 		"interrupted":       {recipes.TranslationJob{Status: recipes.TranslationJobProcessing, UpdatedAt: staleBefore.Add(-time.Second)}, true},
 		"failed":            {recipes.TranslationJob{Status: recipes.TranslationJobFailed, UpdatedAt: staleBefore.Add(-time.Second)}, false},
+		"completed":         {recipes.TranslationJob{Status: recipes.TranslationJobCompleted, UpdatedAt: staleBefore.Add(-time.Second)}, false},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -181,27 +182,61 @@ func TestRecipeRepository_ClaimedTranslationJob_IsOnlyChangedWhenItWasNotReplace
 	}
 	failed := replaced
 	failed.Status = recipes.TranslationJobFailed
-	if err := repo.UpdateClaimedTranslationJob(ctx, replaced, failed); err != nil {
-		t.Fatal(err)
-	}
-	if deleted, err := repo.DeleteClaimedTranslationJob(ctx, replaced); err != nil || deleted {
-		t.Errorf("a replaced job should stay, got %v, %v", deleted, err)
+	if updated, err := repo.UpdateClaimedTranslationJob(ctx, replaced, failed); err != nil || updated {
+		t.Errorf("a replaced job should stay, got %v, %v", updated, err)
 	}
 	if jobs, _ := repo.GetTranslationJobs(ctx, job.RecipeID); len(jobs) != 1 || jobs[0].Status != recipes.TranslationJobPending {
 		t.Errorf("expected the new job, got %+v", jobs)
 	}
 
-	if deleted, err := repo.DeleteClaimedTranslationJob(ctx, claim()); err != nil || !deleted {
-		t.Errorf("expected the job to be deleted, got %v, %v", deleted, err)
-	}
-
 	claimed := claim()
 	failed = claimed
-	failed.Status = recipes.TranslationJobFailed
-	if err := repo.UpdateClaimedTranslationJob(ctx, claimed, failed); err != nil {
+	failed.Status, failed.ErrorMessage = recipes.TranslationJobFailed, "timeout"
+	if updated, err := repo.UpdateClaimedTranslationJob(ctx, claimed, failed); err != nil || !updated {
+		t.Fatalf("expected an update, got %v, %v", updated, err)
+	}
+	if jobs, _ := repo.GetTranslationJobs(ctx, job.RecipeID); len(jobs) != 1 || !jobs[0].IsFailed() || jobs[0].ErrorMessage != "timeout" {
+		t.Errorf("expected a failed job, got %+v", jobs)
+	}
+}
+
+func TestRecipeRepository_ListTranslationJobs_ReturnsLatestFirstWithRecipeAndUser(t *testing.T) {
+	repo, translation := seedTranslatedRecipe(t)
+	ctx := context.Background()
+	recipe, err := repo.GetRecipe(ctx, translation.RecipeID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if jobs, _ := repo.GetTranslationJobs(ctx, job.RecipeID); len(jobs) != 1 || !jobs[0].IsFailed() {
-		t.Errorf("expected a failed job, got %+v", jobs)
+	now := time.Now()
+	for _, job := range []recipes.TranslationJob{
+		{RecipeID: recipe.ID, Language: domain.German, Status: recipes.TranslationJobCompleted, RequestedBy: recipe.AuthorID, CreatedAt: now.Add(-time.Hour), UpdatedAt: now},
+		{RecipeID: recipe.ID, Language: domain.English, Status: recipes.TranslationJobPending, CreatedAt: now, UpdatedAt: now},
+	} {
+		if err := repo.SaveTranslationJob(ctx, job); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	jobs, err := repo.ListTranslationJobs(ctx, 10, 0)
+	if err != nil || len(jobs) != 2 {
+		t.Fatalf("expected 2 jobs, got %+v, %v", jobs, err)
+	}
+	if jobs[0].Language != domain.English || jobs[0].Username != "" || jobs[1].Username != "testuser" || jobs[1].RecipeTitle != "Potato soup" {
+		t.Errorf("unexpected jobs %+v", jobs)
+	}
+	if count, err := repo.CountTranslationJobs(ctx); err != nil || count != 2 {
+		t.Errorf("expected 2, got %d, %v", count, err)
+	}
+	if rest, err := repo.ListTranslationJobs(ctx, 10, 1); err != nil || len(rest) != 1 || rest[0].Language != domain.German {
+		t.Errorf("unexpected second page %+v, %v", rest, err)
+	}
+
+	for _, language := range domain.Languages {
+		if err := repo.DeleteUnfinishedTranslationJob(ctx, recipe.ID, language); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rest, _ := repo.GetTranslationJobs(ctx, recipe.ID); len(rest) != 1 || rest[0].Status != recipes.TranslationJobCompleted {
+		t.Errorf("expected only the completed job, got %+v", rest)
 	}
 }

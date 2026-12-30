@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/mr-flannery/go-recipe-book/src/auth"
 	"github.com/mr-flannery/go-recipe-book/src/domain"
@@ -150,4 +151,47 @@ func (h *Handler) PostUpdateTranslationHandler(w http.ResponseWriter, r *http.Re
 		return
 	}
 	http.Redirect(w, r, recipePath(recipeID, language), http.StatusSeeOther)
+}
+
+type AdminTranslationsData struct {
+	UserInfo *auth.UserInfo
+	Jobs     []recipes.TranslationJobListItem
+	// HasUnfinishedJobs makes the page refresh itself.
+	HasUnfinishedJobs bool
+	RunsTranslations  bool
+	ListPage
+}
+
+func (h *Handler) GetAdminTranslationsHandler(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	page := pageFromQuery(r)
+	const pageSize = 50
+
+	jobs, err := h.Recipes.ListTranslationJobs(ctx, auth.ActorFromContext(ctx), page, pageSize)
+	if err != nil {
+		h.renderErrorPage(w, r, err, errorMessages{forbidden: "Forbidden", failed: "Failed to load the translation jobs. Please try again."})
+		return
+	}
+	h.Renderer.RenderPage(w, r, "admin-translations.gohtml", AdminTranslationsData{
+		UserInfo:          auth.GetUserInfoFromContext(ctx),
+		Jobs:              jobs.Jobs,
+		HasUnfinishedJobs: slices.ContainsFunc(jobs.Jobs, func(job recipes.TranslationJobListItem) bool { return job.IsUnfinished() }),
+		RunsTranslations:  h.RunsTranslations,
+		ListPage:          newListPage(page, pageSize, jobs.Total),
+	})
+}
+
+// RetryTranslationHandler does the same as a new request, but leads back to the list.
+func (h *Handler) RetryTranslationHandler(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	logging.AddMany(ctx, map[string]any{"action": "admin.translation.retry", "recipe.id": r.PathValue("id"), "translation.language": r.PathValue("language")})
+	recipeID, err := parsePathID(r, "id", "Recipe ID")
+	if err == nil {
+		_, err = h.Recipes.RequestTranslation(ctx, auth.ActorFromContext(ctx), recipeID, domain.Language(r.PathValue("language")))
+	}
+	if err != nil {
+		sendTextError(w, r, err, translationMessages)
+		return
+	}
+	http.Redirect(w, r, "/admin/translations", http.StatusSeeOther)
 }

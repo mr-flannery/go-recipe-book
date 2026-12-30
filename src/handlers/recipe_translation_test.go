@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mr-flannery/go-recipe-book/src/adapters/fakes"
 	"github.com/mr-flannery/go-recipe-book/src/domain"
@@ -101,7 +102,7 @@ func TestRequestTranslationHandler_StartsPolling(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	h.RequestTranslationHandler(rec, withUser(translationRequest("POST", "/recipes/7/translations/de", domain.English), 2, "reader"))
-	expectBody(t, rec, []string{`hx-get="/recipes/7/translations/de"`, "It is being translated."}, []string{"hx-post"})
+	expectBody(t, rec, []string{`hx-get="/recipes/7/translations/de"`, "The translation has been requested"}, []string{"hx-post"})
 	if saved != 1 {
 		t.Errorf("expected one job, got %d", saved)
 	}
@@ -157,4 +158,53 @@ func TestUpdateTranslationHandlers_EditOnlyTheTexts(t *testing.T) {
 	if saved.Title != "Torte" || !saved.IsEdited {
 		t.Errorf("unexpected translation %+v", saved)
 	}
+}
+
+func TestGetTranslationStatusHandler_TellsWhatTheJobIsWaitingFor(t *testing.T) {
+	now := time.Now()
+	later := now.Add(5 * time.Minute)
+	for want, job := range map[string]recipes.TranslationJob{
+		"will start in a moment":    {Status: recipes.TranslationJobPending, UpdatedAt: now},
+		"longer than usual":         {Status: recipes.TranslationJobPending, UpdatedAt: now.Add(-time.Hour)},
+		"tried again automatic":     {Status: recipes.TranslationJobPending, UpdatedAt: now, RetryAfter: &later},
+		"It is being translated":    {Status: recipes.TranslationJobProcessing, UpdatedAt: now},
+		"attempt to translate it f": {Status: recipes.TranslationJobFailed, UpdatedAt: now, ErrorMessage: "secret detail"},
+	} {
+		t.Run(want, func(t *testing.T) {
+			repo := untranslatedRecipeRepo()
+			job.Language = domain.German
+			repo.GetTranslationJobsFunc = func(context.Context, int) ([]recipes.TranslationJob, error) {
+				return []recipes.TranslationJob{job}, nil
+			}
+			rec := httptest.NewRecorder()
+			translationHandler(repo).GetTranslationStatusHandler(rec, translationRequest("GET", "/recipes/7/translations/de", domain.English))
+			expectBody(t, rec, []string{want}, []string{"secret detail"})
+			if polls := strings.Contains(rec.Body.String(), "hx-trigger"); polls != job.IsUnfinished() {
+				t.Errorf("polls: %v", polls)
+			}
+		})
+	}
+}
+
+func TestGetAdminTranslationsHandler_ShowsJobsToAdmins(t *testing.T) {
+	repo := untranslatedRecipeRepo()
+	jobs := []recipes.TranslationJobListItem{
+		{RecipeTitle: "Cake", Username: "anna", TranslationJob: recipes.TranslationJob{RecipeID: 7, Language: domain.German, Status: recipes.TranslationJobFailed, AttemptCount: 4, ErrorMessage: "status 402"}},
+	}
+	repo.ListTranslationJobsFunc = func(context.Context, int, int) ([]recipes.TranslationJobListItem, error) { return jobs, nil }
+	h := translationHandler(repo)
+	show := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.GetAdminTranslationsHandler(rec, withAdmin(translationRequest("GET", "/admin/translations", domain.English)))
+		return rec
+	}
+	expectBody(t, show(), []string{"Cake", "anna", "German", "status 402", `action="/admin/translations/7/de/retry"`, "OPENROUTER_API_KEY"}, []string{"hx-trigger"})
+
+	h.RunsTranslations = true
+	jobs[0].Status = recipes.TranslationJobProcessing
+	expectBody(t, show(), []string{`hx-trigger="every 5s"`}, []string{"/retry", "OPENROUTER_API_KEY"})
+
+	rec := httptest.NewRecorder()
+	h.GetAdminTranslationsHandler(rec, withUser(translationRequest("GET", "/admin/translations", domain.English), 2, "reader"))
+	expectBody(t, rec, nil, []string{"Cake"})
 }

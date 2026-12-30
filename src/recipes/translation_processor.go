@@ -19,48 +19,54 @@ func NewTranslationProcessor(repo Repository, translator Translator, now domain.
 	return &TranslationProcessor{repo: repo, translator: translator, now: now}
 }
 
-// ProcessNext runs the next job and stores the outcome. It returns domain.ErrNotFound without a
-// job if none is due. Otherwise, the error says why the attempt failed.
-func (p *TranslationProcessor) ProcessNext(ctx context.Context) (*TranslationJob, error) {
+// Claim returns the next job, or domain.ErrNotFound if none is due.
+func (p *TranslationProcessor) Claim(ctx context.Context) (TranslationJob, error) {
 	now := p.now()
-	job, err := p.repo.ClaimTranslationJob(ctx, now, now.Add(-staleTranslationThreshold))
-	if err != nil {
-		return nil, err
-	}
-	if err := p.run(ctx, job); err != nil {
-		updateErr := p.repo.UpdateClaimedTranslationJob(ctx, job, job.afterFailedAttempt(p.now()))
-		return &job, errors.Join(err, updateErr)
-	}
-	return &job, nil
+	return p.repo.ClaimTranslationJob(ctx, now, now.Add(-staleTranslationThreshold))
 }
 
-func (p *TranslationProcessor) run(ctx context.Context, job TranslationJob) error {
-	recipe, err := p.repo.GetRecipe(ctx, job.RecipeID)
+// Process runs a claimed job and stores the outcome. The error says why the attempt failed. The
+// returned job is still processing if the result was discarded.
+func (p *TranslationProcessor) Process(ctx context.Context, claimed TranslationJob) (TranslationJob, error) {
+	finished, err := p.run(ctx, claimed)
+	if err != nil {
+		failed := claimed.afterFailedAttempt(err, p.now())
+		_, updateErr := p.repo.UpdateClaimedTranslationJob(ctx, claimed, failed)
+		return failed, errors.Join(err, updateErr)
+	}
+	return finished, nil
+}
+
+func (p *TranslationProcessor) run(ctx context.Context, claimed TranslationJob) (TranslationJob, error) {
+	recipe, err := p.repo.GetRecipe(ctx, claimed.RecipeID)
 	if errors.Is(err, domain.ErrNotFound) {
-		return nil
+		return claimed, nil
 	}
 	if err != nil {
-		return fmt.Errorf("failed to load recipe: %w", err)
+		return claimed, fmt.Errorf("failed to load recipe: %w", err)
 	}
 
 	translateCtx, cancel := context.WithTimeout(ctx, translationTimeout)
 	defer cancel()
 	original := recipe.Texts()
-	translated, source, err := p.translator.Translate(translateCtx, original, job.Language)
+	translated, source, err := p.translator.Translate(translateCtx, original, claimed.Language)
 	if err != nil {
-		return fmt.Errorf("failed to translate: %w", err)
+		return claimed, fmt.Errorf("failed to translate: %w", err)
 	}
 	if err := original.checkTranslation(translated); err != nil {
-		return err
+		return claimed, err
 	}
 
-	return p.repo.Atomically(ctx, func(tx Repository) error {
+	finished := claimed
+	err = p.repo.Atomically(ctx, func(tx Repository) error {
+		completed := claimed.afterSuccess(p.now())
 		// If the original or the translation was edited meanwhile, this result is no longer wanted.
-		isStillWanted, err := tx.DeleteClaimedTranslationJob(ctx, job)
+		isStillWanted, err := tx.UpdateClaimedTranslationJob(ctx, claimed, completed)
 		if err != nil || !isStillWanted {
 			return err
 		}
-		if recipe.Language == "" && source == job.Language {
+		finished = completed
+		if recipe.Language == "" && source == claimed.Language {
 			// The recipe was in this language all along, it just wasn't detected.
 			if err := tx.SetRecipeLanguage(ctx, recipe.ID, source); err != nil {
 				return err
@@ -69,10 +75,11 @@ func (p *TranslationProcessor) run(ctx context.Context, job TranslationJob) erro
 		}
 		return tx.SaveTranslation(ctx, Translation{
 			RecipeID:          recipe.ID,
-			Language:          job.Language,
+			Language:          claimed.Language,
 			Texts:             translated,
 			SourceFingerprint: original.Fingerprint(),
-			UpdatedAt:         p.now(),
+			UpdatedAt:         completed.UpdatedAt,
 		})
 	})
+	return finished, err
 }

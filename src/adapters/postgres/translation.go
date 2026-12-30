@@ -47,12 +47,37 @@ func (r *RecipeRepository) DeleteTranslation(ctx context.Context, recipeID int, 
 	return err
 }
 
-const translationJobColumns = "recipe_id, language, status, attempt_count, retry_after, updated_at"
+const translationJobColumns = "recipe_id, language, status, attempt_count, retry_after, COALESCE(requested_by, 0), error_message, created_at, updated_at"
+
+func translationJobFields(job *recipes.TranslationJob) []any {
+	return []any{&job.RecipeID, &job.Language, &job.Status, &job.AttemptCount, &job.RetryAfter, &job.RequestedBy, &job.ErrorMessage, &job.CreatedAt, &job.UpdatedAt}
+}
 
 func scanTranslationJob(row scanner) (recipes.TranslationJob, error) {
 	var job recipes.TranslationJob
-	err := row.Scan(&job.RecipeID, &job.Language, &job.Status, &job.AttemptCount, &job.RetryAfter, &job.UpdatedAt)
+	err := row.Scan(translationJobFields(&job)...)
 	return job, notFoundOr(err)
+}
+
+func scanTranslationJobListItem(row scanner) (recipes.TranslationJobListItem, error) {
+	var item recipes.TranslationJobListItem
+	err := row.Scan(append(translationJobFields(&item.TranslationJob), &item.RecipeTitle, &item.Username)...)
+	return item, err
+}
+
+func (r *RecipeRepository) ListTranslationJobs(ctx context.Context, limit, offset int) ([]recipes.TranslationJobListItem, error) {
+	return queryAll(ctx, r, "translation jobs", scanTranslationJobListItem, `
+		SELECT j.recipe_id, j.language, j.status, j.attempt_count, j.retry_after, COALESCE(j.requested_by, 0), j.error_message, j.created_at, j.updated_at,
+			r.title, COALESCE(u.username, '')
+		FROM translation_jobs j
+		JOIN recipes r ON r.id = j.recipe_id
+		LEFT JOIN users u ON u.id = j.requested_by
+		ORDER BY j.created_at DESC, j.recipe_id DESC, j.language
+		LIMIT $1 OFFSET $2`, limit, offset)
+}
+
+func (r *RecipeRepository) CountTranslationJobs(ctx context.Context) (int, error) {
+	return scanValue[int](r.QueryRowContext(ctx, "SELECT COUNT(*) FROM translation_jobs"))
 }
 
 func (r *RecipeRepository) GetTranslationJobs(ctx context.Context, recipeID int) ([]recipes.TranslationJob, error) {
@@ -62,10 +87,12 @@ func (r *RecipeRepository) GetTranslationJobs(ctx context.Context, recipeID int)
 
 func (r *RecipeRepository) SaveTranslationJob(ctx context.Context, job recipes.TranslationJob) error {
 	_, err := r.ExecContext(ctx, `
-		INSERT INTO translation_jobs (`+translationJobColumns+`) VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO translation_jobs (recipe_id, language, status, attempt_count, retry_after, requested_by, error_message, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, NULLIF($6, 0), $7, $8, $9)
 		ON CONFLICT (recipe_id, language) DO UPDATE SET
-			status = EXCLUDED.status, attempt_count = EXCLUDED.attempt_count, retry_after = EXCLUDED.retry_after, updated_at = EXCLUDED.updated_at`,
-		job.RecipeID, job.Language, job.Status, job.AttemptCount, job.RetryAfter, job.UpdatedAt)
+			status = EXCLUDED.status, attempt_count = EXCLUDED.attempt_count, retry_after = EXCLUDED.retry_after,
+			requested_by = EXCLUDED.requested_by, error_message = EXCLUDED.error_message, created_at = EXCLUDED.created_at, updated_at = EXCLUDED.updated_at`,
+		job.RecipeID, job.Language, job.Status, job.AttemptCount, job.RetryAfter, job.RequestedBy, job.ErrorMessage, job.CreatedAt, job.UpdatedAt)
 	return err
 }
 
@@ -82,21 +109,16 @@ func (r *RecipeRepository) ClaimTranslationJob(ctx context.Context, now, staleBe
 		now, staleBefore, recipes.TranslationJobProcessing, recipes.TranslationJobPending))
 }
 
-const isClaimedTranslationJob = " WHERE recipe_id = $1 AND language = $2 AND status = $3 AND updated_at = $4"
-
-func (r *RecipeRepository) UpdateClaimedTranslationJob(ctx context.Context, claimed, updated recipes.TranslationJob) error {
-	_, err := r.ExecContext(ctx, "UPDATE translation_jobs SET status = $5, attempt_count = $6, retry_after = $7, updated_at = $8"+isClaimedTranslationJob,
-		claimed.RecipeID, claimed.Language, claimed.Status, claimed.UpdatedAt, updated.Status, updated.AttemptCount, updated.RetryAfter, updated.UpdatedAt)
-	return err
-}
-
-func (r *RecipeRepository) DeleteClaimedTranslationJob(ctx context.Context, claimed recipes.TranslationJob) (bool, error) {
-	count, err := r.execCounting(ctx, "DELETE FROM translation_jobs"+isClaimedTranslationJob,
-		claimed.RecipeID, claimed.Language, claimed.Status, claimed.UpdatedAt)
+func (r *RecipeRepository) UpdateClaimedTranslationJob(ctx context.Context, claimed, updated recipes.TranslationJob) (bool, error) {
+	count, err := r.execCounting(ctx, `
+		UPDATE translation_jobs SET status = $5, attempt_count = $6, retry_after = $7, error_message = $8, updated_at = $9
+		WHERE recipe_id = $1 AND language = $2 AND status = $3 AND updated_at = $4`,
+		claimed.RecipeID, claimed.Language, claimed.Status, claimed.UpdatedAt,
+		updated.Status, updated.AttemptCount, updated.RetryAfter, updated.ErrorMessage, updated.UpdatedAt)
 	return count > 0, err
 }
 
-func (r *RecipeRepository) DeleteTranslationJob(ctx context.Context, recipeID int, language domain.Language) error {
-	_, err := r.ExecContext(ctx, "DELETE FROM translation_jobs WHERE recipe_id = $1 AND language = $2", recipeID, language)
+func (r *RecipeRepository) DeleteUnfinishedTranslationJob(ctx context.Context, recipeID int, language domain.Language) error {
+	_, err := r.ExecContext(ctx, "DELETE FROM translation_jobs WHERE recipe_id = $1 AND language = $2 AND status <> $3", recipeID, language, recipes.TranslationJobCompleted)
 	return err
 }
