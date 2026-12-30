@@ -272,7 +272,18 @@ a:hover { color: var(--ink); }
 .form-row {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 20px;
+    column-gap: 20px;
+}
+
+/* Labels, inputs and errors share their rows, so that inputs stay aligned if a label wraps. */
+.form-row .form-group {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+}
+
+.form-row .form-group label {
+    align-self: end;
 }
 
 .form-row .form-group input {
