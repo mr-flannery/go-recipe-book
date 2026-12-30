@@ -20,27 +20,29 @@ import (
 )
 
 var themeStylesheets = map[string]string{
-	accounts.ThemeEditorial:   "/static/css/editorial.css",
-	accounts.ThemeNightowl:    "/static/css/nightowl.css",
-	accounts.ThemeBistro:      "/static/css/bistro.css",
-	accounts.ThemeSpeakeasy:   "/static/css/speakeasy.css",
-	accounts.ThemePizzeriaV3:  "/static/css/pizzeria-v3.css",
-	accounts.ThemePizzeriaV4:  "/static/css/pizzeria-v4.css",
-	accounts.ThemePizzeriaV8:  "/static/css/pizzeria-v8.css",
-	accounts.ThemePizzeriaV9:  "/static/css/pizzeria-v9.css",
-	accounts.ThemePizzeriaV10: "/static/css/pizzeria-v10.css",
+	accounts.ThemeEditorial:   "css/editorial.css",
+	accounts.ThemeNightowl:    "css/nightowl.css",
+	accounts.ThemeBistro:      "css/bistro.css",
+	accounts.ThemeSpeakeasy:   "css/speakeasy.css",
+	accounts.ThemePizzeriaV3:  "css/pizzeria-v3.css",
+	accounts.ThemePizzeriaV4:  "css/pizzeria-v4.css",
+	accounts.ThemePizzeriaV8:  "css/pizzeria-v8.css",
+	accounts.ThemePizzeriaV9:  "css/pizzeria-v9.css",
+	accounts.ThemePizzeriaV10: "css/pizzeria-v10.css",
 }
 
-func stylesheetForTheme(theme string) string {
-	if path, ok := themeStylesheets[theme]; ok {
-		return path
+func stylesheetForTheme(theme string) (string, error) {
+	path, ok := themeStylesheets[theme]
+	if !ok {
+		path = themeStylesheets[accounts.DefaultTheme]
 	}
-	return themeStylesheets[accounts.DefaultTheme]
+	return frontend.StaticURL(path)
 }
 
 var funcMap = template.FuncMap{
 	"stylesheet":   stylesheetForTheme,
 	"npmAsset":     frontend.AssetURL,
+	"staticURL":    frontend.StaticURL,
 	"imageURL":     imageURL,
 	"thumbnailURL": thumbnailURL,
 	"now":          time.Now,

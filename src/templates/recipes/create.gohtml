@@ -107,9 +107,9 @@
     </main>
 
     <script src="{{npmAsset `dompurify/dist/purify.min.js`}}"></script>
-    <script src="/static/js/recipe-editor.js"></script>
+    <script src="{{staticURL "js/recipe-editor.js"}}"></script>
     {{template "form-validation"}}
-    <script src="/static/js/image-cropper.js"></script>
+    <script src="{{staticURL "js/image-cropper.js"}}"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             RecipeEditor.init('ingredients', {
