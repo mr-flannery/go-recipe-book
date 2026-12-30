@@ -2,8 +2,8 @@ package middleware
 
 import (
 	"container/list"
+	"context"
 	"crypto/sha256"
-	"fmt"
 	"math"
 	"net/http"
 	"net/netip"
@@ -14,6 +14,7 @@ import (
 
 	"github.com/mr-flannery/go-recipe-book/src/auth"
 	"github.com/mr-flannery/go-recipe-book/src/config"
+	"github.com/mr-flannery/go-recipe-book/src/i18n"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
 	"github.com/mr-flannery/go-recipe-book/src/templates"
 )
@@ -113,7 +114,7 @@ func LimitByClientIP(limiter *RateLimiter, renderer templates.Renderer) func(htt
 				"rate_limit.client_ip":  clientIP,
 			})
 			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(retryAfter.Seconds()))))
-			renderer.RenderError(w, r, http.StatusTooManyRequests, tooManyRequestsMessage(retryAfter))
+			renderer.RenderError(w, r, http.StatusTooManyRequests, tooManyRequestsMessage(r.Context(), retryAfter))
 		})
 	}
 }
@@ -150,10 +151,10 @@ func emailKey(email string) string {
 	return string(sum[:])
 }
 
-func tooManyRequestsMessage(retryAfter time.Duration) string {
+func tooManyRequestsMessage(ctx context.Context, retryAfter time.Duration) string {
 	minutes := int(math.Ceil(retryAfter.Minutes()))
 	if minutes <= 1 {
-		return "Too many attempts. Please try again in a minute."
+		return i18n.T(ctx, "Too many attempts. Please try again in a minute.")
 	}
-	return fmt.Sprintf("Too many attempts. Please try again in %d minutes.", minutes)
+	return i18n.T(ctx, "Too many attempts. Please try again in %d minutes.", minutes)
 }

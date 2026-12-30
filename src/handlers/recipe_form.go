@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/mr-flannery/go-recipe-book/src/auth"
 	"github.com/mr-flannery/go-recipe-book/src/domain"
@@ -26,7 +28,7 @@ type recipeFormData struct {
 }
 
 func (h *Handler) renderRecipeForm(w http.ResponseWriter, r *http.Request, name string, recipe recipes.Recipe) {
-	h.Renderer.RenderPage(w, name, recipeFormData{UserInfo: auth.GetUserInfoFromContext(r.Context()), Recipe: recipe})
+	h.Renderer.RenderPage(w, r, name, recipeFormData{UserInfo: auth.GetUserInfoFromContext(r.Context()), Recipe: recipe})
 }
 
 // renderRejectedRecipeForm shows the form again with the values that the user entered.
@@ -40,7 +42,7 @@ func (h *Handler) renderRejectedRecipeForm(w http.ResponseWriter, r *http.Reques
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(statusCode)
-	h.Renderer.RenderPage(w, name, recipeFormData{
+	h.Renderer.RenderPage(w, r, name, recipeFormData{
 		UserInfo:     auth.GetUserInfoFromContext(r.Context()),
 		Recipe:       recipe,
 		CroppedImage: r.FormValue("cropped_image_data"),
@@ -53,7 +55,8 @@ func capitalize(text string) string {
 	if text == "" {
 		return ""
 	}
-	return strings.ToUpper(text[:1]) + text[1:]
+	first, size := utf8.DecodeRuneInString(text)
+	return string(unicode.ToUpper(first)) + text[size:]
 }
 
 func parseRecipeForm(r *http.Request) (recipes.Draft, error) {
@@ -67,12 +70,13 @@ func parseRecipeForm(r *http.Request) (recipes.Draft, error) {
 		RemoveImage:    r.FormValue("remove_image") == "1",
 	}
 	numbers := []struct {
-		field, label string
-		target       *int
+		field  string
+		err    error
+		target *int
 	}{
-		{"preptime", "prep time", &draft.PrepTime},
-		{"cooktime", "cook time", &draft.CookTime},
-		{"calories", "calories", &draft.Calories},
+		{"preptime", domain.Invalid("Invalid prep time"), &draft.PrepTime},
+		{"cooktime", domain.Invalid("Invalid cook time"), &draft.CookTime},
+		{"calories", domain.Invalid("Invalid calories"), &draft.Calories},
 	}
 	for _, number := range numbers {
 		value := r.FormValue(number.field)
@@ -81,7 +85,7 @@ func parseRecipeForm(r *http.Request) (recipes.Draft, error) {
 		}
 		parsed, err := strconv.Atoi(value)
 		if err != nil {
-			return recipes.Draft{}, domain.Invalid("Invalid " + number.label)
+			return recipes.Draft{}, number.err
 		}
 		*number.target = parsed
 	}

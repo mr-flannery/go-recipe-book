@@ -1,10 +1,10 @@
 {{define "account-delete.gohtml"}}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Delete Account - Schmecken musset!</title>
+    <title>{{t "Delete Account"}} - Schmecken musset!</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicons/sm-text.svg">
     <link rel="stylesheet" href="{{stylesheet .UserInfo.Theme}}">
 </head>
@@ -14,10 +14,10 @@
     <main class="main-content">
         <div class="page-header">
             <nav style="margin-bottom: 10px;">
-                <a href="/account" style="color: var(--muted);">Account</a> &rsaquo; Delete Account
+                <a href="/account" style="color: var(--muted);">{{t "Account"}}</a> &rsaquo; {{t "Delete Account"}}
             </nav>
-            <h1>Delete Account</h1>
-            <p>Permanently remove your account and data</p>
+            <h1>{{t "Delete Account"}}</h1>
+            <p>{{t "Permanently remove your account and data"}}</p>
         </div>
 
         {{if .Error}}
@@ -25,40 +25,40 @@
         {{end}}
 
         <div class="card" style="max-width: 700px; margin: 0 auto; border: 1px solid #c53030;">
-            <h2 style="font-size: 1.3rem; margin-bottom: 15px; color: #c53030;">This action cannot be undone</h2>
+            <h2 style="font-size: 1.3rem; margin-bottom: 15px; color: #c53030;">{{t "This action cannot be undone"}}</h2>
             <p style="line-height: 1.7; margin-bottom: 20px; color: var(--muted);">
-                Deleting your account will permanently remove:
+                {{t "Deleting your account will permanently remove:"}}
             </p>
             <ul style="line-height: 1.8; margin-bottom: 25px; color: var(--muted);">
-                <li>Your account and login credentials</li>
-                <li>Your personal tags and preferences</li>
-                <li>Your API keys</li>
-                <li>Your extraction jobs</li>
+                <li>{{t "Your account and login credentials"}}</li>
+                <li>{{t "Your personal tags and preferences"}}</li>
+                <li>{{t "Your API keys"}}</li>
+                <li>{{t "Your extraction jobs"}}</li>
             </ul>
             <p style="line-height: 1.7; margin-bottom: 25px; color: var(--muted);">
-                Your recipes and comments stay, but no longer show or store who wrote them. An admin can edit and delete them. If you don't want to keep them, delete them before deleting your account.
+                {{t "Your recipes and comments stay, but no longer show or store who wrote them. An admin can edit and delete them. If you don't want to keep them, delete them before deleting your account."}}
             </p>
             <p style="line-height: 1.7; margin-bottom: 25px; color: var(--muted);">
-                We recommend <a href="/account/export">exporting your data</a> before deleting your account.
+                {{t "We recommend"}} <a href="/account/export">{{t "exporting your data"}}</a>{{t " before deleting your account."}}
             </p>
             
             <form method="POST" action="/account/delete" style="padding-top: 20px; border-top: 1px solid var(--rule);">
                 <div class="form-group">
-                    <label for="password">Enter your password to confirm</label>
+                    <label for="password">{{t "Enter your password to confirm"}}</label>
                     <input type="password" id="password" name="password" required 
-                           placeholder="Your current password">
+                           placeholder="{{t "Your current password"}}">
                 </div>
                 
                 <div class="form-group">
-                    <label for="confirm_delete">Type DELETE to confirm</label>
+                    <label for="confirm_delete">{{t "Type DELETE to confirm"}}</label>
                     <input type="text" id="confirm_delete" name="confirm_delete" required 
-                           placeholder="Type DELETE" pattern="DELETE" 
-                           title="Please type DELETE in capital letters">
+                           placeholder="{{t "Type DELETE"}}" pattern="DELETE"
+                           title="{{t "Please type DELETE in capital letters"}}">
                 </div>
                 
                 <button type="submit" class="btn" 
                         style="background: #c53030; color: white; border: none;">
-                    Permanently Delete My Account
+                    {{t "Permanently Delete My Account"}}
                 </button>
             </form>
         </div>

@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/mr-flannery/go-recipe-book/src/domain"
 	"github.com/mr-flannery/go-recipe-book/src/recipes"
 )
 
@@ -20,6 +21,7 @@ type Repository interface {
 	ListUsers(ctx context.Context) ([]User, error)
 	InsertUser(ctx context.Context, user User) error
 	SetPasswordHash(ctx context.Context, userID int, passwordHash string) error
+	SetLanguage(ctx context.Context, userID int, language domain.Language) error
 	SetLastLogin(ctx context.Context, userID int, at time.Time) error
 	// OrphanContent leaves the user's recipes and comments without an author.
 	OrphanContent(ctx context.Context, userID int) error
@@ -88,6 +90,7 @@ type Notifier interface {
 type Contact struct {
 	Username string
 	Email    string
+	Language domain.Language
 }
 
 // RecipeData is implemented by recipes.Service.

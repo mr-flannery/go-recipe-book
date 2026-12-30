@@ -1,6 +1,6 @@
 {{define "home.gohtml"}}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -13,44 +13,41 @@
 
     <main class="main-content">
         <div class="page-header">
-            <h1>The Art of Cooking</h1>
-            <p>A curated collection of recipes for the discerning home chef</p>
+            <h1>{{t "The Art of Cooking"}}</h1>
+            <p>{{t "A curated collection of recipes for the discerning home chef"}}</p>
         </div>
 
         <div class="stats-strip">
             <div class="stat-box">
                 <div class="stat-number">500+</div>
-                <div class="stat-label">Recipes</div>
+                <div class="stat-label">{{t "Recipes"}}</div>
             </div>
             <div class="stat-box">
                 <div class="stat-number">50</div>
-                <div class="stat-label">Contributors</div>
+                <div class="stat-label">{{t "Contributors"}}</div>
             </div>
             <div class="stat-box">
                 <div class="stat-number">12</div>
-                <div class="stat-label">Categories</div>
+                <div class="stat-label">{{t "Categories"}}</div>
             </div>
             <div class="stat-box">
                 <div class="stat-number">2025</div>
-                <div class="stat-label">Est.</div>
+                <div class="stat-label">{{t "Est."}}</div>
             </div>
         </div>
 
         <div class="pull-quote">
-            "Cooking is like love. It should be entered into with abandon or not at all."
-            <br><span style="font-size: 0.9rem; color: var(--muted);">&mdash; Harriet Van Horne</span>
+            {{t "\"Cooking is like love. It should be entered into with abandon or not at all.\""}}
+            <br><span style="font-size: 0.9rem; color: var(--muted);">{{t "— Harriet Van Horne"}}</span>
         </div>
 
         <div class="card" style="max-width: 700px; margin: 40px auto; text-align: center;">
             <p style="font-size: 18px; line-height: 1.9; margin-bottom: 30px;">
-                Welcome to <strong>Schmecken musset!</strong>, where culinary tradition meets modern innovation. 
-                Our collection features carefully curated recipes from passionate home cooks and 
-                professional chefs alike. Each recipe tells a story, captures a moment, and 
-                invites you to create something extraordinary in your own kitchen.
+                {{t "Welcome to"}} <strong>Schmecken musset!</strong>{{t ", where culinary tradition meets modern innovation. Our collection features carefully curated recipes from passionate home cooks and professional chefs alike. Each recipe tells a story, captures a moment, and invites you to create something extraordinary in your own kitchen."}}
             </p>
             <div style="display: flex; gap: 15px; justify-content: center;">
-                <a href="/recipes" class="btn primary">Browse Recipes</a>
-                <a href="/recipes/create" class="btn">Submit a Recipe</a>
+                <a href="/recipes" class="btn primary">{{t "Browse Recipes"}}</a>
+                <a href="/recipes/create" class="btn">{{t "Submit a Recipe"}}</a>
             </div>
         </div>
     </main>

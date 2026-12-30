@@ -10,6 +10,7 @@ import (
 	"github.com/mr-flannery/go-recipe-book/src/auth"
 	"github.com/mr-flannery/go-recipe-book/src/domain"
 	"github.com/mr-flannery/go-recipe-book/src/extraction"
+	"github.com/mr-flannery/go-recipe-book/src/i18n"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
 )
 
@@ -26,12 +27,12 @@ func (h *Handler) GetExtractHandler(w http.ResponseWriter, r *http.Request) {
 		Error:    r.URL.Query().Get("error"),
 		Success:  r.URL.Query().Get("success"),
 	}
-	h.Renderer.RenderPage(w, "extract.gohtml", data)
+	h.Renderer.RenderPage(w, r, "extract.gohtml", data)
 }
 
 func (h *Handler) PostExtractWebsiteHandler(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		redirectWithError(w, r, "/extract", "Invalid form data")
+		redirectWithError(w, r, "/extract", i18n.T(r.Context(), "Invalid form data"))
 		return
 	}
 
@@ -41,7 +42,7 @@ func (h *Handler) PostExtractWebsiteHandler(w http.ResponseWriter, r *http.Reque
 
 func (h *Handler) PostExtractVideoHandler(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		redirectWithError(w, r, "/extract", "Invalid form data")
+		redirectWithError(w, r, "/extract", i18n.T(r.Context(), "Invalid form data"))
 		return
 	}
 
@@ -53,13 +54,13 @@ func (h *Handler) PostExtractImageHandler(w http.ResponseWriter, r *http.Request
 	ctx := r.Context()
 
 	if err := r.ParseMultipartForm(extraction.MaxImageSize); err != nil {
-		redirectWithError(w, r, "/extract", extraction.ErrImageTooLarge.Error())
+		redirectWithError(w, r, "/extract", i18n.T(ctx, extraction.ErrImageTooLarge.Error()))
 		return
 	}
 
 	file, header, err := r.FormFile("image")
 	if err != nil {
-		redirectWithError(w, r, "/extract", "Please select an image file")
+		redirectWithError(w, r, "/extract", i18n.T(r.Context(), "Please select an image file"))
 		return
 	}
 	defer file.Close()
@@ -67,7 +68,7 @@ func (h *Handler) PostExtractImageHandler(w http.ResponseWriter, r *http.Request
 	// One byte more than allowed is enough for the service to reject the image.
 	image, err := io.ReadAll(io.LimitReader(file, extraction.MaxImageSize+1))
 	if err != nil {
-		redirectWithError(w, r, "/extract", "Failed to read image")
+		redirectWithError(w, r, "/extract", i18n.T(r.Context(), "Failed to read image"))
 		return
 	}
 
@@ -111,7 +112,7 @@ func (h *Handler) GetAccountJobsHandler(w http.ResponseWriter, r *http.Request) 
 	jobs, err := h.Extraction.ListForUser(ctx, auth.ActorFromContext(ctx), page, pageSize)
 	logging.AddError(ctx, err, "Failed to fetch jobs")
 
-	h.Renderer.RenderPage(w, "account-jobs.gohtml", JobsListData{
+	h.Renderer.RenderPage(w, r, "account-jobs.gohtml", JobsListData{
 		UserInfo: auth.GetUserInfoFromContext(ctx),
 		Jobs:     jobs.Jobs,
 		ListPage: newListPage(page, pageSize, jobs.Total),
@@ -131,7 +132,7 @@ func (h *Handler) GetAccountJobDetailHandler(w http.ResponseWriter, r *http.Requ
 
 	jobID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
-		h.Renderer.RenderError(w, r, http.StatusBadRequest, "Invalid job ID")
+		h.Renderer.RenderError(w, r, http.StatusBadRequest, i18n.T(r.Context(), "Invalid job ID"))
 		return
 	}
 
@@ -141,7 +142,7 @@ func (h *Handler) GetAccountJobDetailHandler(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	h.Renderer.RenderPage(w, "account-job-detail.gohtml", JobDetailData{
+	h.Renderer.RenderPage(w, r, "account-job-detail.gohtml", JobDetailData{
 		UserInfo: auth.GetUserInfoFromContext(ctx),
 		Job:      job,
 		Feedback: h.getJobFeedback(ctx, jobID),
@@ -173,7 +174,7 @@ func (h *Handler) PostJobFeedbackHandler(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err := r.ParseForm(); err != nil {
-		redirectWithError(w, r, jobPath(jobID), "Invalid form data")
+		redirectWithError(w, r, jobPath(jobID), i18n.T(r.Context(), "Invalid form data"))
 		return
 	}
 
@@ -185,7 +186,7 @@ func (h *Handler) PostJobFeedbackHandler(w http.ResponseWriter, r *http.Request)
 		Comment: r.FormValue("comment"),
 	}
 	if err := h.Extraction.GiveFeedback(ctx, auth.ActorFromContext(ctx), jobID, draft); err != nil {
-		redirectAfterFailedJobChange(w, r, jobID, err, "Failed to save feedback")
+		redirectAfterFailedJobChange(w, r, jobID, err, errorMessages{failed: "Failed to save feedback"})
 		return
 	}
 
@@ -195,7 +196,7 @@ func (h *Handler) PostJobFeedbackHandler(w http.ResponseWriter, r *http.Request)
 		"rating":        draft.Rating,
 		"feedback_type": string(draft.Type),
 	})
-	http.Redirect(w, r, jobPath(jobID)+"?success=Feedback submitted", http.StatusSeeOther)
+	http.Redirect(w, r, jobPath(jobID)+"?success="+i18n.T(ctx, "Feedback submitted"), http.StatusSeeOther)
 }
 
 func (h *Handler) PostJobRetryHandler(w http.ResponseWriter, r *http.Request) {
@@ -208,7 +209,7 @@ func (h *Handler) PostJobRetryHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.Extraction.Retry(ctx, auth.ActorFromContext(ctx), jobID); err != nil {
-		redirectAfterFailedJobChange(w, r, jobID, err, "Failed to retry job")
+		redirectAfterFailedJobChange(w, r, jobID, err, errorMessages{failed: "Failed to retry job"})
 		return
 	}
 
@@ -216,11 +217,11 @@ func (h *Handler) PostJobRetryHandler(w http.ResponseWriter, r *http.Request) {
 		"action": "extraction.retry",
 		"job_id": jobID,
 	})
-	http.Redirect(w, r, jobPath(jobID)+"?success=Job queued for retry", http.StatusSeeOther)
+	http.Redirect(w, r, jobPath(jobID)+"?success="+i18n.T(ctx, "Job queued for retry"), http.StatusSeeOther)
 }
 
-func redirectAfterFailedJobChange(w http.ResponseWriter, r *http.Request, jobID int, err error, failed string) {
-	statusCode, message := errorMessages{failed: failed}.resolve(r.Context(), err)
+func redirectAfterFailedJobChange(w http.ResponseWriter, r *http.Request, jobID int, err error, messages errorMessages) {
+	statusCode, message := messages.resolve(r.Context(), err)
 	if statusCode == http.StatusNotFound || statusCode == http.StatusForbidden {
 		http.Redirect(w, r, jobsPath, http.StatusSeeOther)
 		return
@@ -236,7 +237,7 @@ func (h *Handler) GetAdminJobsHandler(w http.ResponseWriter, r *http.Request) {
 	jobs, err := h.Extraction.ListAll(ctx, auth.ActorFromContext(ctx), page, pageSize)
 	logging.AddError(ctx, err, "Failed to fetch jobs")
 
-	h.Renderer.RenderPage(w, "admin-jobs.gohtml", JobsListData{
+	h.Renderer.RenderPage(w, r, "admin-jobs.gohtml", JobsListData{
 		UserInfo: auth.GetUserInfoFromContext(ctx),
 		Jobs:     jobs.Jobs,
 		ListPage: newListPage(page, pageSize, jobs.Total),
@@ -257,7 +258,7 @@ func (h *Handler) GetAdminFeedbackHandler(w http.ResponseWriter, r *http.Request
 	feedback, err := h.Extraction.ListFeedback(ctx, auth.ActorFromContext(ctx), page, pageSize)
 	logging.AddError(ctx, err, "Failed to fetch feedback")
 
-	h.Renderer.RenderPage(w, "admin-feedback.gohtml", AdminFeedbackData{
+	h.Renderer.RenderPage(w, r, "admin-feedback.gohtml", AdminFeedbackData{
 		UserInfo: auth.GetUserInfoFromContext(ctx),
 		Feedback: feedback.Feedback,
 		ListPage: newListPage(page, pageSize, feedback.Total),

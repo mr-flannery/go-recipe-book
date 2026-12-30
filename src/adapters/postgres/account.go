@@ -37,13 +37,13 @@ func (r *AccountRepository) changeOne(ctx context.Context, action, query string,
 }
 
 const selectUsers = `
-	SELECT id, username, email, password_hash, is_admin, is_active, created_at, last_login
+	SELECT id, username, email, password_hash, is_admin, is_active, created_at, last_login, COALESCE(language, '')
 	FROM users`
 
 func scanUser(row scanner) (accounts.User, error) {
 	var user accounts.User
 	var isAdmin, isActive sql.NullBool
-	err := row.Scan(&user.ID, &user.Username, &user.Email, &user.PasswordHash, &isAdmin, &isActive, &user.CreatedAt, &user.LastLogin)
+	err := row.Scan(&user.ID, &user.Username, &user.Email, &user.PasswordHash, &isAdmin, &isActive, &user.CreatedAt, &user.LastLogin, &user.Language)
 	user.IsAdmin, user.IsActive = isAdmin.Bool, isActive.Bool
 	return user, err
 }
@@ -74,9 +74,9 @@ func (r *AccountRepository) ListUsers(ctx context.Context) ([]accounts.User, err
 
 func (r *AccountRepository) InsertUser(ctx context.Context, user accounts.User) error {
 	query := `
-		INSERT INTO users (username, email, password_hash, is_admin, is_active, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6)`
-	_, err := r.ExecContext(ctx, query, user.Username, user.Email, user.PasswordHash, user.IsAdmin, user.IsActive, user.CreatedAt)
+		INSERT INTO users (username, email, password_hash, is_admin, is_active, created_at, language)
+		VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''))`
+	_, err := r.ExecContext(ctx, query, user.Username, user.Email, user.PasswordHash, user.IsAdmin, user.IsActive, user.CreatedAt, user.Language)
 	if err != nil {
 		return fmt.Errorf("failed to insert user: %w", err)
 	}
@@ -85,6 +85,10 @@ func (r *AccountRepository) InsertUser(ctx context.Context, user accounts.User) 
 
 func (r *AccountRepository) SetPasswordHash(ctx context.Context, userID int, passwordHash string) error {
 	return r.changeOne(ctx, "update password", "UPDATE users SET password_hash = $1 WHERE id = $2", passwordHash, userID)
+}
+
+func (r *AccountRepository) SetLanguage(ctx context.Context, userID int, language domain.Language) error {
+	return r.changeOne(ctx, "update language", "UPDATE users SET language = $1 WHERE id = $2", language, userID)
 }
 
 func (r *AccountRepository) SetLastLogin(ctx context.Context, userID int, at time.Time) error {

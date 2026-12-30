@@ -20,11 +20,11 @@ func TestService_Register_StoresPendingRequestAndTellsAdmin(t *testing.T) {
 	})
 	notifier.err = errors.New("email service unavailable")
 
-	if err := service.Register(context.Background(), "newuser", "new@example.com", validPassword); err != nil {
+	if err := service.Register(context.Background(), "newuser", "new@example.com", validPassword, domain.German); err != nil {
 		t.Fatalf("expected success even though the email failed, got %v", err)
 	}
 
-	if stored.Username != "newuser" || stored.Email != "new@example.com" || !stored.IsPending() || !stored.RequestedAt.Equal(now) {
+	if stored.Username != "newuser" || stored.Email != "new@example.com" || !stored.IsPending() || stored.Language != domain.German || !stored.RequestedAt.Equal(now) {
 		t.Errorf("unexpected request: %+v", stored)
 	}
 	if err := accounts.VerifyPassword(validPassword, stored.PasswordHash); err != nil {
@@ -52,7 +52,7 @@ func TestService_Register_DoesNotTellAdminWhenRequestIsRefused(t *testing.T) {
 			service, notifier := newService(&fakes.AccountRepository{
 				InsertRegistrationFunc: func(context.Context, accounts.RegistrationRequest) error { return tt.repoErr },
 			})
-			if err := service.Register(context.Background(), "newuser", "new@example.com", tt.password); !errors.Is(err, tt.wantErr) {
+			if err := service.Register(context.Background(), "newuser", "new@example.com", tt.password, domain.English); !errors.Is(err, tt.wantErr) {
 				t.Errorf("expected %v, got %v", tt.wantErr, err)
 			}
 			if len(notifier.requested) != 0 {

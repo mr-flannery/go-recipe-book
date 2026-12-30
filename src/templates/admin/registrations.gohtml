@@ -1,10 +1,10 @@
 {{define "registrations.gohtml"}}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Registration Requests - Admin</title>
+    <title>{{t "Registration Requests"}} - Admin</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicons/sm-text.svg">
     <link rel="stylesheet" href="{{stylesheet .UserInfo.Theme}}">
     <style>
@@ -116,8 +116,8 @@
 
     <main class="main-content">
         <div class="page-header">
-            <h1>Admin Panel</h1>
-            <h2>Registration Requests</h2>
+            <h1>{{t "Admin Panel"}}</h1>
+            <h2>{{t "Registration Requests"}}</h2>
         </div>
 
         <div style="max-width: 1000px; margin: 0 auto;">
@@ -133,29 +133,29 @@
             <table class="registrations-table">
                 <thead>
                     <tr>
-                        <th>Username</th>
-                        <th>Email</th>
-                        <th>Requested</th>
-                        <th>Status</th>
-                        <th>Actions</th>
+                        <th>{{t "Username"}}</th>
+                        <th>{{t "Email"}}</th>
+                        <th>{{t "Requested"}}</th>
+                        <th>{{t "Status"}}</th>
+                        <th>{{t "Actions"}}</th>
                     </tr>
                 </thead>
                 <tbody>
                     {{range .Registrations}}
                     <tr>
-                        <td data-label="Username">{{.Username}}</td>
-                        <td data-label="Email">{{.Email}}</td>
-                        <td data-label="Requested" class="date-cell">{{.RequestedAt.Format "Jan 2, 2006 3:04 PM"}}</td>
-                        <td data-label="Status">
-                            <span class="status-badge {{.Status}}">{{.Status}}</span>
+                        <td data-label="{{t "Username"}}">{{.Username}}</td>
+                        <td data-label="{{t "Email"}}">{{.Email}}</td>
+                        <td data-label="{{t "Requested"}}" class="date-cell">{{.RequestedAt.Format (t "Jan 2, 2006 3:04 PM")}}</td>
+                        <td data-label="{{t "Status"}}">
+                            <span class="status-badge {{.Status}}">{{t .Status}}</span>
                         </td>
-                        <td data-label="Actions" class="action-buttons-cell">
+                        <td data-label="{{t "Actions"}}" class="action-buttons-cell">
                             {{if .IsPending}}
                             <form method="POST" action="/admin/registrations/{{.ID}}/approve" class="inline-form">
-                                <button type="submit" class="btn primary">Approve</button>
+                                <button type="submit" class="btn primary">{{t "Approve"}}</button>
                             </form>
                             <form method="POST" action="/admin/registrations/{{.ID}}/deny" class="inline-form">
-                                <button type="submit" class="btn danger">Deny</button>
+                                <button type="submit" class="btn danger">{{t "Deny"}}</button>
                             </form>
                             {{else}}
                             <span style="color: var(--muted); font-size: 12px;">—</span>
@@ -169,8 +169,8 @@
             {{if gt .TotalPages 1}}
             <div class="pagination" style="margin-top: 30px; display: flex; justify-content: center;">
                 {{if gt .CurrentPage 1}}
-                <a href="/admin/registrations?page=1" class="pagination-btn pagination-first" title="First page">&lt;&lt;</a>
-                <a href="/admin/registrations?page={{subtract .CurrentPage 1}}" class="pagination-btn pagination-prev" title="Previous page">&lt;</a>
+                <a href="/admin/registrations?page=1" class="pagination-btn pagination-first" title="{{t "First page"}}">&lt;&lt;</a>
+                <a href="/admin/registrations?page={{subtract .CurrentPage 1}}" class="pagination-btn pagination-prev" title="{{t "Previous page"}}">&lt;</a>
                 {{end}}
                 
                 <div class="pagination-pages">
@@ -184,19 +184,19 @@
                 </div>
                 
                 {{if lt .CurrentPage .TotalPages}}
-                <a href="/admin/registrations?page={{add .CurrentPage 1}}" class="pagination-btn pagination-next" title="Next page">&gt;</a>
-                <a href="/admin/registrations?page={{.TotalPages}}" class="pagination-btn pagination-last" title="Last page">&gt;&gt;</a>
+                <a href="/admin/registrations?page={{add .CurrentPage 1}}" class="pagination-btn pagination-next" title="{{t "Next page"}}">&gt;</a>
+                <a href="/admin/registrations?page={{.TotalPages}}" class="pagination-btn pagination-last" title="{{t "Last page"}}">&gt;&gt;</a>
                 {{end}}
             </div>
             {{end}}
             
             <div style="text-align: center; margin-top: 15px; font-family: 'Montserrat', sans-serif; font-size: 11px; color: var(--muted);">
-                Showing {{.RangeStart}}–{{.RangeEnd}} of {{.TotalCount}} requests
+                {{t "Showing %d–%d of %d requests" .RangeStart .RangeEnd .TotalCount}}
             </div>
             {{else}}
             <div class="no-results">
-                <h2>No Registration Requests</h2>
-                <p>There are no registration requests in the system.</p>
+                <h2>{{t "No Registration Requests"}}</h2>
+                <p>{{t "There are no registration requests in the system."}}</p>
             </div>
             {{end}}
         </div>

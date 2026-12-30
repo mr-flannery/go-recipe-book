@@ -10,12 +10,22 @@ const deletionConfirmation = "DELETE"
 
 var (
 	errAdminSelfDeletion = domain.Forbidden("Admin accounts cannot be deleted through self-service. Please contact another administrator.")
-	errUnconfirmed       = domain.Invalid("Please type " + deletionConfirmation + " to confirm account deletion.")
+	errUnconfirmed       = domain.Invalid("Please type DELETE to confirm account deletion.")
 	errWrongPassword     = domain.Invalid("Incorrect password. Please try again.")
 
 	errDeletesOwnAccount = domain.Forbidden("Cannot delete your own account")
 	errDeletesAdmin      = domain.Forbidden("Cannot delete admin users")
 )
+
+func (s *Service) SaveLanguage(ctx context.Context, actor domain.Actor, language domain.Language) error {
+	if actor.IsAnonymous() {
+		return domain.ErrForbidden
+	}
+	if !language.IsSupported() {
+		return domain.Invalid("This language is not available.")
+	}
+	return s.Repo.SetLanguage(ctx, actor.UserID, language)
+}
 
 func (s *Service) ListUsers(ctx context.Context, actor domain.Actor) ([]User, error) {
 	if !actor.IsAdmin {

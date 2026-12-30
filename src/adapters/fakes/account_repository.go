@@ -17,6 +17,7 @@ type AccountRepository struct {
 	ListUsersFunc                  func(ctx context.Context) ([]accounts.User, error)
 	InsertUserFunc                 func(ctx context.Context, user accounts.User) error
 	SetPasswordHashFunc            func(ctx context.Context, userID int, passwordHash string) error
+	SetLanguageFunc                func(ctx context.Context, userID int, language domain.Language) error
 	SetLastLoginFunc               func(ctx context.Context, userID int, at time.Time) error
 	OrphanContentFunc              func(ctx context.Context, userID int) error
 	DeleteUserFunc                 func(ctx context.Context, id int) error
@@ -90,6 +91,13 @@ func (f *AccountRepository) InsertUser(ctx context.Context, user accounts.User) 
 func (f *AccountRepository) SetPasswordHash(ctx context.Context, userID int, passwordHash string) error {
 	if f.SetPasswordHashFunc != nil {
 		return f.SetPasswordHashFunc(ctx, userID, passwordHash)
+	}
+	return nil
+}
+
+func (f *AccountRepository) SetLanguage(ctx context.Context, userID int, language domain.Language) error {
+	if f.SetLanguageFunc != nil {
+		return f.SetLanguageFunc(ctx, userID, language)
 	}
 	return nil
 }

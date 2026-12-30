@@ -2,6 +2,7 @@ package templates_test
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -59,7 +60,7 @@ func TestJobPages_OfferRetryAndFeedbackAccordingToState(t *testing.T) {
 func render(t *testing.T, name string, data any) string {
 	t.Helper()
 	var page bytes.Buffer
-	if err := templates.NewRenderer(templates.Templates).Render(&page, name, data); err != nil {
+	if err := templates.NewRenderer(templates.Templates).Render(context.Background(), &page, name, data); err != nil {
 		t.Fatalf("failed to render %s: %v", name, err)
 	}
 	return page.String()

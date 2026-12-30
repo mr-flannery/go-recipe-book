@@ -20,10 +20,10 @@ func NewExtractionNotifier(client MailClient, baseURL string) *ExtractionNotifie
 
 func (n *ExtractionNotifier) ExtractionSucceeded(ctx context.Context, user accounts.User, recipeID int, recipeTitle string) error {
 	recipeURL := fmt.Sprintf("%s/recipes/%d", n.baseURL, recipeID)
-	return SendExtractionSuccessNotification(ctx, n.client, user.Email, user.Username, recipeTitle, recipeURL)
+	return SendExtractionSuccessNotification(inLanguageOf(ctx, user.Language), n.client, user.Email, user.Username, recipeTitle, recipeURL)
 }
 
 func (n *ExtractionNotifier) ExtractionFailed(ctx context.Context, user accounts.User, jobID int, errorMessage string) error {
 	jobURL := fmt.Sprintf("%s/account/jobs/%d", n.baseURL, jobID)
-	return SendExtractionFailureNotification(ctx, n.client, user.Email, user.Username, errorMessage, jobURL)
+	return SendExtractionFailureNotification(inLanguageOf(ctx, user.Language), n.client, user.Email, user.Username, errorMessage, jobURL)
 }

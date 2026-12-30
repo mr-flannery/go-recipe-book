@@ -4,7 +4,7 @@
         {{if .Recipe.ImageUpdatedAt}}
         <img src="{{thumbnailURL .Recipe.ID .Recipe.ImageUpdatedAt}}" loading="lazy" alt="{{.Recipe.Title}}" class="recipe-thumbnail-img">
         {{else}}
-        <div class="recipe-thumbnail-placeholder">No Image</div>
+        <div class="recipe-thumbnail-placeholder">{{t "No Image"}}</div>
         {{end}}
     </div>
     <div class="recipe-list-content">
@@ -22,16 +22,16 @@
         </div>
         <div class="recipe-list-meta">
             {{if .Recipe.TotalTime}}
-            <span class="meta-item meta-time" title="Total: {{.Recipe.TotalTime}} min (Prep: {{.Recipe.PrepTime}}, Cook: {{.Recipe.CookTime}})">
+            <span class="meta-item meta-time" title="{{t "Total: %d min (Prep: %d, Cook: %d)" .Recipe.TotalTime .Recipe.PrepTime .Recipe.CookTime}}">
                 <svg class="meta-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <circle cx="12" cy="12" r="10"/>
                     <polyline points="12 6 12 12 16 14"/>
                 </svg>
-                {{.Recipe.TotalTime}} min
+                {{.Recipe.TotalTime}} {{t "min"}}
             </span>
             {{end}}
             {{if .Recipe.IngredientCount}}
-            <span class="meta-item meta-ingredients" title="{{.Recipe.IngredientCount}} ingredients">
+            <span class="meta-item meta-ingredients" title="{{t "%d ingredients" .Recipe.IngredientCount}}">
                 <svg class="meta-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <line x1="8" y1="6" x2="21" y2="6"/>
                     <line x1="8" y1="12" x2="21" y2="12"/>
@@ -40,15 +40,15 @@
                     <line x1="3" y1="12" x2="3.01" y2="12"/>
                     <line x1="3" y1="18" x2="3.01" y2="18"/>
                 </svg>
-                {{.Recipe.IngredientCount}} ingr
+                {{.Recipe.IngredientCount}} {{t "ingr"}}
             </span>
             {{end}}
             {{if .Recipe.Calories}}
-            <span class="meta-item meta-calories" title="{{.Recipe.Calories}} calories">
+            <span class="meta-item meta-calories" title="{{t "%d calories" .Recipe.Calories}}">
                 <svg class="meta-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M12 2c.5 3.5 4 6 4 10a4 4 0 1 1-8 0c0-4 3.5-6.5 4-10z"/>
                 </svg>
-                {{.Recipe.Calories}} cal
+                {{.Recipe.Calories}} {{t "cal"}}
             </span>
             {{end}}
         </div>

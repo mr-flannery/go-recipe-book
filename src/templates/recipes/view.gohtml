@@ -1,6 +1,6 @@
 {{define "view.gohtml"}}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="{{stylesheet .UserInfo.Theme}}">
     <script>
         function deleteRecipe(recipeId) {
-            if (confirm('Are you sure you want to delete this recipe? This action cannot be undone.')) {
+            if (confirm({{t "Are you sure you want to delete this recipe? This action cannot be undone."}})) {
                 fetch(`/recipes/${recipeId}/delete`, {
                     method: 'DELETE',
                     credentials: 'same-origin'
@@ -20,12 +20,12 @@
                         window.location.href = '/recipes';
                     } else {
                         response.text().then(text => {
-                            alert('Failed to delete recipe: ' + text);
+                            alert({{t "Failed to delete recipe:"}} + ' ' + text);
                         });
                     }
                 })
                 .catch(error => {
-                    alert('Error deleting recipe: ' + error.message);
+                    alert({{t "Error deleting recipe:"}} + ' ' + error.message);
                 });
             }
         }
@@ -41,7 +41,7 @@
         }
 
         function deleteComment(commentId, recipeId) {
-            if (confirm('Are you sure you want to delete this comment?')) {
+            if (confirm({{t "Are you sure you want to delete this comment?"}})) {
                 fetch(`/comments/${commentId}`, {
                     method: 'DELETE',
                     credentials: 'same-origin'
@@ -56,12 +56,12 @@
                         }
                     } else {
                         response.text().then(text => {
-                            alert('Failed to delete comment: ' + text);
+                            alert({{t "Failed to delete comment:"}} + ' ' + text);
                         });
                     }
                 })
                 .catch(error => {
-                    alert('Error deleting comment: ' + error.message);
+                    alert({{t "Error deleting comment:"}} + ' ' + error.message);
                 });
             }
         }
@@ -94,74 +94,74 @@
                 <div class="recipe-meta">
                     {{if .Recipe.PrepTime}}
                     <div class="meta-item">
-                        <span class="meta-label">Prep Time</span>
-                        <span class="meta-value">{{.Recipe.PrepTime}} min</span>
+                        <span class="meta-label">{{t "Prep Time"}}</span>
+                        <span class="meta-value">{{.Recipe.PrepTime}} {{t "min"}}</span>
                     </div>
                     {{end}}
                     
                     {{if .Recipe.CookTime}}
                     <div class="meta-item">
-                        <span class="meta-label">Cook Time</span>
-                        <span class="meta-value">{{.Recipe.CookTime}} min</span>
+                        <span class="meta-label">{{t "Cook Time"}}</span>
+                        <span class="meta-value">{{.Recipe.CookTime}} {{t "min"}}</span>
                     </div>
                     {{end}}
                     
                     {{if .Recipe.Calories}}
                     <div class="meta-item">
-                        <span class="meta-label">Calories</span>
+                        <span class="meta-label">{{t "Calories"}}</span>
                         <span class="meta-value">{{.Recipe.Calories}}</span>
                     </div>
                     {{end}}
                     
                     <div class="meta-item">
-                        <span class="meta-label">Published</span>
-                        <span class="meta-value">{{.Recipe.CreatedAt.Format "Jan 2, 2006"}}</span>
+                        <span class="meta-label">{{t "Published"}}</span>
+                        <span class="meta-value">{{.Recipe.CreatedAt.Format (t "Jan 2, 2006")}}</span>
                     </div>
                 </div>
             </div>
 
-            {{template "tag-input-live" dict "ID" "author-tags" "Label" "Tags:" "Tags" .Recipe.Tags "TagClass" "tag-author" "CanEdit" .IsAuthor "Placeholder" "Add tag..." "SearchURL" "/api/tags/search" "AddURL" (printf "/recipes/%d/tags" .Recipe.ID) "DeleteURL" (printf "/recipes/%d/tags/:tagId" .Recipe.ID)}}
+            {{template "tag-input-live" dict "ID" "author-tags" "Label" (t "Tags:") "Tags" .Recipe.Tags "TagClass" "tag-author" "CanEdit" .IsAuthor "Placeholder" (t "Add tag...") "SearchURL" "/api/tags/search" "AddURL" (printf "/recipes/%d/tags" .Recipe.ID) "DeleteURL" (printf "/recipes/%d/tags/:tagId" .Recipe.ID)}}
 
             {{if .IsLoggedIn}}
-            {{template "tag-input-live" dict "ID" "user-tags" "Label" "My Tags:" "Tags" .UserTags "TagClass" "tag-user" "CanEdit" true "Placeholder" "Add personal tag..." "SearchURL" "/api/tags/user/search" "AddURL" (printf "/recipes/%d/user-tags" .Recipe.ID) "DeleteURL" "/user-tags/:tagId"}}
+            {{template "tag-input-live" dict "ID" "user-tags" "Label" (t "My Tags:") "Tags" .UserTags "TagClass" "tag-user" "CanEdit" true "Placeholder" (t "Add personal tag...") "SearchURL" "/api/tags/user/search" "AddURL" (printf "/recipes/%d/user-tags" .Recipe.ID) "DeleteURL" "/user-tags/:tagId"}}
             {{end}}
         </article>
 
         {{if .Recipe.Description}}
         <section class="recipe-section">
-            <h2>Description</h2>
+            <h2>{{t "Description"}}</h2>
             <div class="content markdown-content">{{renderMarkdown .Recipe.Description}}</div>
         </section>
         {{end}}
 
         <section class="recipe-section">
-            <h2>Ingredients</h2>
+            <h2>{{t "Ingredients"}}</h2>
             <div class="content markdown-content">{{renderMarkdown .Recipe.IngredientsMD}}</div>
         </section>
 
         <section class="recipe-section">
-            <h2>Instructions</h2>
+            <h2>{{t "Instructions"}}</h2>
             <div class="content markdown-content">{{renderMarkdown .Recipe.InstructionsMD}}</div>
         </section>
 
         {{if .Recipe.Source}}
         <section class="recipe-section recipe-source">
-            <span class="source-label">Source:</span> {{renderSource .Recipe.Source}}
+            <span class="source-label">{{t "Source:"}}</span> {{renderSource .Recipe.Source}}
         </section>
         {{end}}
 
         <section class="comments-section">
-            <h2>Reader Comments (<span id="comment-count">{{len .Comments}}</span>)</h2>
+            <h2>{{t "Reader Comments"}} (<span id="comment-count">{{len .Comments}}</span>)</h2>
 
             <div id="comments-list">
                 {{range .Comments}}
                 <div class="comment" data-comment-id="{{.ID}}">
                     <div class="comment-header">
-                        <strong>{{.Username}}</strong> &mdash; {{.CreatedAt.Format "Jan 2, 2006 at 3:04 PM"}}
+                        <strong>{{.Username}}</strong> &mdash; {{.CreatedAt.Format (t "Jan 2, 2006 at 3:04 PM")}}
                         {{if .IsAuthor}}
                         <span class="comment-actions">
-                            <button class="btn-link" onclick="editComment({{.ID}})">Edit</button>
-                            <button class="btn-link danger" onclick="deleteComment({{.ID}}, {{.RecipeID}})">Delete</button>
+                            <button class="btn-link" onclick="editComment({{.ID}})">{{t "Edit"}}</button>
+                            <button class="btn-link danger" onclick="deleteComment({{.ID}}, {{.RecipeID}})">{{t "Delete"}}</button>
                         </span>
                         {{end}}
                     </div>
@@ -173,23 +173,23 @@
                           hx-sync="this:drop"
                           hx-disabled-elt="find button[type='submit']">
                         <input type="hidden" name="recipe_id" value="{{.RecipeID}}">
-                        <textarea name="comment" required oninput="this.setCustomValidity(this.value.trim() ? '' : 'Please enter a comment.')">{{.ContentMD}}</textarea>
+                        <textarea name="comment" required oninput="this.setCustomValidity(this.value.trim() ? '' : {{t "Please enter a comment."}})">{{.ContentMD}}</textarea>
                         <div class="comment-edit-actions">
-                            <button type="submit" class="btn primary">Save</button>
-                            <button type="button" class="btn" onclick="cancelEdit({{.ID}})">Cancel</button>
+                            <button type="submit" class="btn primary">{{t "Save"}}</button>
+                            <button type="button" class="btn" onclick="cancelEdit({{.ID}})">{{t "Cancel"}}</button>
                         </div>
                     </form>
                 </div>
                 {{else}}
                 <p id="no-comments" style="color: var(--muted); font-style: italic;">
-                    No comments yet. Be the first to share your thoughts!
+                    {{t "No comments yet. Be the first to share your thoughts!"}}
                 </p>
                 {{end}}
             </div>
 
             {{if .IsLoggedIn}}
             <div class="comment-form-section">
-                <h3>Leave a Comment</h3>
+                <h3>{{t "Leave a Comment"}}</h3>
                 <form hx-post="/recipes/{{.Recipe.ID}}/comments/htmx" 
                       hx-target="#comments-list" 
                       hx-swap="afterbegin"
@@ -197,16 +197,16 @@
                       hx-disabled-elt="find button[type='submit']"
                       hx-on::after-request="if (!event.detail.successful) return; this.reset(); document.getElementById('comment-count').textContent = parseInt(document.getElementById('comment-count').textContent) + 1; const noComments = document.getElementById('no-comments'); if (noComments) noComments.style.display = 'none';">
                     <div class="form-group">
-                        <textarea id="new-comment" name="comment" placeholder="Share your thoughts about this recipe..." required oninput="this.setCustomValidity(this.value.trim() ? '' : 'Please enter a comment.')" style="min-height: 100px;"></textarea>
+                        <textarea id="new-comment" name="comment" placeholder="{{t "Share your thoughts about this recipe..."}}" required oninput="this.setCustomValidity(this.value.trim() ? '' : {{t "Please enter a comment."}})" style="min-height: 100px;"></textarea>
                     </div>
                     <div style="text-align: right;">
-                        <button type="submit" class="btn primary">Post Comment</button>
+                        <button type="submit" class="btn primary">{{t "Post Comment"}}</button>
                     </div>
                 </form>
             </div>
             {{else}}
             <p style="margin-top: 30px; color: var(--muted);">
-                <a href="/login">Sign in</a> to leave a comment.
+                <a href="/login">{{t "Sign in"}}</a>{{t " to leave a comment."}}
             </p>
             {{end}}
         </section>
@@ -215,21 +215,21 @@
     {{if .IsAuthor}}
     <div class="sticky-actions">
         <div class="sticky-actions-inner">
-            <a href="/recipes/{{.Recipe.ID}}/update" class="btn primary" aria-label="Edit">
+            <a href="/recipes/{{.Recipe.ID}}/update" class="btn primary" aria-label="{{t "Edit"}}">
                 <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
                     <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
                 </svg>
-                <span class="btn-text">Edit</span>
+                <span class="btn-text">{{t "Edit"}}</span>
             </a>
-            <button onclick="deleteRecipe({{.Recipe.ID}})" class="btn" aria-label="Delete">
+            <button onclick="deleteRecipe({{.Recipe.ID}})" class="btn" aria-label="{{t "Delete"}}">
                 <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <polyline points="3 6 5 6 21 6"/>
                     <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
                     <line x1="10" y1="11" x2="10" y2="17"/>
                     <line x1="14" y1="11" x2="14" y2="17"/>
                 </svg>
-                <span class="btn-text">Delete</span>
+                <span class="btn-text">{{t "Delete"}}</span>
             </button>
         </div>
     </div>

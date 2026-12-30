@@ -104,10 +104,10 @@
                                 location.reload();
                             }
                         } else {
-                            alert(data.error || 'Failed to add tag');
+                            alert(data.error || {{t "Failed to add tag"}});
                         }
                     } catch (e) {
-                        alert('Error adding tag');
+                        alert({{t "Error adding tag"}});
                     }
                 } else {
                     selectedTags.push(tagName);
@@ -145,7 +145,7 @@
 
                 const normalizedQuery = query.toLowerCase().trim();
                 if (normalizedQuery !== '' && !currentSuggestions.includes(normalizedQuery) && !selectedTags.includes(normalizedQuery)) {
-                    const newItem = createSuggestion(normalizedQuery, `Create "${normalizedQuery}"`, currentSuggestions.length);
+                    const newItem = createSuggestion(normalizedQuery, {{t "Create \"{tag}\""}}.replace('{tag}', () => normalizedQuery), currentSuggestions.length);
                     newItem.classList.add('tag-suggestion-new');
                     items.push(newItem);
                     currentSuggestions.push(normalizedQuery);

@@ -11,6 +11,7 @@ import (
 	"github.com/mr-flannery/go-recipe-book/src/accounts"
 	"github.com/mr-flannery/go-recipe-book/src/adapters/fakes"
 	"github.com/mr-flannery/go-recipe-book/src/domain"
+	"github.com/mr-flannery/go-recipe-book/src/i18n"
 )
 
 // repositoryWithSession has one session, "valid-session", of an admin.
@@ -278,5 +279,31 @@ func TestGetUserIDFromContext_ReturnsUserIDFromUserInfo(t *testing.T) {
 	result := GetUserIDFromContext(ctx)
 	if result != 123 {
 		t.Errorf("expected 123, got %d", result)
+	}
+}
+
+func TestUserContextMiddleware_PrefersLanguageOfUserOverRequest(t *testing.T) {
+	tests := map[string]struct{ chosen, want domain.Language }{
+		"user has chosen one":    {domain.English, domain.English},
+		"user hasn't chosen one": {"", domain.German},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			repo := repositoryWithSession()
+			repo.GetUserFunc = func(_ context.Context, id int) (accounts.User, error) {
+				return accounts.User{ID: id, IsActive: true, Language: tt.chosen}, nil
+			}
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req = req.WithContext(i18n.WithLanguage(req.Context(), domain.German))
+			req.AddCookie(&http.Cookie{Name: "session", Value: "valid-session"})
+
+			var got domain.Language
+			next := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = i18n.FromContext(r.Context()) })
+			UserContextMiddleware(newService(repo), NewSessionCookie(true), failOnError(t))(next).ServeHTTP(httptest.NewRecorder(), req)
+
+			if got != tt.want {
+				t.Errorf("expected %q, got %q", tt.want, got)
+			}
+		})
 	}
 }

@@ -8,14 +8,14 @@
         hx-include="#filter-form"
         hx-vals='{"page": "1", "page_size": "{{.PageSize}}"}'
         hx-on:click="this.blur()"
-        title="First page">&lt;&lt;</button>
+        title="{{t "First page"}}">&lt;&lt;</button>
     <button class="pagination-btn pagination-prev"
         hx-post="/recipes/filter"
         hx-target="#recipe-results"
         hx-include="#filter-form"
         hx-vals='{"page": "{{subtract .CurrentPage 1}}", "page_size": "{{.PageSize}}"}'
         hx-on:click="this.blur()"
-        title="Previous page">&lt;</button>
+        title="{{t "Previous page"}}">&lt;</button>
     {{end}}
     
     <div class="pagination-pages">
@@ -40,14 +40,14 @@
         hx-include="#filter-form"
         hx-vals='{"page": "{{add .CurrentPage 1}}", "page_size": "{{.PageSize}}"}'
         hx-on:click="this.blur()"
-        title="Next page">&gt;</button>
+        title="{{t "Next page"}}">&gt;</button>
     <button class="pagination-btn pagination-last"
         hx-post="/recipes/filter"
         hx-target="#recipe-results"
         hx-include="#filter-form"
         hx-vals='{"page": "{{.TotalPages}}", "page_size": "{{.PageSize}}"}'
         hx-on:click="this.blur()"
-        title="Last page">&gt;&gt;</button>
+        title="{{t "Last page"}}">&gt;&gt;</button>
     {{end}}
 </div>
 {{end}}
@@ -77,7 +77,7 @@
 
 {{define "page-size-oob"}}
 <div id="page-size-control" hx-swap-oob="true" class="page-size-control" data-current-page="{{.CurrentPage}}" data-current-page-size="{{.PageSize}}">
-    <label for="page-size-select">Show</label>
+    <label for="page-size-select">{{t "Show"}}</label>
     <select id="page-size-select" name="page_size_select"
         hx-post="/recipes/filter"
         hx-target="#recipe-results"
@@ -95,7 +95,7 @@
 {{define "view-toggle"}}
 <div id="view-toggle" class="view-toggle">
     <button type="button" class="view-toggle-btn{{if ne .ViewMode "list"}} active{{end}}"
-        title="Grid view"
+        title="{{t "Grid view"}}"
         hx-post="/recipes/filter"
         hx-target="#recipe-results"
         hx-include="#filter-form"
@@ -108,7 +108,7 @@
         </svg>
     </button>
     <button type="button" class="view-toggle-btn{{if eq .ViewMode "list"}} active{{end}}"
-        title="List view"
+        title="{{t "List view"}}"
         hx-post="/recipes/filter"
         hx-target="#recipe-results"
         hx-include="#filter-form"
@@ -128,7 +128,7 @@
 {{define "view-toggle-oob"}}
 <div id="view-toggle" hx-swap-oob="true" class="view-toggle">
     <button type="button" class="view-toggle-btn{{if ne .ViewMode "list"}} active{{end}}"
-        title="Grid view"
+        title="{{t "Grid view"}}"
         hx-post="/recipes/filter"
         hx-target="#recipe-results"
         hx-include="#filter-form"
@@ -141,7 +141,7 @@
         </svg>
     </button>
     <button type="button" class="view-toggle-btn{{if eq .ViewMode "list"}} active{{end}}"
-        title="List view"
+        title="{{t "List view"}}"
         hx-post="/recipes/filter"
         hx-target="#recipe-results"
         hx-include="#filter-form"

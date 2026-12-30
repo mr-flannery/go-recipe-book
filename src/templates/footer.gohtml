@@ -1,9 +1,13 @@
 {{define "footer"}}
 <footer class="footer">
-    <p class="footer-text">&copy; 2025 Schmecken musset! All rights reserved.</p>
+    <p class="footer-text">{{t "© 2025 Schmecken musset! All rights reserved."}}</p>
     <div class="footer-links">
-        <a href="/imprint">Imprint</a>
-        <a href="/privacy">Privacy Policy</a>
+        <a href="/imprint">{{t "Imprint"}}</a>
+        <a href="/privacy">{{t "Privacy Policy"}}</a>
     </div>
+    <form class="footer-links language-switcher" method="POST" action="/language">
+        <button type="submit" name="language" value="de" lang="de" class="btn-link"{{if eq lang "de"}} aria-current="true"{{end}}>Deutsch</button>
+        <button type="submit" name="language" value="en" lang="en" class="btn-link"{{if eq lang "en"}} aria-current="true"{{end}}>English</button>
+    </form>
 </footer>
 {{end}}

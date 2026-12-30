@@ -19,10 +19,10 @@ func (r *AccountRepository) InsertRegistration(ctx context.Context, request acco
 
 	// Unique indexes refuse a second pending request with the same username or email.
 	inserted, err := r.execCounting(ctx, `
-		INSERT INTO registration_requests (username, email, password_hash, status, requested_at)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO registration_requests (username, email, password_hash, status, requested_at, language)
+		VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''))
 		ON CONFLICT DO NOTHING`,
-		request.Username, request.Email, request.PasswordHash, request.Status, request.RequestedAt)
+		request.Username, request.Email, request.PasswordHash, request.Status, request.RequestedAt, request.Language)
 	if err != nil {
 		return fmt.Errorf("failed to insert registration request: %w", err)
 	}
@@ -33,13 +33,13 @@ func (r *AccountRepository) InsertRegistration(ctx context.Context, request acco
 }
 
 const selectRegistrations = `
-	SELECT id, username, email, password_hash, requested_at, status, reviewed_by, reviewed_at
+	SELECT id, username, email, password_hash, requested_at, status, reviewed_by, reviewed_at, COALESCE(language, '')
 	FROM registration_requests`
 
 func scanRegistration(row scanner) (accounts.RegistrationRequest, error) {
 	var request accounts.RegistrationRequest
 	err := row.Scan(&request.ID, &request.Username, &request.Email, &request.PasswordHash, &request.RequestedAt,
-		&request.Status, &request.ReviewedBy, &request.ReviewedAt)
+		&request.Status, &request.ReviewedBy, &request.ReviewedAt, &request.Language)
 	return request, err
 }
 

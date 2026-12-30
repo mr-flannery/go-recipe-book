@@ -15,7 +15,7 @@ var (
 )
 
 // Register asks an admin for an account.
-func (s *Service) Register(ctx context.Context, username, email, password string) error {
+func (s *Service) Register(ctx context.Context, username, email, password string, language domain.Language) error {
 	passwordHash, err := HashPasswordContext(ctx, password)
 	if err != nil {
 		return err
@@ -26,11 +26,16 @@ func (s *Service) Register(ctx context.Context, username, email, password string
 		PasswordHash: passwordHash,
 		RequestedAt:  s.Now(),
 		Status:       RegistrationPending,
+		Language:     language,
 	}
 	if err := s.Repo.InsertRegistration(ctx, request); err != nil {
 		return err
 	}
-	if err := s.Notifier.RegistrationRequested(ctx, s.Admin, request); err != nil {
+	admin := s.Admin
+	if user, err := s.Repo.GetUserByUsername(ctx, admin.Username); err == nil {
+		admin.Language = user.Language
+	}
+	if err := s.Notifier.RegistrationRequested(ctx, admin, request); err != nil {
 		slog.ErrorContext(ctx, "Failed to send admin notification email", "error", err)
 	}
 	return nil

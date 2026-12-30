@@ -1,10 +1,10 @@
 {{define "admin-index.gohtml"}}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Admin - Schmecken musset!</title>
+    <title>{{t "Admin"}} - Schmecken musset!</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicons/sm-text.svg">
     <link rel="stylesheet" href="{{stylesheet .UserInfo.Theme}}">
 </head>
@@ -13,25 +13,25 @@
 
     <main class="main-content">
         <div class="page-header">
-            <h1>Admin</h1>
+            <h1>{{t "Admin"}}</h1>
         </div>
 
         <div class="admin-links">
             <a href="/admin/registrations" class="admin-link-card">
-                <h2>Registrations</h2>
-                <p>Review and approve pending user registrations</p>
+                <h2>{{t "Registrations"}}</h2>
+                <p>{{t "Review and approve pending user registrations"}}</p>
             </a>
             <a href="/admin/users" class="admin-link-card">
-                <h2>Users</h2>
-                <p>Manage existing users</p>
+                <h2>{{t "Users"}}</h2>
+                <p>{{t "Manage existing users"}}</p>
             </a>
             <a href="/admin/jobs" class="admin-link-card">
-                <h2>Extraction Jobs</h2>
-                <p>View all user extraction jobs</p>
+                <h2>{{t "Extraction Jobs"}}</h2>
+                <p>{{t "View all user extraction jobs"}}</p>
             </a>
             <a href="/admin/feedback" class="admin-link-card">
-                <h2>Extraction Feedback</h2>
-                <p>Review user feedback on extractions</p>
+                <h2>{{t "Extraction Feedback"}}</h2>
+                <p>{{t "Review user feedback on extractions"}}</p>
             </a>
         </div>
     </main>

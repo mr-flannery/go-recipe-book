@@ -3,14 +3,14 @@
     {{if .Recipe.ImageUpdatedAt}}
     <img src="{{thumbnailURL .Recipe.ID .Recipe.ImageUpdatedAt}}" loading="lazy" alt="{{.Recipe.Title}}" class="recipe-image">
     {{else}}
-    <div class="no-image">No Image Available</div>
+    <div class="no-image">{{t "No Image Available"}}</div>
     {{end}}
     <div class="recipe-content">
         <h3 class="recipe-title">{{.Recipe.Title}}</h3>
         <div class="recipe-meta">
-            {{if .Recipe.PrepTime}}<span>Prep: {{.Recipe.PrepTime}} min</span>{{end}}
-            {{if .Recipe.CookTime}}<span>Cook: {{.Recipe.CookTime}} min</span>{{end}}
-            {{if .Recipe.Calories}}<span>{{.Recipe.Calories}} cal</span>{{end}}
+            {{if .Recipe.PrepTime}}<span>{{t "Prep: %d min" .Recipe.PrepTime}}</span>{{end}}
+            {{if .Recipe.CookTime}}<span>{{t "Cook: %d min" .Recipe.CookTime}}</span>{{end}}
+            {{if .Recipe.Calories}}<span>{{.Recipe.Calories}} {{t "cal"}}</span>{{end}}
         </div>
         {{if or .Recipe.Tags .Recipe.UserTags}}
         <div class="recipe-tags-inline">

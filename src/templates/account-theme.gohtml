@@ -1,10 +1,10 @@
 {{define "account-theme.gohtml"}}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Theme - Schmecken musset!</title>
+    <title>{{t "Theme"}} - Schmecken musset!</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicons/sm-text.svg">
     <link rel="stylesheet" href="{{stylesheet .UserInfo.Theme}}">
 </head>
@@ -14,10 +14,10 @@
     <main class="main-content">
         <div class="page-header">
             <nav style="margin-bottom: 10px;">
-                <a href="/account" style="color: var(--muted);">Account</a> &rsaquo; Theme
+                <a href="/account" style="color: var(--muted);">{{t "Account"}}</a> &rsaquo; {{t "Theme"}}
             </nav>
-            <h1>Theme</h1>
-            <p>Choose a visual style</p>
+            <h1>{{t "Theme"}}</h1>
+            <p>{{t "Choose a visual style"}}</p>
         </div>
 
         {{if .Error}}
@@ -37,8 +37,8 @@
                             {{if eq $.CurrentTheme .ID}}<div style="width: 8px; height: 8px; border-radius: 50%; background: var(--accent);"></div>{{end}}
                         </div>
                         <div>
-                            <div style="font-size: 1.1rem; font-weight: 500; margin-bottom: 5px;">{{.Name}}</div>
-                            <div style="color: var(--muted);">{{.Description}}</div>
+                            <div style="font-size: 1.1rem; font-weight: 500; margin-bottom: 5px;">{{t .Name}}</div>
+                            <div style="color: var(--muted);">{{t .Description}}</div>
                         </div>
                     </div>
                 </button>

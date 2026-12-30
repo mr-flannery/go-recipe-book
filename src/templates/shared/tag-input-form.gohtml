@@ -1,17 +1,17 @@
 {{define "tag-input-form"}}
 {{template "tag-input-script"}}
 <div class="form-group">
-    <label>Tags</label>
+    <label>{{t "Tags"}}</label>
     <div class="tags-section">
         <div id="{{.ID}}-container" class="tags-container tag-input-form-widget">
             <div class="tag-input-container">
-                <input type="text" id="{{.ID}}-input" class="tag-input" placeholder="Add tag...">
+                <input type="text" id="{{.ID}}-input" class="tag-input" placeholder="{{t "Add tag..."}}">
                 <div id="{{.ID}}-suggestions" class="tag-suggestions"></div>
             </div>
         </div>
     </div>
     <input type="hidden" id="{{.ID}}-hidden" name="tags" value="{{.InitialTags}}" class="tag-input-form-hidden">
-    <div class="help-text">Add tags to help others find your recipe (e.g., vegetarian, quick, dessert)</div>
+    <div class="help-text">{{t "Add tags to help others find your recipe (e.g., vegetarian, quick, dessert)"}}</div>
 </div>
 <script>
 (function() {

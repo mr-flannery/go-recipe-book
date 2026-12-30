@@ -8,7 +8,7 @@ import (
 
 func (h *Handler) HomeHandler(w http.ResponseWriter, r *http.Request) {
 	userInfo := auth.GetUserInfoFromContext(r.Context())
-	h.Renderer.RenderPage(w, "home.gohtml", userInfo)
+	h.Renderer.RenderPage(w, r, "home.gohtml", userInfo)
 }
 
 // Imprint says who is responsible for the site.
@@ -30,7 +30,7 @@ func (h *Handler) ImprintHandler(w http.ResponseWriter, r *http.Request) {
 		UserInfo: userInfo,
 		Imprint:  h.Imprint,
 	}
-	h.Renderer.RenderPage(w, "imprint.gohtml", data)
+	h.Renderer.RenderPage(w, r, "imprint.gohtml", data)
 }
 
 type PrivacyData struct {
@@ -44,5 +44,5 @@ func (h *Handler) PrivacyHandler(w http.ResponseWriter, r *http.Request) {
 		UserInfo:     userInfo,
 		ContactEmail: h.Imprint.Email,
 	}
-	h.Renderer.RenderPage(w, "privacy.gohtml", data)
+	h.Renderer.RenderPage(w, r, "privacy.gohtml", data)
 }

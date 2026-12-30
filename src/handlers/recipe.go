@@ -10,6 +10,7 @@ import (
 	"github.com/mr-flannery/go-recipe-book/src/accounts"
 	"github.com/mr-flannery/go-recipe-book/src/auth"
 	"github.com/mr-flannery/go-recipe-book/src/domain"
+	"github.com/mr-flannery/go-recipe-book/src/i18n"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
 	"github.com/mr-flannery/go-recipe-book/src/recipes"
 )
@@ -25,7 +26,7 @@ func (h *Handler) PostCreateRecipeHandler(w http.ResponseWriter, r *http.Request
 	logging.Add(ctx, "action", "recipe.create")
 	if err := r.ParseMultipartForm(maxRecipeFormMemory); err != nil {
 		logging.AddError(ctx, err, "Failed to parse multipart form")
-		http.Error(w, "Failed to parse form data", http.StatusBadRequest)
+		http.Error(w, i18n.T(ctx, "Failed to parse form data"), http.StatusBadRequest)
 		return
 	}
 	if auth.GetUserFromContext(ctx) == nil {
@@ -108,7 +109,7 @@ func (h *Handler) ListRecipesHandler(w http.ResponseWriter, r *http.Request) {
 		h.renderErrorPage(w, r, err, errorMessages{failed: "Failed to fetch recipes. Please try again later."})
 		return
 	}
-	h.Renderer.RenderPage(w, "list.gohtml", struct {
+	h.Renderer.RenderPage(w, r, "list.gohtml", struct {
 		recipeListData
 		UserInfo    *auth.UserInfo
 		FilterState FilterState
@@ -137,7 +138,7 @@ func (h *Handler) FilterRecipesHTMXHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	w.Header().Set("HX-Replace-Url", filterState.ToURLQuery())
-	h.Renderer.RenderFragment(w, "recipe-cards", list)
+	h.Renderer.RenderFragment(w, r, "recipe-cards", list)
 }
 
 func (h *Handler) GetUpdateRecipeHandler(w http.ResponseWriter, r *http.Request) {
@@ -186,7 +187,7 @@ func (h *Handler) PostUpdateRecipeHandler(w http.ResponseWriter, r *http.Request
 	logging.Add(ctx, "recipe.id", recipeID)
 	if err := r.ParseMultipartForm(maxRecipeFormMemory); err != nil {
 		logging.AddError(ctx, err, "Failed to parse multipart form")
-		http.Error(w, "Failed to parse form data", http.StatusBadRequest)
+		http.Error(w, i18n.T(ctx, "Failed to parse form data"), http.StatusBadRequest)
 		return
 	}
 	if auth.GetUserFromContext(ctx) == nil {
@@ -224,7 +225,7 @@ func (h *Handler) ViewRecipeHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	logging.Add(ctx, "action", "recipe.view")
 	if r.PathValue("id") == "" {
-		h.Renderer.RenderError(w, r, http.StatusBadRequest, "No recipe specified.")
+		h.Renderer.RenderError(w, r, http.StatusBadRequest, i18n.T(r.Context(), "No recipe specified."))
 		return
 	}
 	messages := errorMessages{notFound: recipeNotFoundMessage, failed: "Failed to load comments. Please try again later."}
@@ -245,10 +246,10 @@ func (h *Handler) ViewRecipeHandler(w http.ResponseWriter, r *http.Request) {
 
 	var comments []CommentTemplateData
 	for _, comment := range view.Comments {
-		comments = append(comments, newCommentTemplateData(comment, comment.AuthorUsername, comment.CanBeEditedBy(actor)))
+		comments = append(comments, newCommentTemplateData(ctx, comment, comment.AuthorUsername, comment.CanBeEditedBy(actor)))
 	}
 	currentUser := auth.GetUserFromContext(ctx)
-	h.Renderer.RenderPage(w, "view.gohtml", struct {
+	h.Renderer.RenderPage(w, r, "view.gohtml", struct {
 		Recipe      recipes.Recipe
 		UserTags    []recipes.UserTag
 		Comments    []CommentTemplateData

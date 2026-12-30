@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"fmt"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -10,7 +11,9 @@ import (
 	"time"
 
 	"github.com/mr-flannery/go-recipe-book/src/accounts"
+	"github.com/mr-flannery/go-recipe-book/src/domain"
 	"github.com/mr-flannery/go-recipe-book/src/frontend"
+	"github.com/mr-flannery/go-recipe-book/src/i18n"
 	"github.com/mr-flannery/go-recipe-book/src/markdown"
 	"github.com/mr-flannery/go-recipe-book/src/recipes"
 	"github.com/mr-flannery/go-recipe-book/src/utils"
@@ -41,6 +44,9 @@ var funcMap = template.FuncMap{
 	"imageURL":     imageURL,
 	"thumbnailURL": thumbnailURL,
 	"now":          time.Now,
+	// These two are replaced for each language.
+	"t":    translator(domain.English),
+	"lang": func() domain.Language { return domain.English },
 	"dict": func(values ...any) map[string]any {
 		if len(values)%2 != 0 {
 			panic("dict requires even number of arguments")
@@ -93,7 +99,16 @@ var funcMap = template.FuncMap{
 	},
 }
 
-func loadTemplates(root string) (*template.Template, error) {
+// translator accepts any string type, so that templates can translate statuses. Dates are
+// translated by their layout: {{.CreatedAt.Format (t "Jan 2, 2006")}}.
+func translator(language domain.Language) func(text any, args ...any) string {
+	return func(text any, args ...any) string {
+		return i18n.Translate(language, fmt.Sprint(text), args...)
+	}
+}
+
+// loadTemplates returns the same templates for each language, with different functions.
+func loadTemplates(root string) (map[domain.Language]*template.Template, error) {
 	var files []string
 
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -111,7 +126,31 @@ func loadTemplates(root string) (*template.Template, error) {
 		return nil, err
 	}
 
-	return template.New("").Funcs(funcMap).ParseFiles(files...)
+	parsed, err := template.New("").Funcs(funcMap).ParseFiles(files...)
+	if err != nil {
+		return nil, err
+	}
+
+	localized := make(map[domain.Language]*template.Template, len(domain.Languages))
+	for _, language := range domain.Languages {
+		clone, err := parsed.Clone()
+		if err != nil {
+			return nil, err
+		}
+		localized[language] = clone.Funcs(template.FuncMap{
+			"t":    translator(language),
+			"lang": func() domain.Language { return language },
+		})
+	}
+	return localized, nil
 }
 
-var Templates = template.Must(loadTemplates(filepath.Join(utils.GetBasePath(), "src", "templates")))
+var Templates = mustLoadTemplates()
+
+func mustLoadTemplates() map[domain.Language]*template.Template {
+	localized, err := loadTemplates(filepath.Join(utils.GetBasePath(), "src", "templates"))
+	if err != nil {
+		panic(err)
+	}
+	return localized
+}

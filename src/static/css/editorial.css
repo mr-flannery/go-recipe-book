@@ -2345,3 +2345,31 @@ a.wikilink:hover {
     from { opacity: 0.7; }
     to { opacity: 0.3; }
 }
+
+.language-switcher {
+    display: flex;
+    justify-content: center;
+    gap: 15px;
+}
+
+.language-switcher .btn-link {
+    padding: 0;
+    border: none;
+    background: none;
+    cursor: pointer;
+    font-family: 'Montserrat', sans-serif;
+    font-size: 9px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.language-switcher .btn-link:hover {
+    color: var(--accent);
+}
+
+.language-switcher .btn-link[aria-current] {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+}

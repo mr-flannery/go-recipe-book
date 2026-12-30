@@ -1,20 +1,20 @@
 {{define "register.gohtml"}}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Register - Schmecken musset!</title>
+    <title>{{t "Register"}} - Schmecken musset!</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicons/sm-text.svg">
     <link rel="stylesheet" href="{{stylesheet .UserInfo.Theme}}">
-    <script src="/static/js/form-validation.js" defer></script>
+    {{template "form-validation"}}
     <script defer>
         document.addEventListener('DOMContentLoaded', function() {
             FormValidation.init('form[action="/register"]');
             FormValidation.addValidator('confirm_password', (field) => {
                 const password = document.getElementById('password').value;
                 if (field.value !== password) {
-                    return 'Passwords do not match';
+                    return {{t "Passwords do not match"}};
                 }
                 return null;
             });
@@ -26,8 +26,8 @@
 
     <main class="main-content">
         <div class="page-header">
-            <h1>Join Us</h1>
-            <p>Create an account to contribute recipes and engage with our community</p>
+            <h1>{{t "Join Us"}}</h1>
+            <p>{{t "Create an account to contribute recipes and engage with our community"}}</p>
         </div>
 
         <div class="form-container">
@@ -40,37 +40,37 @@
             {{else}}
             <form method="POST" action="/register">
                 <div class="form-group">
-                    <label for="username">Username</label>
-                    <input type="text" id="username" name="username" value="{{.Username}}" placeholder="Choose a username" required>
+                    <label for="username">{{t "Username"}}</label>
+                    <input type="text" id="username" name="username" value="{{.Username}}" placeholder="{{t "Choose a username"}}" required>
                 </div>
                 
                 <div class="form-group">
-                    <label for="email">Email Address</label>
+                    <label for="email">{{t "Email Address"}}</label>
                     <input type="email" id="email" name="email" value="{{.Email}}" placeholder="your@email.com" required>
                 </div>
                 
                 <div class="form-group">
-                    <label for="password">Password</label>
-                    <input type="password" id="password" name="password" placeholder="Create a secure password" required>
+                    <label for="password">{{t "Password"}}</label>
+                    <input type="password" id="password" name="password" placeholder="{{t "Create a secure password"}}" required>
                     <div class="help-text">
-                        Password must be at least 12 characters with uppercase, lowercase, number, and special character.
+                        {{t "Password must be at least 12 characters with uppercase, lowercase, number, and special character."}}
                     </div>
                 </div>
                 
                 <div class="form-group">
-                    <label for="confirm_password">Confirm Password</label>
-                    <input type="password" id="confirm_password" name="confirm_password" placeholder="Confirm your password" required>
+                    <label for="confirm_password">{{t "Confirm Password"}}</label>
+                    <input type="password" id="confirm_password" name="confirm_password" placeholder="{{t "Confirm your password"}}" required>
                 </div>
                 
                 <div class="form-actions" style="border-top: none; padding-top: 0;">
-                    <button type="submit" class="btn primary" style="width: 100%;">Send Registration Request</button>
+                    <button type="submit" class="btn primary" style="width: 100%;">{{t "Send Registration Request"}}</button>
                 </div>
             </form>
             {{end}}
             
             <div style="text-align: center; margin-top: 25px; padding-top: 25px; border-top: 1px solid var(--rule);">
                 <p style="color: var(--muted);">
-                    Already have an account? <a href="/login">Sign in here</a>
+                    {{t "Already have an account?"}} <a href="/login">{{t "Sign in here"}}</a>
                 </p>
             </div>
         </div>

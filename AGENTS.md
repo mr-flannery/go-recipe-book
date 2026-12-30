@@ -5,6 +5,7 @@
 - database migrations filenames must use the current datetime in format YYYYMMDDHHMMSS (e.g., 20260207151814_add_feature.up.sql)
 - avoid code duplication where possible and resonable. if you create a struct, and the same struct already exists, put the definition somewhere central and use it consistently instead of redefining it multiple times
 - unit test functions should follow the naming convention: "TestThingUnderTest_BehavesLikeXWhenY" (e.g., TestAuthenticate_ReturnsUserWhenCredentialsAreValid, TestHashPassword_ReturnsErrorWhenPasswordIsWeak)
+- all texts that users see must be translatable: `{{t "Text"}}` in templates, `i18n.T(ctx, "Text")` in handlers and emails. domain errors stay plain English, because `handlers/errors.go` translates them. add the German text to `src/i18n/german.go`. use informal German ("du"). see "Localization" in docs/architecture.md.
 - the template that's under active development is editorial. ignore other templates for now when doing any changes.
 - this is a personal app for the author and their friends/family. avoid marketing fluff, taglines, or sales-oriented copy. keep the UX functional and focused.
 - when running browser tests (Playwright), always use `npx playwright test --reporter=list` to output results to stdout instead of opening an HTML report in the browser.

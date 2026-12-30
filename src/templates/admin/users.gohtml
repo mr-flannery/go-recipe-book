@@ -1,30 +1,30 @@
 {{define "users.gohtml"}}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>User Management - Schmecken musset!</title>
+    <title>{{t "User Management"}} - Schmecken musset!</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicons/sm-text.svg">
     <link rel="stylesheet" href="{{stylesheet .UserInfo.Theme}}">
     <script>
         function deleteUser(userId, username) {
-            if (confirm('Are you sure you want to delete the user "' + username + '"? Their recipes and comments are kept without an author. This action cannot be undone.')) {
+            if (confirm({{t "Are you sure you want to delete the user \"{username}\"? Their recipes and comments are kept without an author. This action cannot be undone."}}.replace('{username}', () => username))) {
                 fetch('/admin/users/' + userId, {
                     method: 'DELETE',
                     credentials: 'same-origin'
                 })
                 .then(response => {
                     if (response.ok) {
-                        window.location.href = '/admin/users?success=User deleted successfully';
+                        window.location.href = '/admin/users?success=' + encodeURIComponent({{t "User deleted successfully"}});
                     } else {
                         response.text().then(text => {
-                            alert('Failed to delete user: ' + text);
+                            alert({{t "Failed to delete user:"}} + ' ' + text);
                         });
                     }
                 })
                 .catch(error => {
-                    alert('An error occurred: ' + error);
+                    alert({{t "An error occurred:"}} + ' ' + error);
                 });
             }
         }
@@ -35,8 +35,8 @@
 
     <main class="main-content">
         <div class="page-header">
-            <h1>Admin Panel</h1>
-            <h2>User Management</h2>
+            <h1>{{t "Admin Panel"}}</h1>
+            <h2>{{t "User Management"}}</h2>
         </div>
 
         <div style="max-width: 800px; margin: 0 auto;">
@@ -54,33 +54,33 @@
                 <h3>{{.Username}}</h3>
                 
                 <div class="detail-row">
-                    <span class="detail-label">Email</span>
+                    <span class="detail-label">{{t "Email"}}</span>
                     <span class="detail-value">{{.Email}}</span>
                 </div>
                 <div class="detail-row">
-                    <span class="detail-label">Role</span>
-                    <span class="detail-value">{{if .IsAdmin}}Administrator{{else}}User{{end}}</span>
+                    <span class="detail-label">{{t "Role"}}</span>
+                    <span class="detail-value">{{if .IsAdmin}}{{t "Administrator"}}{{else}}{{t "User"}}{{end}}</span>
                 </div>
                 <div class="detail-row">
-                    <span class="detail-label">Status</span>
-                    <span class="detail-value">{{if .IsActive}}Active{{else}}Inactive{{end}}</span>
+                    <span class="detail-label">{{t "Status"}}</span>
+                    <span class="detail-value">{{if .IsActive}}{{t "Active"}}{{else}}{{t "Inactive"}}{{end}}</span>
                 </div>
                 
                 {{if .CanBeDeletedByAdmin}}
                 <div class="action-buttons">
-                    <button type="button" class="btn danger" onclick="deleteUser({{.ID}}, '{{.Username}}')">Delete User</button>
+                    <button type="button" class="btn danger" onclick="deleteUser({{.ID}}, '{{.Username}}')">{{t "Delete User"}}</button>
                 </div>
                 {{else}}
                 <div class="action-buttons">
-                    <span style="color: var(--muted); font-size: 12px;">Admin users cannot be deleted</span>
+                    <span style="color: var(--muted); font-size: 12px;">{{t "Admin users cannot be deleted"}}</span>
                 </div>
                 {{end}}
             </div>
             {{end}}
             {{else}}
             <div class="no-results">
-                <h2>No Users Found</h2>
-                <p>There are no users in the system.</p>
+                <h2>{{t "No Users Found"}}</h2>
+                <p>{{t "There are no users in the system."}}</p>
             </div>
             {{end}}
         </div>

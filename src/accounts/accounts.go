@@ -7,6 +7,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"time"
+
+	"github.com/mr-flannery/go-recipe-book/src/domain"
 )
 
 type User struct {
@@ -19,6 +21,8 @@ type User struct {
 	IsActive  bool
 	CreatedAt time.Time
 	LastLogin *time.Time
+	// Language is empty if the user hasn't chosen one.
+	Language domain.Language
 }
 
 // CanBeDeletedByAdmin is false for admins, who can't delete each other.
@@ -70,6 +74,8 @@ type RegistrationRequest struct {
 	PasswordHash string
 	RequestedAt  time.Time
 	Status       RegistrationStatus
+	// Language is the one that the user has registered in.
+	Language domain.Language
 	// ReviewedBy and ReviewedAt are nil while the request is pending.
 	ReviewedBy *int
 	ReviewedAt *time.Time
@@ -95,6 +101,7 @@ func (r RegistrationRequest) newUser(now time.Time) User {
 		IsAdmin:      false,
 		IsActive:     true,
 		CreatedAt:    now,
+		Language:     r.Language,
 	}
 }
 

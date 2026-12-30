@@ -79,6 +79,7 @@ func TestAccountRepository_ReturnsErrNotFoundWhenItemDoesNotExist(t *testing.T) 
 		"ClaimValidResetToken":     func() error { _, err := repo.ClaimValidResetToken(ctx, "none", now); return err },
 		"GetAPIKeyByHash":          func() error { _, err := repo.GetAPIKeyByHash(ctx, "none"); return err },
 		"DeleteAPIKey":             func() error { return repo.DeleteAPIKey(ctx, 1, 1) },
+		"SetLanguage":              func() error { return repo.SetLanguage(ctx, 1, domain.German) },
 		"GetPreferences":           func() error { _, err := repo.GetPreferences(ctx, 1); return err },
 	}
 	for name, operation := range operations {
@@ -418,5 +419,44 @@ func TestAccountRepository_GetPreferences_LeavesThemeEmptyWhenItWasNeverChosen(t
 	got, err := NewAccountRepository(testDB.DB).GetPreferences(context.Background(), userID)
 	if want := (accounts.Preferences{UserID: userID, PageSize: 50, ViewMode: "grid"}); err != nil || got != want {
 		t.Errorf("expected %+v, got %+v (error: %v)", want, got, err)
+	}
+}
+
+func TestAccountRepository_StoresLanguage(t *testing.T) {
+	testDB := testutil.GetTestDatabase(t)
+	repo := NewAccountRepository(testDB.DB)
+	ctx := context.Background()
+
+	userID := testDB.SeedUser(t, "member", "member@example.com", "hash", false)
+	if user, err := repo.GetUser(ctx, userID); err != nil || user.Language != "" {
+		t.Errorf("expected no language, got %q (error: %v)", user.Language, err)
+	}
+	if err := repo.SetLanguage(ctx, userID, domain.German); err != nil {
+		t.Fatalf("failed to set language: %v", err)
+	}
+	if user, err := repo.GetUser(ctx, userID); err != nil || user.Language != domain.German {
+		t.Errorf("expected German, got %q (error: %v)", user.Language, err)
+	}
+
+	for name, language := range map[string]domain.Language{"german": domain.German, "undecided": ""} {
+		request := accounts.RegistrationRequest{Username: name, Email: name + "@example.com", PasswordHash: "hash", Status: accounts.RegistrationPending, RequestedAt: time.Now(), Language: language}
+		if err := repo.InsertRegistration(ctx, request); err != nil {
+			t.Fatalf("failed to insert registration: %v", err)
+		}
+		if err := repo.InsertUser(ctx, accounts.User{Username: name + "2", Email: name + "2@example.com", PasswordHash: "hash", CreatedAt: time.Now(), Language: language}); err != nil {
+			t.Fatalf("failed to insert user: %v", err)
+		}
+		if user, err := repo.GetUserByUsername(ctx, name+"2"); err != nil || user.Language != language {
+			t.Errorf("expected user with language %q, got %q (error: %v)", language, user.Language, err)
+		}
+	}
+	requests, err := repo.ListRegistrations(ctx, 10, 0)
+	if err != nil {
+		t.Fatalf("failed to list registrations: %v", err)
+	}
+	for _, request := range requests {
+		if want := map[string]domain.Language{"german": domain.German}[request.Username]; request.Language != want {
+			t.Errorf("expected language %q for %s, got %q", want, request.Username, request.Language)
+		}
 	}
 }
