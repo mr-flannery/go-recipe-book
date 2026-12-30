@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 
 	"github.com/mr-flannery/go-recipe-book/src/utils"
@@ -51,6 +52,10 @@ type Config struct {
 		OpenRouterAPIKey string `yaml:"openrouter_api_key"`
 		YouTubeAPIKey    string `yaml:"youtube_api_key"`
 	} `yaml:"extraction"`
+	Tester struct {
+		Password string `yaml:"-"`
+		APIKey   string `yaml:"-"`
+	} `yaml:"-"`
 	RateLimits RateLimits `yaml:"rate_limits"`
 }
 
@@ -58,6 +63,14 @@ type Config struct {
 // pull request environments may have copies of production's variables and users.
 func (c Config) SendsRealEmails() bool {
 	return c.Environment.RailwayName == "production" && c.Environment.Mode != "development"
+}
+
+var testEnvironment = regexp.MustCompile(`^(staging|.+-pr-[0-9]+)$`)
+
+// AllowsTester lists the environments for testing instead of excluding production, so that
+// renaming production can't allow the tester there.
+func (c Config) AllowsTester() bool {
+	return testEnvironment.MatchString(c.Environment.RailwayName)
 }
 
 var (
@@ -158,6 +171,12 @@ func applyEnvOverrides(cfg *Config) {
 	}
 	if v := os.Getenv("YOUTUBE_API_KEY"); v != "" {
 		cfg.Extraction.YouTubeAPIKey = v
+	}
+	if v := os.Getenv("TESTER_PASSWORD"); v != "" {
+		cfg.Tester.Password = v
+	}
+	if v := os.Getenv("TESTER_API_KEY"); v != "" {
+		cfg.Tester.APIKey = v
 	}
 	applyRateLimitEnvOverrides(&cfg.RateLimits)
 }
