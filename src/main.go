@@ -154,6 +154,13 @@ func main() {
 				slog.Error("Failed to create seed admin", "error", err)
 				return
 			}
+			if config.Tester.Password != "" || config.Tester.APIKey != "" {
+				if !config.AllowsTester() {
+					slog.Error("Ignoring TESTER_PASSWORD and TESTER_API_KEY, which are only meant for staging and pull requests", "environment", config.Environment.RailwayName)
+				} else if err := accountService.EnsureTesterExists(context.Background(), config.Tester.Password, config.Tester.APIKey); err != nil {
+					slog.Error("Failed to create tester", "error", err)
+				}
+			}
 
 			go func() {
 				for {
