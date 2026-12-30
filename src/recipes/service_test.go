@@ -422,7 +422,7 @@ func TestView_DistinguishesMissingRecipeFromMissingComments(t *testing.T) {
 	service := newService(&fakes.RecipeRepository{
 		GetRecipeFunc: func(context.Context, int) (recipes.Recipe, error) { return recipes.Recipe{}, domain.ErrNotFound },
 	}, fakeImages{})
-	if _, err := service.View(context.Background(), visitor, 7); !errors.Is(err, domain.ErrNotFound) || !errors.As(err, &lookup) {
+	if _, err := service.View(context.Background(), visitor, 7, domain.English); !errors.Is(err, domain.ErrNotFound) || !errors.As(err, &lookup) {
 		t.Errorf("expected a failed lookup, got %v", err)
 	}
 
@@ -430,7 +430,7 @@ func TestView_DistinguishesMissingRecipeFromMissingComments(t *testing.T) {
 		GetRecipeFunc:   storedRecipe,
 		GetCommentsFunc: func(context.Context, int) ([]recipes.Comment, error) { return nil, errRepo },
 	}, fakeImages{})
-	if _, err := service.View(context.Background(), visitor, 7); !errors.Is(err, errRepo) || errors.As(err, &lookup) {
+	if _, err := service.View(context.Background(), visitor, 7, domain.English); !errors.Is(err, errRepo) || errors.As(err, &lookup) {
 		t.Errorf("expected the comments error, got %v", err)
 	}
 }

@@ -23,11 +23,11 @@ func (r *RecipeRepository) Atomically(ctx context.Context, run func(tx recipes.R
 	return r.atomically(ctx, func(tx session) error { return run(&RecipeRepository{tx}) })
 }
 
-const recipeColumns = "r.id, r.title, COALESCE(r.description, ''), r.ingredients_md, r.instructions_md, r.prep_time, r.cook_time, r.calories, COALESCE(r.source, ''), COALESCE(r.author_id, 0), " + nullableImageUpdatedAtExpr + ", r.parent_id, r.extraction_job_id, r.created_at, r.updated_at"
+const recipeColumns = "r.id, r.title, COALESCE(r.description, ''), r.ingredients_md, r.instructions_md, r.prep_time, r.cook_time, r.calories, COALESCE(r.source, ''), COALESCE(r.language, ''), COALESCE(r.author_id, 0), " + nullableImageUpdatedAtExpr + ", r.parent_id, r.extraction_job_id, r.created_at, r.updated_at"
 
 func scanRecipe(row scanner) (recipes.Recipe, error) {
 	var recipe recipes.Recipe
-	err := row.Scan(&recipe.ID, &recipe.Title, &recipe.Description, &recipe.IngredientsMD, &recipe.InstructionsMD, &recipe.PrepTime, &recipe.CookTime, &recipe.Calories, &recipe.Source, &recipe.AuthorID, &recipe.ImageUpdatedAt, &recipe.ParentID, &recipe.ExtractionJobID, &recipe.CreatedAt, &recipe.UpdatedAt)
+	err := row.Scan(&recipe.ID, &recipe.Title, &recipe.Description, &recipe.IngredientsMD, &recipe.InstructionsMD, &recipe.PrepTime, &recipe.CookTime, &recipe.Calories, &recipe.Source, &recipe.Language, &recipe.AuthorID, &recipe.ImageUpdatedAt, &recipe.ParentID, &recipe.ExtractionJobID, &recipe.CreatedAt, &recipe.UpdatedAt)
 	if err != nil {
 		return recipes.Recipe{}, notFoundOr(err)
 	}
@@ -37,10 +37,10 @@ func scanRecipe(row scanner) (recipes.Recipe, error) {
 func (r *RecipeRepository) InsertRecipe(ctx context.Context, recipe recipes.Recipe) (int, error) {
 	var id int
 	err := r.QueryRowContext(ctx, `
-		INSERT INTO recipes (title, description, ingredients_md, instructions_md, prep_time, cook_time, calories, source, author_id, parent_id, created_at, updated_at, extraction_job_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		INSERT INTO recipes (title, description, ingredients_md, instructions_md, prep_time, cook_time, calories, source, author_id, parent_id, created_at, updated_at, extraction_job_id, language)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NULLIF($14, ''))
 		ON CONFLICT (extraction_job_id) DO NOTHING RETURNING id`,
-		recipe.Title, recipe.Description, recipe.IngredientsMD, recipe.InstructionsMD, recipe.PrepTime, recipe.CookTime, recipe.Calories, recipe.Source, recipe.AuthorID, recipe.ParentID, recipe.CreatedAt, recipe.UpdatedAt, recipe.ExtractionJobID,
+		recipe.Title, recipe.Description, recipe.IngredientsMD, recipe.InstructionsMD, recipe.PrepTime, recipe.CookTime, recipe.Calories, recipe.Source, recipe.AuthorID, recipe.ParentID, recipe.CreatedAt, recipe.UpdatedAt, recipe.ExtractionJobID, recipe.Language,
 	).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, recipes.ErrJobHasRecipe
@@ -50,9 +50,9 @@ func (r *RecipeRepository) InsertRecipe(ctx context.Context, recipe recipes.Reci
 
 func (r *RecipeRepository) UpdateRecipe(ctx context.Context, recipe recipes.Recipe) error {
 	_, err := r.ExecContext(ctx, `
-		UPDATE recipes SET title = $2, description = $3, ingredients_md = $4, instructions_md = $5, prep_time = $6, cook_time = $7, calories = $8, source = $9, updated_at = $10
+		UPDATE recipes SET title = $2, description = $3, ingredients_md = $4, instructions_md = $5, prep_time = $6, cook_time = $7, calories = $8, source = $9, updated_at = $10, language = NULLIF($11, '')
 		WHERE id = $1`,
-		recipe.ID, recipe.Title, recipe.Description, recipe.IngredientsMD, recipe.InstructionsMD, recipe.PrepTime, recipe.CookTime, recipe.Calories, recipe.Source, recipe.UpdatedAt)
+		recipe.ID, recipe.Title, recipe.Description, recipe.IngredientsMD, recipe.InstructionsMD, recipe.PrepTime, recipe.CookTime, recipe.Calories, recipe.Source, recipe.UpdatedAt, recipe.Language)
 	return err
 }
 
@@ -119,7 +119,9 @@ func (b *queryBuilder) addMatchingRecipes(filter recipes.Filter) {
 
 	b.WriteString(" WHERE 1=1")
 	if filter.Search != "" {
-		b.add(" AND (LOWER("+strings.Join(searchedColumns, ") LIKE ? OR LOWER(")+") LIKE ?)", containsPattern(filter.Search))
+		b.add(" AND (LOWER("+strings.Join(searchedColumns, ") LIKE ? OR LOWER(")+") LIKE ?"+
+			" OR EXISTS (SELECT 1 FROM recipe_translations st WHERE st.recipe_id = r.id"+
+			" AND (LOWER(st.title) LIKE ? OR LOWER(st.ingredients_md) LIKE ? OR LOWER(st.instructions_md) LIKE ?)))", containsPattern(filter.Search))
 	}
 	for _, name := range filter.Tags {
 		b.add(" AND r.id IN (SELECT rt2.recipe_id FROM recipe_tags rt2 INNER JOIN tags t2 ON rt2.tag_id = t2.id WHERE t2.name = ?)", name)
@@ -143,7 +145,7 @@ func (b *queryBuilder) addMatchingRecipes(filter recipes.Filter) {
 // ListRecipes only reads the start of the instructions, because they can be long.
 func (r *RecipeRepository) ListRecipes(ctx context.Context, filter recipes.Filter) ([]recipes.RecipeListItem, error) {
 	var b queryBuilder
-	b.add("SELECT r.id, r.title, r.ingredients_md, COALESCE(left(substring(r.instructions_md from '\\S.*'), ?), ''), r.prep_time, r.cook_time, r.calories, COALESCE(r.author_id, 0), "+nullableImageUpdatedAtExpr, recipes.SummarySourceLength)
+	b.add("SELECT r.id, COALESCE(tr.title, r.title), COALESCE(tr.ingredients_md, r.ingredients_md), COALESCE(left(substring(COALESCE(tr.instructions_md, r.instructions_md) from '\\S.*'), ?), ''), r.prep_time, r.cook_time, r.calories, COALESCE(r.author_id, 0), "+nullableImageUpdatedAtExpr, recipes.SummarySourceLength)
 	b.WriteString(" FROM recipes r JOIN (SELECT DISTINCT r.id, r.created_at")
 	b.addMatchingRecipes(filter)
 	b.WriteString(" ORDER BY r.created_at DESC, r.id DESC")
@@ -151,7 +153,8 @@ func (r *RecipeRepository) ListRecipes(ctx context.Context, filter recipes.Filte
 		b.add(" LIMIT ?", filter.PageSize)
 		b.add(" OFFSET ?", filter.Offset())
 	}
-	b.WriteString(") page ON page.id = r.id ORDER BY r.created_at DESC, r.id DESC")
+	b.add(") page ON page.id = r.id LEFT JOIN recipe_translations tr ON tr.recipe_id = r.id AND tr.language = ?", filter.Language)
+	b.WriteString(" ORDER BY r.created_at DESC, r.id DESC")
 
 	return queryAll(ctx, r, "filtered recipes", func(row scanner) (recipes.RecipeListItem, error) {
 		var item recipes.RecipeListItem

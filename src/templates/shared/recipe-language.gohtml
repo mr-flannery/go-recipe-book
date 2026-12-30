@@ -1,0 +1,28 @@
+{{define "recipe-language-toggle"}}
+<nav class="recipe-language" aria-label="{{t "Language of the recipe"}}">
+    <div class="language-options">
+        {{$state := .}}
+        {{if not .OriginalLanguage.IsSupported}}
+        <a href="/recipes/{{.RecipeID}}?lang={{.OriginalLanguage}}" class="language-option" {{if .IsOriginal}}aria-current="true"{{end}}>{{t "Original"}}</a>
+        {{end}}
+        {{range languages}}
+        <a href="/recipes/{{$state.RecipeID}}?lang={{.}}" lang="{{.}}" class="language-option" {{if eq . $state.Language}}aria-current="true"{{end}}>{{.NativeName}}</a>
+        {{end}}
+    </div>
+</nav>
+{{end}}
+
+{{define "recipe-language-select"}}
+<div class="form-group">
+    <label for="language">{{t "Language"}}</label>
+    {{$chosen := .}}
+    <select id="language" name="language">
+        <option value="">{{t "Detect automatically"}}</option>
+        {{range languages}}
+        <option value="{{.}}" {{if eq . $chosen}}selected{{end}}>{{t .Name}}</option>
+        {{end}}
+        <option value="other" {{if eq $chosen "other"}}selected{{end}}>{{t "Another language"}}</option>
+    </select>
+    <div class="help-text">{{t "The language that you wrote the recipe in."}}</div>
+</div>
+{{end}}

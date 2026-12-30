@@ -39,9 +39,11 @@ type testWorker struct {
 	*Worker
 	jobs    *postgres.ExtractionRepository
 	recipes *recipes.Service
-	users   *accounts.Service
-	youtube *youtube.Source
-	llm     *llm.Client
+	// recipeRepo is where recipes stores everything.
+	recipeRepo *postgres.RecipeRepository
+	users      *accounts.Service
+	youtube    *youtube.Source
+	llm        *llm.Client
 }
 
 func newTestWorker(t *testing.T) (*testWorker, int) {
@@ -54,12 +56,14 @@ func newTestWorkerWithYouTubeKey(t *testing.T, youtubeAPIKey string) (*testWorke
 	testDB := testutil.GetTestDatabase(t)
 	userID := testDB.SeedUser(t, "worker", "worker@example.com", "hash", false)
 
+	recipeRepo := postgres.NewRecipeRepository(testDB.DB)
 	w := &testWorker{
-		jobs:    postgres.NewExtractionRepository(testDB.DB),
-		recipes: recipes.NewService(postgres.NewRecipeRepository(testDB.DB), imaging.NewProcessor(), time.Now),
-		youtube: youtube.NewSource(youtubeAPIKey),
-		llm:     llm.NewClient("unused"),
-		users:   accounts.NewService(accounts.ServiceDeps{Repo: postgres.NewAccountRepository(testDB.DB)}),
+		recipeRepo: recipeRepo,
+		jobs:       postgres.NewExtractionRepository(testDB.DB),
+		recipes:    recipes.NewService(recipeRepo, imaging.NewProcessor(), time.Now),
+		youtube:    youtube.NewSource(youtubeAPIKey),
+		llm:        llm.NewClient("unused"),
+		users:      accounts.NewService(accounts.ServiceDeps{Repo: postgres.NewAccountRepository(testDB.DB)}),
 	}
 	w.setMailClient(mail.NewLoggingMailClient())
 	return w, userID
@@ -75,7 +79,7 @@ func (w *testWorker) setMailClient(client mail.MailClient) {
 		Users:     w.users,
 		Notifier:  mail.NewExtractionNotifier(client, "http://localhost"),
 		Now:       time.Now,
-	}))
+	}), recipes.NewTranslationProcessor(w.recipeRepo, w.llm, time.Now))
 }
 
 // retryNow does what a user does who doesn't want to wait for the next attempt.

@@ -16,6 +16,8 @@ type Recipe struct {
 	CookTime       int
 	Calories       int
 	Source         string
+	// Language is empty unless it was chosen, see OriginalLanguage.
+	Language domain.Language
 	// AuthorID is 0 if the author's account was deleted.
 	AuthorID int
 	// ImageUpdatedAt is nil if the recipe has no image.

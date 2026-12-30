@@ -18,6 +18,9 @@
     <main class="main-content">
         <div class="page-header">
             <h1>{{t "Edit Recipe"}}</h1>
+            {{if .TranslationLanguage}}
+            <p>{{t "You are editing the translation: %s. It will no longer be updated automatically when the original changes." (t .TranslationLanguage.Name)}}</p>
+            {{end}}
         </div>
 
         <div class="card" style="max-width: 800px; margin: 0 auto;">
@@ -36,6 +39,7 @@
                     <div class="help-text">{{t "Optional. Describe what makes this recipe special."}}</div>
                 </div>
 
+                {{if not .TranslationLanguage}}
                 <div class="form-group">
                     <label for="image">{{t "Recipe Image"}}</label>
                     {{if .Recipe.ImageUpdatedAt}}
@@ -99,6 +103,7 @@
                 </div>
 
                 {{template "tag-input-form" dict "ID" "tags" "InitialTags" (joinTagNames .Recipe.Tags)}}
+                {{end}}
 
                 <div class="form-group">
                     <label for="ingredients">{{t "Ingredients *"}}</label>
@@ -112,11 +117,15 @@
                     <div class="help-text">{{t "Use numbered lists for steps. Link to other recipes with [[Recipe Name]]."}}</div>
                 </div>
 
+                {{if not .TranslationLanguage}}
                 <div class="form-group">
                     <label for="source">{{t "Source"}}</label>
                     <input type="text" id="source" name="source" value="{{.Recipe.Source}}" placeholder="{{t "e.g., Grandma's cookbook or https://example.com/recipe"}}">
                     <div class="help-text">{{t "Optional. Credit where this recipe came from."}}</div>
                 </div>
+
+                {{template "recipe-language-select" .Recipe.Language}}
+                {{end}}
 
             </form>
         </div>
@@ -130,7 +139,7 @@
                 </svg>
                 <span class="btn-text">{{t "Update"}}</span>
             </button>
-            <a href="/recipes/{{.Recipe.ID}}" class="btn" aria-label="{{t "Cancel"}}">
+            <a href="{{.BackURL}}" class="btn" aria-label="{{t "Cancel"}}">
                 <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <line x1="18" y1="6" x2="6" y2="18"/>
                     <line x1="6" y1="6" x2="18" y2="18"/>
@@ -156,7 +165,7 @@
                 minHeight: '300px',
                 placeholder: {{t "Write step-by-step instructions..."}}
             });
-            ImageCropper.init();
+            {{if not .TranslationLanguage}}ImageCropper.init();{{end}}
             FormValidation.init('#recipe-form');
         });
     </script>

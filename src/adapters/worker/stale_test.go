@@ -47,7 +47,7 @@ func TestRequeueStaleJobs_OnlyRequeuesInterruptedJobs(t *testing.T) {
 }
 
 func TestWorkerStop_ReturnsWhenContextEndsWhileJobIsRunning(t *testing.T) {
-	worker := New(Config{}, nil)
+	worker := New(Config{}, nil, nil)
 	worker.wg.Add(1)
 	defer worker.wg.Done()
 

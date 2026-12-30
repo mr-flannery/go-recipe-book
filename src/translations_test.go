@@ -36,6 +36,9 @@ func computedTexts() []string {
 		string(extraction.FeedbackTypeGood), string(extraction.FeedbackTypeMissingInfo),
 		string(extraction.FeedbackTypeInaccurate), string(extraction.FeedbackTypeOther),
 	}
+	for _, language := range domain.Languages {
+		texts = append(texts, language.Name())
+	}
 	for _, theme := range accounts.AvailableThemes {
 		texts = append(texts, theme.Name, theme.Description)
 	}

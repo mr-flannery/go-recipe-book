@@ -27,12 +27,12 @@ Business rules live in domain packages that know nothing about HTTP, Postgres or
 | Package in `src/` | Content |
 |---|---|
 | `domain` | What the domain packages share: `Actor`, `Clock` and the errors `ErrNotFound`, `ErrForbidden`, `ErrInvalid` |
-| `recipes` | Recipes, tags, comments, images, filters |
+| `recipes` | Recipes, tags, comments, images, filters, translations |
 | `accounts` | Users, sessions, registrations, passwords, API keys, preferences, data export |
 | `extraction` | Extraction jobs: states, retries, feedback, turning input into a recipe |
 | `adapters/postgres` | One repository per domain package |
 | `adapters/imaging`, `mail`, `llm`, `web`, `youtube` | Thumbnails, emails, OpenRouter, websites, videos |
-| `adapters/worker` | Polls for extraction jobs and runs them |
+| `adapters/worker` | Polls for extraction and translation jobs and runs them |
 | `adapters/fakes` | Fakes of the ports for tests |
 | `i18n` | Translations and the language of a request |
 | `handlers`, `auth`, `templates`, `middleware` | HTTP: parse the request, call a service, render the result |
@@ -84,7 +84,17 @@ The language of a request is the first of these: the one saved in the account, t
 
 `src/translations_test.go` finds all texts in the code and fails if a translation is missing, unused or has different placeholders. Texts that are computed, like statuses, are listed there.
 
-To add a language, add it to `domain.Languages`, `i18n.Translations`, the matcher in `i18n/request.go`, the options in `account-settings.gohtml` and `privacy-text.gohtml`.
+To add a language, add it to `domain.Languages`, `i18n.Translations`, the matcher in `i18n/request.go`, the options in `account-settings.gohtml`, `privacy-text.gohtml` and `typicalWords` in `recipes/language.go`.
+
+## Translated recipes
+
+Recipes are shown in the language of the request if there is a translation, or else in the original. `?lang=` chooses another language for a single recipe, without affecting the rest of the page. The recipe list uses translations as well, and the search looks at all of them.
+
+- **Original language.** Detected from typical words whenever it is needed, see `Recipe.OriginalLanguage`. `recipes.language` is only set if the author has chosen it, or if the LLM found out that the detection was wrong.
+- **Requests.** Every user can request a missing translation. That creates a row in `translation_jobs`, which `recipes.TranslationProcessor` turns into one in `recipe_translations`. The worker polls for jobs. A job is deleted when it succeeds, and has to be requested again after four failed attempts.
+- **Changes of the original.** A translation stores the fingerprint of the texts that it was made from. If it differs from that of the original, the translation is outdated. Saving changed texts requests a new translation.
+- **Changes of the translation.** The author can edit it. From then on, it is only marked as outdated and never replaced.
+- **Concurrency.** Editing the original or the translation replaces or deletes the job. A running translation only saves its result if its job is still the one that it claimed.
 
 ## Adding a use case
 

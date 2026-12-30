@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/mr-flannery/go-recipe-book/src/domain"
 )
 
 // ErrJobHasRecipe is returned when saving a second recipe for the same extraction job.
@@ -17,7 +19,7 @@ type Repository interface {
 
 	// InsertRecipe returns ErrJobHasRecipe if recipe.ExtractionJobID already has a recipe.
 	InsertRecipe(ctx context.Context, recipe Recipe) (int, error)
-	// UpdateRecipe stores the texts, numbers and UpdatedAt. In a transaction, it also keeps others
+	// UpdateRecipe stores the texts, numbers, Language and UpdatedAt. In a transaction, it also keeps others
 	// from updating the recipe until the transaction ends.
 	UpdateRecipe(ctx context.Context, recipe Recipe) error
 	// DeleteRecipe fails if the recipe still has comments.
@@ -32,6 +34,27 @@ type Repository interface {
 	GetRandomRecipeID(ctx context.Context) (int, error)
 	SearchRecipesByTitle(ctx context.Context, query string, limit int) ([]RecipeSearchResult, error)
 	SearchIngredients(ctx context.Context, query string, limit int) ([]string, error)
+
+	SetRecipeLanguage(ctx context.Context, recipeID int, language domain.Language) error
+	GetTranslations(ctx context.Context, recipeID int) ([]Translation, error)
+	GetEditedTranslationsByAuthor(ctx context.Context, authorID int) ([]Translation, error)
+	// SaveTranslation replaces an earlier translation into the same language.
+	SaveTranslation(ctx context.Context, translation Translation) error
+	// DeleteTranslation does nothing if there is no such translation.
+	DeleteTranslation(ctx context.Context, recipeID int, language domain.Language) error
+
+	GetTranslationJobs(ctx context.Context, recipeID int) ([]TranslationJob, error)
+	// SaveTranslationJob replaces an earlier job for the same recipe and language.
+	SaveTranslationJob(ctx context.Context, job TranslationJob) error
+	// ClaimTranslationJob marks the oldest job that is due as processing and counts the attempt.
+	// Jobs that have been processing since before staleBefore were interrupted and are due, too.
+	// It is one statement, so that no two workers get the same job.
+	ClaimTranslationJob(ctx context.Context, now, staleBefore time.Time) (TranslationJob, error)
+	// UpdateClaimedTranslationJob does nothing if the job was replaced or deleted since it was claimed.
+	UpdateClaimedTranslationJob(ctx context.Context, claimed, updated TranslationJob) error
+	// DeleteClaimedTranslationJob returns false if the job was replaced or deleted since it was claimed.
+	DeleteClaimedTranslationJob(ctx context.Context, claimed TranslationJob) (bool, error)
+	DeleteTranslationJob(ctx context.Context, recipeID int, language domain.Language) error
 
 	// The image lookups return domain.ErrNotFound for recipes without an image, too.
 	GetImageUpdatedAt(ctx context.Context, recipeID int) (time.Time, error)
@@ -78,6 +101,11 @@ type ImageProcessor interface {
 	// WithThumbnailGenerator calls use when no other thumbnail is being generated. Loading the
 	// original image in there keeps waiting requests from holding images in memory.
 	WithThumbnailGenerator(ctx context.Context, use func(generate ThumbnailGenerator) error) error
+}
+
+// Translator returns what the texts mean in the target language, and which language they were in.
+type Translator interface {
+	Translate(ctx context.Context, texts Texts, target domain.Language) (translated Texts, source domain.Language, err error)
 }
 
 type ThumbnailGenerator func(image []byte) ([]byte, error)

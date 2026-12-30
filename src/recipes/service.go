@@ -129,12 +129,17 @@ func (s *Service) Update(ctx context.Context, actor domain.Actor, recipeID int, 
 	if err != nil {
 		return err
 	}
+	previousTexts := recipe.Texts()
 	recipe = draft.ApplyTo(recipe)
 	recipe.UpdatedAt = s.now()
 
 	return s.repo.Atomically(ctx, func(tx Repository) error {
 		// Updating the recipe first locks it. Otherwise, concurrent updates could mix their tags.
 		if err := tx.UpdateRecipe(ctx, recipe); err != nil {
+			return err
+		}
+		textsChanged := recipe.Texts().Fingerprint() != previousTexts.Fingerprint()
+		if err := s.adaptTranslations(ctx, tx, recipe, textsChanged); err != nil {
 			return err
 		}
 		if err := tx.UnassignAllTags(ctx, recipe.ID); err != nil {
@@ -196,20 +201,27 @@ func (s *Service) GetByExtractionJob(ctx context.Context, jobID int) (Recipe, er
 }
 
 type View struct {
-	Recipe   Recipe
-	Comments []Comment
+	// Recipe has the texts of the translation if there is one.
+	Recipe      Recipe
+	Translation TranslationState
+	Comments    []Comment
 }
 
-// View returns the recipe with its tags, the actor's personal tags and the comments.
-func (s *Service) View(ctx context.Context, actor domain.Actor, recipeID int) (View, error) {
+// View returns the recipe with its tags, the actor's personal tags and the comments. It shows the
+// original if the recipe is not available in the language, or if the language is not supported.
+func (s *Service) View(ctx context.Context, actor domain.Actor, recipeID int, language domain.Language) (View, error) {
 	var view View
 	var recipeErr, commentsErr error
 	var tags []Tag
 	var userTags []UserTag
+	var translations []Translation
+	var jobs []TranslationJob
+	var translationErr error
 
 	var wg sync.WaitGroup
 	wg.Go(func() { view.Recipe, recipeErr = s.getRecipe(ctx, recipeID) })
 	wg.Go(func() { view.Comments, commentsErr = s.repo.GetComments(ctx, recipeID) })
+	wg.Go(func() { translations, jobs, translationErr = s.getTranslationsAndJobs(ctx, recipeID) })
 	wg.Go(func() { tags = s.getTagsOrNone(ctx, recipeID)[recipeID] })
 	wg.Go(func() { userTags = s.getUserTagsOrNone(ctx, actor, recipeID)[recipeID] })
 	wg.Wait()
@@ -219,6 +231,13 @@ func (s *Service) View(ctx context.Context, actor domain.Actor, recipeID int) (V
 	}
 	if commentsErr != nil {
 		return View{}, fmt.Errorf("failed to load comments: %w", commentsErr)
+	}
+	if translationErr != nil {
+		slog.ErrorContext(ctx, "Failed to load translations, showing the original", "recipe_id", recipeID, "error", translationErr)
+	}
+	view.Translation = newTranslationState(view.Recipe, translations, jobs, language)
+	if view.Translation.IsAvailable() {
+		view.Recipe = view.Recipe.withTexts(view.Translation.Translation.Texts)
 	}
 	view.Recipe.Tags = tags
 	view.Recipe.UserTags = userTags

@@ -15,8 +15,10 @@ type DataExport struct {
 	User        User
 	Preferences Preferences
 	Recipes     []recipes.Recipe
-	Comments    []recipes.Comment
-	UserTags    []recipes.UserTag
+	// Translations are only those that the user has edited.
+	Translations []recipes.Translation
+	Comments     []recipes.Comment
+	UserTags     []recipes.UserTag
 }
 
 // ExportData fails if anything can't be loaded, because users may delete their account
@@ -33,6 +35,9 @@ func (s *Service) ExportData(ctx context.Context, actor domain.Actor) (DataExpor
 	}
 	if export.Recipes, err = s.Recipes.GetByAuthor(ctx, user.ID); err != nil {
 		return DataExport{}, fmt.Errorf("failed to load recipes: %w", err)
+	}
+	if export.Translations, err = s.Recipes.GetEditedTranslationsByAuthor(ctx, user.ID); err != nil {
+		return DataExport{}, fmt.Errorf("failed to load translations: %w", err)
 	}
 	if export.Comments, err = s.Recipes.GetCommentsByAuthor(ctx, user.ID); err != nil {
 		return DataExport{}, fmt.Errorf("failed to load comments: %w", err)

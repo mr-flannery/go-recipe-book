@@ -96,6 +96,7 @@ type Contact struct {
 // RecipeData is implemented by recipes.Service.
 type RecipeData interface {
 	GetByAuthor(ctx context.Context, authorID int) ([]recipes.Recipe, error)
+	GetEditedTranslationsByAuthor(ctx context.Context, authorID int) ([]recipes.Translation, error)
 	GetCommentsByAuthor(ctx context.Context, userID int) ([]recipes.Comment, error)
 	GetAllUserTags(ctx context.Context, userID int) ([]recipes.UserTag, error)
 }

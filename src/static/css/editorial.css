@@ -366,7 +366,6 @@ a:hover { color: var(--ink); }
 
 .language-option:last-child {
     border-radius: 0 4px 4px 0;
-    margin-left: -1px;
 }
 
 .language-option:hover {
@@ -374,10 +373,37 @@ a:hover { color: var(--ink); }
     color: var(--ink);
 }
 
-.language-option[aria-pressed="true"] {
+.language-option[aria-pressed="true"],
+.language-option[aria-current="true"] {
     background: var(--ink);
     border-color: var(--ink);
     color: var(--paper);
+}
+
+a.language-option {
+    text-decoration: none;
+}
+
+.language-option + .language-option {
+    margin-left: -1px;
+}
+
+.recipe-language {
+    display: flex;
+    justify-content: center;
+    margin: 20px 0 10px;
+}
+
+.translation-status {
+    text-align: center;
+    font-size: 14px;
+    font-style: italic;
+    color: var(--muted);
+    margin-bottom: 20px;
+}
+
+.translation-status .btn {
+    margin-left: 10px;
 }
 
 /* Recipe cards grid */

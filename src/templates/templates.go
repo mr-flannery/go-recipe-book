@@ -46,6 +46,7 @@ var funcMap = template.FuncMap{
 	"imageURL":     imageURL,
 	"thumbnailURL": thumbnailURL,
 	"now":          time.Now,
+	"languages":    func() []domain.Language { return domain.Languages },
 	// These two are replaced for each language.
 	"t":    translator(domain.English),
 	"lang": func() domain.Language { return domain.English },

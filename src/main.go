@@ -91,7 +91,8 @@ func main() {
 	}
 	defer db.ClosePool()
 
-	recipeService := recipes.NewService(postgres.NewRecipeRepository(database), imaging.NewProcessor(), time.Now)
+	recipeRepository := postgres.NewRecipeRepository(database)
+	recipeService := recipes.NewService(recipeRepository, imaging.NewProcessor(), time.Now)
 	extractionRepository := postgres.NewExtractionRepository(database)
 	renderer := templates.NewRenderer(templates.Templates)
 
@@ -165,21 +166,22 @@ func main() {
 			}()
 
 			if config.Extraction.OpenRouterAPIKey != "" {
+				llmClient := llm.NewClient(config.Extraction.OpenRouterAPIKey)
 				extractionWorker := worker.New(worker.Config{Concurrency: 2, PollInterval: 5 * time.Second}, extraction.NewProcessor(extraction.ProcessorDeps{
 					Repo:      extractionRepository,
 					Recipes:   recipeService,
-					Extractor: llm.NewClient(config.Extraction.OpenRouterAPIKey),
+					Extractor: llmClient,
 					Websites:  web.NewFetcher(),
 					Videos:    youtube.NewSource(config.Extraction.YouTubeAPIKey),
 					Users:     accountService,
 					Notifier:  mail.NewExtractionNotifier(mailClient, utils.GetAppBaseURL()),
 					Now:       time.Now,
-				}))
+				}), recipes.NewTranslationProcessor(recipeRepository, llmClient, time.Now))
 				extractionWorker.Start()
 				runningWorker.Store(extractionWorker)
 				slog.Info("Extraction worker started")
 			} else {
-				slog.Warn("OPENROUTER_API_KEY not set, extraction worker disabled")
+				slog.Warn("OPENROUTER_API_KEY not set, recipes can neither be extracted nor translated")
 			}
 
 			readiness.SetReady(true)
@@ -427,6 +429,22 @@ func main() {
 	mux.Handle("GET /recipes/{id}",
 		userContext(
 			http.HandlerFunc(h.ViewRecipeHandler)))
+
+	mux.Handle("GET /recipes/{id}/translations/{language}",
+		userContext(
+			http.HandlerFunc(h.GetTranslationStatusHandler)))
+	mux.Handle("POST /recipes/{id}/translations/{language}",
+		userContext(
+			requireAuth(
+				http.HandlerFunc(h.RequestTranslationHandler))))
+	mux.Handle("GET /recipes/{id}/translations/{language}/update",
+		userContext(
+			requireAuth(
+				http.HandlerFunc(h.GetUpdateTranslationHandler))))
+	mux.Handle("POST /recipes/{id}/translations/{language}/update",
+		userContext(
+			requireAuth(
+				http.HandlerFunc(h.PostUpdateTranslationHandler))))
 
 	mux.Handle("GET /recipes/{id}/image",
 		userContext(

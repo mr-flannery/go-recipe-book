@@ -12,7 +12,11 @@ import (
 )
 
 // recipeData implements accounts.RecipeData.
-type recipeData struct{ recipesErr, commentsErr, tagsErr error }
+type recipeData struct{ recipesErr, translationsErr, commentsErr, tagsErr error }
+
+func (d recipeData) GetEditedTranslationsByAuthor(context.Context, int) ([]recipes.Translation, error) {
+	return []recipes.Translation{{RecipeID: 10, IsEdited: true}}, d.translationsErr
+}
 
 func (d recipeData) GetByAuthor(_ context.Context, authorID int) ([]recipes.Recipe, error) {
 	return []recipes.Recipe{{ID: 10, AuthorID: authorID}}, d.recipesErr
@@ -38,7 +42,7 @@ func TestService_ExportData_ContainsEverythingOfTheUser(t *testing.T) {
 	if export.User.ID != 1 || !export.ExportedAt.Equal(now) || export.Preferences != accounts.DefaultPreferences(1) {
 		t.Errorf("unexpected export: %+v", export)
 	}
-	if len(export.Recipes) != 1 || export.Recipes[0].AuthorID != 1 || len(export.Comments) != 1 || len(export.UserTags) != 1 {
+	if len(export.Recipes) != 1 || export.Recipes[0].AuthorID != 1 || len(export.Translations) != 1 || len(export.Comments) != 1 || len(export.UserTags) != 1 {
 		t.Errorf("unexpected contents: %+v", export)
 	}
 }
@@ -50,6 +54,7 @@ func TestService_ExportData_ReturnsErrorWhenSomethingCannotBeLoaded(t *testing.T
 	}{
 		"preferences":   {preferencesErr: errRepo},
 		"recipes":       {data: recipeData{recipesErr: errRepo}},
+		"translations":  {data: recipeData{translationsErr: errRepo}},
 		"comments":      {data: recipeData{commentsErr: errRepo}},
 		"personal tags": {data: recipeData{tagsErr: errRepo}},
 	}

@@ -68,12 +68,13 @@ func (h *Handler) GetAccountDeleteHandler(w http.ResponseWriter, r *http.Request
 }
 
 type UserDataExport struct {
-	ExportedAt  string               `json:"exported_at"`
-	Account     UserDataAccount      `json:"account"`
-	Preferences accounts.Preferences `json:"preferences"`
-	Recipes     []UserDataRecipe     `json:"recipes"`
-	Comments    []UserDataComment    `json:"comments"`
-	UserTags    []UserDataUserTag    `json:"user_tags"`
+	ExportedAt   string                `json:"exported_at"`
+	Account      UserDataAccount       `json:"account"`
+	Preferences  accounts.Preferences  `json:"preferences"`
+	Recipes      []UserDataRecipe      `json:"recipes"`
+	Translations []UserDataTranslation `json:"translations"`
+	Comments     []UserDataComment     `json:"comments"`
+	UserTags     []UserDataUserTag     `json:"user_tags"`
 }
 
 type UserDataAccount struct {
@@ -89,6 +90,7 @@ type UserDataRecipe struct {
 	Title        string   `json:"title"`
 	Description  string   `json:"description"`
 	Source       string   `json:"source"`
+	Language     string   `json:"language,omitempty"`
 	Ingredients  string   `json:"ingredients"`
 	Instructions string   `json:"instructions"`
 	PrepTime     int      `json:"prep_time_minutes"`
@@ -97,6 +99,16 @@ type UserDataRecipe struct {
 	Tags         []string `json:"tags"`
 	CreatedAt    string   `json:"created_at"`
 	UpdatedAt    string   `json:"updated_at"`
+}
+
+type UserDataTranslation struct {
+	RecipeID     int    `json:"recipe_id"`
+	Language     string `json:"language"`
+	Title        string `json:"title"`
+	Description  string `json:"description"`
+	Ingredients  string `json:"ingredients"`
+	Instructions string `json:"instructions"`
+	UpdatedAt    string `json:"updated_at"`
 }
 
 type UserDataComment struct {
@@ -120,14 +132,26 @@ func newUserDataExport(data accounts.DataExport) UserDataExport {
 			CreatedAt: data.User.CreatedAt.Format(time.RFC3339),
 			Language:  string(data.User.Language),
 		},
-		Preferences: data.Preferences,
-		Recipes:     []UserDataRecipe{},
-		Comments:    []UserDataComment{},
-		UserTags:    []UserDataUserTag{},
+		Preferences:  data.Preferences,
+		Recipes:      []UserDataRecipe{},
+		Translations: []UserDataTranslation{},
+		Comments:     []UserDataComment{},
+		UserTags:     []UserDataUserTag{},
 	}
 	if data.User.LastLogin != nil {
 		formatted := data.User.LastLogin.Format(time.RFC3339)
 		export.Account.LastLogin = &formatted
+	}
+	for _, translation := range data.Translations {
+		export.Translations = append(export.Translations, UserDataTranslation{
+			RecipeID:     translation.RecipeID,
+			Language:     string(translation.Language),
+			Title:        translation.Title,
+			Description:  translation.Description,
+			Ingredients:  translation.IngredientsMD,
+			Instructions: translation.InstructionsMD,
+			UpdatedAt:    translation.UpdatedAt.Format(time.RFC3339),
+		})
 	}
 	for _, recipe := range data.Recipes {
 		tags := make([]string, len(recipe.Tags))
@@ -139,6 +163,7 @@ func newUserDataExport(data accounts.DataExport) UserDataExport {
 			Title:        recipe.Title,
 			Description:  recipe.Description,
 			Source:       recipe.Source,
+			Language:     string(recipe.Language),
 			Ingredients:  recipe.IngredientsMD,
 			Instructions: recipe.InstructionsMD,
 			PrepTime:     recipe.PrepTime,

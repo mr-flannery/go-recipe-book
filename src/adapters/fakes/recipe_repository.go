@@ -9,43 +9,54 @@ import (
 )
 
 // RecipeRepository implements recipes.Repository. Methods without a function return
-// zero values, or domain.ErrNotFound for images and recipes of extraction jobs.
+// zero values, or domain.ErrNotFound for images, recipes of extraction jobs and the next translation job.
 type RecipeRepository struct {
-	InsertRecipeFunc             func(ctx context.Context, recipe recipes.Recipe) (int, error)
-	UpdateRecipeFunc             func(ctx context.Context, recipe recipes.Recipe) error
-	DeleteRecipeFunc             func(ctx context.Context, recipeID int) error
-	GetRecipeFunc                func(ctx context.Context, recipeID int) (recipes.Recipe, error)
-	GetRecipeByExtractionJobFunc func(ctx context.Context, jobID int) (recipes.Recipe, error)
-	GetRecipesByAuthorFunc       func(ctx context.Context, authorID int) ([]recipes.Recipe, error)
-	ListRecipesFunc              func(ctx context.Context, filter recipes.Filter) ([]recipes.RecipeListItem, error)
-	CountRecipesFunc             func(ctx context.Context, filter recipes.Filter) (int, error)
-	GetRandomRecipeIDFunc        func(ctx context.Context) (int, error)
-	SearchRecipesByTitleFunc     func(ctx context.Context, query string, limit int) ([]recipes.RecipeSearchResult, error)
-	SearchIngredientsFunc        func(ctx context.Context, query string, limit int) ([]string, error)
-	GetImageUpdatedAtFunc        func(ctx context.Context, recipeID int) (time.Time, error)
-	GetImageFunc                 func(ctx context.Context, recipeID int) (recipes.RecipeImage, error)
-	GetThumbnailFunc             func(ctx context.Context, recipeID int) (recipes.Thumbnail, error)
-	SetImageFunc                 func(ctx context.Context, recipeID int, image, thumbnail []byte, updatedAt time.Time) error
-	SetMissingThumbnailFunc      func(ctx context.Context, recipeID int, thumbnail []byte, imageUpdatedAt time.Time) error
-	GetOrCreateTagFunc           func(ctx context.Context, name string) (recipes.Tag, error)
-	SearchTagsFunc               func(ctx context.Context, query string, limit int) ([]recipes.Tag, error)
-	GetTagsFunc                  func(ctx context.Context, recipeIDs ...int) (map[int][]recipes.Tag, error)
-	AssignTagFunc                func(ctx context.Context, recipeID, tagID int) error
-	UnassignTagFunc              func(ctx context.Context, recipeID, tagID int) error
-	UnassignAllTagsFunc          func(ctx context.Context, recipeID int) error
-	GetOrCreateUserTagFunc       func(ctx context.Context, userID, recipeID int, name string) (recipes.UserTag, error)
-	SearchUserTagsFunc           func(ctx context.Context, userID int, query string, limit int) ([]string, error)
-	GetUserTagsFunc              func(ctx context.Context, userID int, recipeIDs ...int) (map[int][]recipes.UserTag, error)
-	GetAllUserTagsFunc           func(ctx context.Context, userID int) ([]recipes.UserTag, error)
-	DeleteUserTagFunc            func(ctx context.Context, userID, tagID int) error
-	GetCommentsFunc              func(ctx context.Context, recipeID int) ([]recipes.Comment, error)
-	GetCommentFunc               func(ctx context.Context, commentID int) (recipes.Comment, error)
-	GetCommentsByAuthorFunc      func(ctx context.Context, authorID int) ([]recipes.Comment, error)
-	InsertCommentFunc            func(ctx context.Context, comment recipes.Comment) (recipes.Comment, error)
-	UpdateCommentFunc            func(ctx context.Context, comment recipes.Comment) (recipes.Comment, error)
-	DeleteImageFunc              func(ctx context.Context, recipeID int) error
-	DeleteCommentFunc            func(ctx context.Context, commentID int) error
-	DeleteCommentsOnRecipeFunc   func(ctx context.Context, recipeID int) error
+	InsertRecipeFunc                  func(ctx context.Context, recipe recipes.Recipe) (int, error)
+	UpdateRecipeFunc                  func(ctx context.Context, recipe recipes.Recipe) error
+	DeleteRecipeFunc                  func(ctx context.Context, recipeID int) error
+	GetRecipeFunc                     func(ctx context.Context, recipeID int) (recipes.Recipe, error)
+	GetRecipeByExtractionJobFunc      func(ctx context.Context, jobID int) (recipes.Recipe, error)
+	GetRecipesByAuthorFunc            func(ctx context.Context, authorID int) ([]recipes.Recipe, error)
+	ListRecipesFunc                   func(ctx context.Context, filter recipes.Filter) ([]recipes.RecipeListItem, error)
+	CountRecipesFunc                  func(ctx context.Context, filter recipes.Filter) (int, error)
+	GetRandomRecipeIDFunc             func(ctx context.Context) (int, error)
+	SearchRecipesByTitleFunc          func(ctx context.Context, query string, limit int) ([]recipes.RecipeSearchResult, error)
+	SearchIngredientsFunc             func(ctx context.Context, query string, limit int) ([]string, error)
+	GetImageUpdatedAtFunc             func(ctx context.Context, recipeID int) (time.Time, error)
+	GetImageFunc                      func(ctx context.Context, recipeID int) (recipes.RecipeImage, error)
+	GetThumbnailFunc                  func(ctx context.Context, recipeID int) (recipes.Thumbnail, error)
+	SetImageFunc                      func(ctx context.Context, recipeID int, image, thumbnail []byte, updatedAt time.Time) error
+	SetMissingThumbnailFunc           func(ctx context.Context, recipeID int, thumbnail []byte, imageUpdatedAt time.Time) error
+	GetOrCreateTagFunc                func(ctx context.Context, name string) (recipes.Tag, error)
+	SearchTagsFunc                    func(ctx context.Context, query string, limit int) ([]recipes.Tag, error)
+	GetTagsFunc                       func(ctx context.Context, recipeIDs ...int) (map[int][]recipes.Tag, error)
+	AssignTagFunc                     func(ctx context.Context, recipeID, tagID int) error
+	UnassignTagFunc                   func(ctx context.Context, recipeID, tagID int) error
+	UnassignAllTagsFunc               func(ctx context.Context, recipeID int) error
+	GetOrCreateUserTagFunc            func(ctx context.Context, userID, recipeID int, name string) (recipes.UserTag, error)
+	SearchUserTagsFunc                func(ctx context.Context, userID int, query string, limit int) ([]string, error)
+	GetUserTagsFunc                   func(ctx context.Context, userID int, recipeIDs ...int) (map[int][]recipes.UserTag, error)
+	GetAllUserTagsFunc                func(ctx context.Context, userID int) ([]recipes.UserTag, error)
+	DeleteUserTagFunc                 func(ctx context.Context, userID, tagID int) error
+	GetCommentsFunc                   func(ctx context.Context, recipeID int) ([]recipes.Comment, error)
+	GetCommentFunc                    func(ctx context.Context, commentID int) (recipes.Comment, error)
+	GetCommentsByAuthorFunc           func(ctx context.Context, authorID int) ([]recipes.Comment, error)
+	InsertCommentFunc                 func(ctx context.Context, comment recipes.Comment) (recipes.Comment, error)
+	UpdateCommentFunc                 func(ctx context.Context, comment recipes.Comment) (recipes.Comment, error)
+	DeleteImageFunc                   func(ctx context.Context, recipeID int) error
+	DeleteCommentFunc                 func(ctx context.Context, commentID int) error
+	DeleteCommentsOnRecipeFunc        func(ctx context.Context, recipeID int) error
+	SetRecipeLanguageFunc             func(ctx context.Context, recipeID int, language domain.Language) error
+	GetTranslationsFunc               func(ctx context.Context, recipeID int) ([]recipes.Translation, error)
+	GetEditedTranslationsByAuthorFunc func(ctx context.Context, authorID int) ([]recipes.Translation, error)
+	SaveTranslationFunc               func(ctx context.Context, translation recipes.Translation) error
+	DeleteTranslationFunc             func(ctx context.Context, recipeID int, language domain.Language) error
+	GetTranslationJobsFunc            func(ctx context.Context, recipeID int) ([]recipes.TranslationJob, error)
+	SaveTranslationJobFunc            func(ctx context.Context, job recipes.TranslationJob) error
+	ClaimTranslationJobFunc           func(ctx context.Context, now, staleBefore time.Time) (recipes.TranslationJob, error)
+	UpdateClaimedTranslationJobFunc   func(ctx context.Context, claimed, updated recipes.TranslationJob) error
+	DeleteClaimedTranslationJobFunc   func(ctx context.Context, claimed recipes.TranslationJob) (bool, error)
+	DeleteTranslationJobFunc          func(ctx context.Context, recipeID int, language domain.Language) error
 }
 
 // Atomically can't undo anything, so tests of rollbacks need a database.
@@ -294,6 +305,83 @@ func (f *RecipeRepository) DeleteCommentsOnRecipe(ctx context.Context, recipeID 
 func (f *RecipeRepository) DeleteImage(ctx context.Context, recipeID int) error {
 	if f.DeleteImageFunc != nil {
 		return f.DeleteImageFunc(ctx, recipeID)
+	}
+	return nil
+}
+
+func (f *RecipeRepository) SetRecipeLanguage(ctx context.Context, recipeID int, language domain.Language) error {
+	if f.SetRecipeLanguageFunc != nil {
+		return f.SetRecipeLanguageFunc(ctx, recipeID, language)
+	}
+	return nil
+}
+
+func (f *RecipeRepository) GetTranslations(ctx context.Context, recipeID int) ([]recipes.Translation, error) {
+	if f.GetTranslationsFunc != nil {
+		return f.GetTranslationsFunc(ctx, recipeID)
+	}
+	return nil, nil
+}
+
+func (f *RecipeRepository) GetEditedTranslationsByAuthor(ctx context.Context, authorID int) ([]recipes.Translation, error) {
+	if f.GetEditedTranslationsByAuthorFunc != nil {
+		return f.GetEditedTranslationsByAuthorFunc(ctx, authorID)
+	}
+	return nil, nil
+}
+
+func (f *RecipeRepository) SaveTranslation(ctx context.Context, translation recipes.Translation) error {
+	if f.SaveTranslationFunc != nil {
+		return f.SaveTranslationFunc(ctx, translation)
+	}
+	return nil
+}
+
+func (f *RecipeRepository) DeleteTranslation(ctx context.Context, recipeID int, language domain.Language) error {
+	if f.DeleteTranslationFunc != nil {
+		return f.DeleteTranslationFunc(ctx, recipeID, language)
+	}
+	return nil
+}
+
+func (f *RecipeRepository) GetTranslationJobs(ctx context.Context, recipeID int) ([]recipes.TranslationJob, error) {
+	if f.GetTranslationJobsFunc != nil {
+		return f.GetTranslationJobsFunc(ctx, recipeID)
+	}
+	return nil, nil
+}
+
+func (f *RecipeRepository) SaveTranslationJob(ctx context.Context, job recipes.TranslationJob) error {
+	if f.SaveTranslationJobFunc != nil {
+		return f.SaveTranslationJobFunc(ctx, job)
+	}
+	return nil
+}
+
+func (f *RecipeRepository) ClaimTranslationJob(ctx context.Context, now, staleBefore time.Time) (recipes.TranslationJob, error) {
+	if f.ClaimTranslationJobFunc != nil {
+		return f.ClaimTranslationJobFunc(ctx, now, staleBefore)
+	}
+	return recipes.TranslationJob{}, domain.ErrNotFound
+}
+
+func (f *RecipeRepository) UpdateClaimedTranslationJob(ctx context.Context, claimed, updated recipes.TranslationJob) error {
+	if f.UpdateClaimedTranslationJobFunc != nil {
+		return f.UpdateClaimedTranslationJobFunc(ctx, claimed, updated)
+	}
+	return nil
+}
+
+func (f *RecipeRepository) DeleteClaimedTranslationJob(ctx context.Context, claimed recipes.TranslationJob) (bool, error) {
+	if f.DeleteClaimedTranslationJobFunc != nil {
+		return f.DeleteClaimedTranslationJobFunc(ctx, claimed)
+	}
+	return true, nil
+}
+
+func (f *RecipeRepository) DeleteTranslationJob(ctx context.Context, recipeID int, language domain.Language) error {
+	if f.DeleteTranslationJobFunc != nil {
+		return f.DeleteTranslationJobFunc(ctx, recipeID, language)
 	}
 	return nil
 }
