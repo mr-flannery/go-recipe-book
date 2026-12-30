@@ -15,6 +15,10 @@
             {{else}}
                 <a href="/login" class="nav-link">{{t "Login"}}</a>
             {{end}}
+            <form class="language-switcher" method="POST" action="/language">
+                <button type="submit" name="language" value="de" lang="de" class="nav-link" aria-label="Deutsch" title="Deutsch"{{if eq lang "de"}} aria-current="true"{{end}}>DE</button>
+                <button type="submit" name="language" value="en" lang="en" class="nav-link" aria-label="English" title="English"{{if eq lang "en"}} aria-current="true"{{end}}>EN</button>
+            </form>
         </div>
     </div>
 </nav>

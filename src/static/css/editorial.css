@@ -114,6 +114,29 @@ a:hover { color: var(--ink); }
     border-bottom-color: var(--accent);
 }
 
+.language-switcher {
+    display: flex;
+    gap: 10px;
+}
+
+.language-switcher .nav-link {
+    line-height: inherit;
+    background: none;
+    border-width: 0 0 1px;
+    border-radius: 0;
+    cursor: pointer;
+    color: var(--muted);
+}
+
+.language-switcher .nav-link:hover {
+    color: var(--accent);
+}
+
+.language-switcher .nav-link[aria-current] {
+    color: var(--ink);
+    border-bottom-color: var(--ink);
+}
+
 .user-greeting {
     font-family: 'Cormorant Garamond', serif;
     font-style: italic;
@@ -2344,32 +2367,4 @@ a.wikilink:hover {
 @keyframes btn-busy {
     from { opacity: 0.7; }
     to { opacity: 0.3; }
-}
-
-.language-switcher {
-    display: flex;
-    justify-content: center;
-    gap: 15px;
-}
-
-.language-switcher .btn-link {
-    padding: 0;
-    border: none;
-    background: none;
-    cursor: pointer;
-    font-family: 'Montserrat', sans-serif;
-    font-size: 9px;
-    letter-spacing: 2px;
-    text-transform: uppercase;
-    color: var(--muted);
-}
-
-.language-switcher .btn-link:hover {
-    color: var(--accent);
-}
-
-.language-switcher .btn-link[aria-current] {
-    color: var(--ink);
-    text-decoration: underline;
-    text-underline-offset: 4px;
 }
