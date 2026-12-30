@@ -38,9 +38,12 @@ func (s *Service) CreateAPIKey(ctx context.Context, actor domain.Actor, name str
 		return RevealedAPIKey{}, domain.Invalid("API key name must be 100 characters or less.")
 	}
 
-	key := apiKeyStart + newSecret()
+	return s.storeAPIKey(ctx, actor.UserID, name, apiKeyStart+newSecret())
+}
+
+func (s *Service) storeAPIKey(ctx context.Context, userID int, name, key string) (RevealedAPIKey, error) {
 	apiKey := APIKey{
-		UserID:    actor.UserID,
+		UserID:    userID,
 		Name:      name,
 		KeyHash:   hashSecret(key),
 		KeyPrefix: key[:apiKeyPrefixLength],

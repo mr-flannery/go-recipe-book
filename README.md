@@ -69,6 +69,18 @@ Variables are maintained in the Railway dashboard:
 - `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`
 - `RAILWAY_DEPLOYMENT_DRAINING_SECONDS`: must be higher than the shutdown timeout in `src/main.go`.
 
+### Tester account
+
+Staging and pull request environments have an account named `tester`, without admin rights, for automated testing. The app creates it at startup from these variables:
+- `TESTER_PASSWORD`: must meet the password rules.
+- `TESTER_API_KEY`: must start with `rb_` and have at least 40 characters. Requests send it as `Authorization: Bearer <key>`.
+
+Set them only in the `staging` environment, and don't seal them. New pull request environments then get copies, provided that staging is their base environment. The values must be random, because the deployments are public.
+
+The app ignores the variables unless the environment is named `staging` or ends in `-pr-<number>`. It also doesn't create the account if the database has users other than the admin, because it could then be the production database. Changed values have no effect while the account exists. Delete it and restart the app to use them.
+
+These environments must never get production's secrets. Use separate ones, for example an `OPENROUTER_API_KEY` with a low credit limit. Without that key, recipes can neither be extracted nor translated there.
+
 ### Pull request environments
 
 If PR environments are enabled in the Railway project settings, each pull request gets a temporary environment, which Railway deletes when the pull request is merged or closed.

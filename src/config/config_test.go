@@ -193,6 +193,28 @@ server:
 	}
 }
 
+func TestAllowsTester_ReturnsTrueOnlyInStagingAndPullRequestEnvironments(t *testing.T) {
+	for railwayName, want := range map[string]bool{
+		"staging":              true,
+		"go-recipe-book-pr-53": true,
+		"production":           false,
+		"prod":                 false,
+		"production-copy":      false,
+		"staging-production":   false,
+		"go-recipe-book-pr-":   false,
+		"":                     false,
+	} {
+		t.Run(railwayName, func(t *testing.T) {
+			t.Setenv("RAILWAY_ENVIRONMENT_NAME", railwayName)
+			var cfg Config
+			applyEnvOverrides(&cfg)
+			if got := cfg.AllowsTester(); got != want {
+				t.Errorf("AllowsTester() = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 func TestSendsRealEmails_ReturnsTrueOnlyWhenRailwayEnvironmentIsProduction(t *testing.T) {
 	tests := []struct {
 		name        string
