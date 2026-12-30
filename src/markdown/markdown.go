@@ -89,7 +89,7 @@ func Render(source string) (string, error) {
 	return policy.SanitizeReader(&buf).String(), nil
 }
 
-var ingredientRegex = regexp.MustCompile(`@ingredient\{([^|]+)\|([^}]+)\}`)
+var ingredientRegex = regexp.MustCompile(`@ingredient\{([^|{}\n]+)\|([^}\n]+)\}`)
 
 func processIngredients(source string) string {
 	return ingredientRegex.ReplaceAllStringFunc(source, func(match string) string {

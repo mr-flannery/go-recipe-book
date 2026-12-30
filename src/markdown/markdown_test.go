@@ -236,6 +236,21 @@ func TestProcessIngredients_HandlesEdgeCases(t *testing.T) {
 			want:  "@ingredient{flour}",
 		},
 		{
+			name:  "incomplete syntax before a valid ingredient",
+			input: "- @ingredient{peter]enis}\n- @ingredient{Mehl|250 g}",
+			want:  "- @ingredient{peter]enis}\n- <span class=\"ingredient\" data-name=\"Mehl\">250 g Mehl</span>",
+		},
+		{
+			name:  "incomplete syntax before a valid ingredient on the same line",
+			input: "@ingredient{salt} and @ingredient{flour|2 cups}",
+			want:  `@ingredient{salt} and <span class="ingredient" data-name="flour">2 cups flour</span>`,
+		},
+		{
+			name:  "no closing brace before a valid ingredient",
+			input: "@ingredient{salt|1 tsp\n@ingredient{flour|2 cups}",
+			want:  "@ingredient{salt|1 tsp\n<span class=\"ingredient\" data-name=\"flour\">2 cups flour</span>",
+		},
+		{
 			name:  "valid syntax",
 			input: "@ingredient{flour|2 cups}",
 			want:  `<span class="ingredient" data-name="flour">2 cups flour</span>`,
