@@ -1,6 +1,7 @@
 package mocks
 
 import (
+	"context"
 	"io"
 	"net/http"
 )
@@ -12,20 +13,20 @@ type MockRenderer struct {
 	RenderErrorFunc    func(w http.ResponseWriter, r *http.Request, statusCode int, message string)
 }
 
-func (m *MockRenderer) Render(w io.Writer, name string, data any) error {
+func (m *MockRenderer) Render(_ context.Context, w io.Writer, name string, data any) error {
 	if m.RenderFunc != nil {
 		return m.RenderFunc(w, name, data)
 	}
 	return nil
 }
 
-func (m *MockRenderer) RenderPage(w http.ResponseWriter, name string, data any) {
+func (m *MockRenderer) RenderPage(w http.ResponseWriter, _ *http.Request, name string, data any) {
 	if m.RenderPageFunc != nil {
 		m.RenderPageFunc(w, name, data)
 	}
 }
 
-func (m *MockRenderer) RenderFragment(w http.ResponseWriter, name string, data any) {
+func (m *MockRenderer) RenderFragment(w http.ResponseWriter, _ *http.Request, name string, data any) {
 	if m.RenderFragmentFunc != nil {
 		m.RenderFragmentFunc(w, name, data)
 	}

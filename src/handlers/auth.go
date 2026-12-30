@@ -9,6 +9,7 @@ import (
 	"github.com/mr-flannery/go-recipe-book/src/accounts"
 	"github.com/mr-flannery/go-recipe-book/src/auth"
 	"github.com/mr-flannery/go-recipe-book/src/domain"
+	"github.com/mr-flannery/go-recipe-book/src/i18n"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
 	"github.com/mr-flannery/go-recipe-book/src/utils"
 )
@@ -25,7 +26,7 @@ func (h *Handler) GetLoginHandler(w http.ResponseWriter, r *http.Request) {
 		RedirectURL: redirectURL,
 		UserInfo:    auth.GetUserInfoFromContext(r.Context()),
 	}
-	h.Renderer.RenderPage(w, "login.gohtml", data)
+	h.Renderer.RenderPage(w, r, "login.gohtml", data)
 }
 
 func (h *Handler) PostLoginHandler(w http.ResponseWriter, r *http.Request) {
@@ -40,9 +41,9 @@ func (h *Handler) PostLoginHandler(w http.ResponseWriter, r *http.Request) {
 		UserAgent: r.UserAgent(),
 	})
 	if errors.Is(err, accounts.ErrInvalidCredentials) {
-		h.Renderer.RenderPage(w, "login.gohtml", LoginData{
+		h.Renderer.RenderPage(w, r, "login.gohtml", LoginData{
 			RedirectURL: redirectURL,
-			Error:       err.Error(),
+			Error:       i18n.T(ctx, err.Error()),
 			UserInfo:    auth.GetUserInfoFromContext(ctx),
 		})
 		return
@@ -88,7 +89,7 @@ func (h *Handler) GetRegisterHandler(w http.ResponseWriter, r *http.Request) {
 	data := RegisterData{
 		UserInfo: auth.GetUserInfoFromContext(r.Context()),
 	}
-	h.Renderer.RenderPage(w, "register.gohtml", data)
+	h.Renderer.RenderPage(w, r, "register.gohtml", data)
 }
 
 var registrationMessages = errorMessages{
@@ -110,14 +111,14 @@ func (h *Handler) PostRegisterHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if password != confirmPassword {
-		data.Error = "Passwords do not match"
-		h.Renderer.RenderPage(w, "register.gohtml", data)
+		data.Error = i18n.T(ctx, "Passwords do not match")
+		h.Renderer.RenderPage(w, r, "register.gohtml", data)
 		return
 	}
 
-	if err := h.Accounts.Register(ctx, username, email, password); err != nil {
+	if err := h.Accounts.Register(ctx, username, email, password, i18n.FromContext(ctx)); err != nil {
 		_, data.Error = registrationMessages.resolve(ctx, err)
-		h.Renderer.RenderPage(w, "register.gohtml", data)
+		h.Renderer.RenderPage(w, r, "register.gohtml", data)
 		return
 	}
 
@@ -127,8 +128,8 @@ func (h *Handler) PostRegisterHandler(w http.ResponseWriter, r *http.Request) {
 		"registration.username": username,
 	})
 
-	data.Success = "Registration request submitted successfully! An administrator will review your request and you will receive an email when it's approved."
-	h.Renderer.RenderPage(w, "register.gohtml", data)
+	data.Success = i18n.T(ctx, "Registration request submitted successfully! An administrator will review your request and you will receive an email when it's approved.")
+	h.Renderer.RenderPage(w, r, "register.gohtml", data)
 }
 
 type AdminIndexData struct {
@@ -139,7 +140,7 @@ func (h *Handler) GetAdminIndexHandler(w http.ResponseWriter, r *http.Request) {
 	data := AdminIndexData{
 		UserInfo: auth.GetUserInfoFromContext(r.Context()),
 	}
-	h.Renderer.RenderPage(w, "admin-index.gohtml", data)
+	h.Renderer.RenderPage(w, r, "admin-index.gohtml", data)
 }
 
 type RegistrationsData struct {
@@ -151,8 +152,9 @@ type RegistrationsData struct {
 }
 
 const (
-	registrationsPageSize = 20
-	adminsOnlyMessage     = "Only administrators can do this."
+	registrationsPageSize       = 20
+	registrationNotFoundMessage = "Registration request not found."
+	adminsOnlyMessage           = "Only administrators can do this."
 )
 
 func (h *Handler) GetRegistrationsHandler(w http.ResponseWriter, r *http.Request) {
@@ -171,7 +173,7 @@ func (h *Handler) GetRegistrationsHandler(w http.ResponseWriter, r *http.Request
 		"total_count":  registrations.Total,
 	})
 
-	h.Renderer.RenderPage(w, "registrations.gohtml", RegistrationsData{
+	h.Renderer.RenderPage(w, r, "registrations.gohtml", RegistrationsData{
 		Registrations:  registrations.Requests,
 		Success:        r.URL.Query().Get("success"),
 		UserInfo:       auth.GetUserInfoFromContext(ctx),
@@ -181,34 +183,31 @@ func (h *Handler) GetRegistrationsHandler(w http.ResponseWriter, r *http.Request
 
 func (h *Handler) ApproveRegistrationHandler(w http.ResponseWriter, r *http.Request) {
 	h.reviewRegistration(w, r, h.Accounts.Approve, "admin.registration.approve",
-		"Failed to approve registration. Please try again.", "Registration approved successfully")
+		errorMessages{failed: "Failed to approve registration. Please try again."}, i18n.T(r.Context(), "Registration approved successfully"))
 }
 
 func (h *Handler) DenyRegistrationHandler(w http.ResponseWriter, r *http.Request) {
 	h.reviewRegistration(w, r, h.Accounts.Reject, "admin.registration.deny",
-		"Failed to deny registration. Please try again.", "Registration denied successfully")
+		errorMessages{failed: "Failed to deny registration. Please try again."}, i18n.T(r.Context(), "Registration denied successfully"))
 }
 
 type reviewFunc func(ctx context.Context, actor domain.Actor, requestID int) (accounts.RegistrationRequest, error)
 
-func (h *Handler) reviewRegistration(w http.ResponseWriter, r *http.Request, review reviewFunc, action, failureMessage, successMessage string) {
+func (h *Handler) reviewRegistration(w http.ResponseWriter, r *http.Request, review reviewFunc, action string, messages errorMessages, successMessage string) {
 	ctx := r.Context()
 	registrationID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
-		h.Renderer.RenderError(w, r, http.StatusBadRequest, "Invalid registration ID.")
+		h.Renderer.RenderError(w, r, http.StatusBadRequest, i18n.T(r.Context(), "Invalid registration ID."))
 		return
 	}
-	if h.rejectAnonymous(w, r, "perform this action") {
+	if h.rejectAnonymous(w, r) {
 		return
 	}
 
 	request, err := review(ctx, auth.ActorFromContext(ctx), registrationID)
 	if err != nil {
-		h.renderErrorPage(w, r, err, errorMessages{
-			notFound:  "Registration request not found.",
-			forbidden: adminsOnlyMessage,
-			failed:    failureMessage,
-		})
+		messages.notFound, messages.forbidden = registrationNotFoundMessage, adminsOnlyMessage
+		h.renderErrorPage(w, r, err, messages)
 		return
 	}
 
@@ -246,7 +245,7 @@ func (h *Handler) GetUsersHandler(w http.ResponseWriter, r *http.Request) {
 		Success:  r.URL.Query().Get("success"),
 		UserInfo: auth.GetUserInfoFromContext(ctx),
 	}
-	h.Renderer.RenderPage(w, "users.gohtml", data)
+	h.Renderer.RenderPage(w, r, "users.gohtml", data)
 }
 
 func (h *Handler) DeleteUserHandler(w http.ResponseWriter, r *http.Request) {
@@ -271,7 +270,7 @@ func (h *Handler) DeleteUserHandler(w http.ResponseWriter, r *http.Request) {
 	})
 
 	w.WriteHeader(http.StatusOK)
-	w.Write([]byte("User deleted successfully"))
+	w.Write([]byte(i18n.T(ctx, "User deleted successfully")))
 }
 
 type ForgotPasswordData struct {
@@ -285,7 +284,7 @@ func (h *Handler) GetForgotPasswordHandler(w http.ResponseWriter, r *http.Reques
 	data := ForgotPasswordData{
 		UserInfo: auth.GetUserInfoFromContext(r.Context()),
 	}
-	h.Renderer.RenderPage(w, "forgot-password.gohtml", data)
+	h.Renderer.RenderPage(w, r, "forgot-password.gohtml", data)
 }
 
 func (h *Handler) PostForgotPasswordHandler(w http.ResponseWriter, r *http.Request) {
@@ -307,9 +306,9 @@ func (h *Handler) PostForgotPasswordHandler(w http.ResponseWriter, r *http.Reque
 // ForgotPasswordSentHandler renders the one response used for existing, unknown and
 // rate-limited addresses alike, so that it does not reveal whether an account exists.
 func (h *Handler) ForgotPasswordSentHandler(w http.ResponseWriter, r *http.Request) {
-	h.Renderer.RenderPage(w, "forgot-password.gohtml", ForgotPasswordData{
+	h.Renderer.RenderPage(w, r, "forgot-password.gohtml", ForgotPasswordData{
 		Email:    r.FormValue("email"),
-		Success:  "If an account exists with that email, you will receive a password reset link shortly.",
+		Success:  i18n.T(r.Context(), "If an account exists with that email, you will receive a password reset link shortly."),
 		UserInfo: auth.GetUserInfoFromContext(r.Context()),
 	})
 }
@@ -339,7 +338,7 @@ func (h *Handler) GetResetPasswordHandler(w http.ResponseWriter, r *http.Request
 		data.InvalidToken = true
 	}
 
-	h.Renderer.RenderPage(w, "reset-password.gohtml", data)
+	h.Renderer.RenderPage(w, r, "reset-password.gohtml", data)
 }
 
 func (h *Handler) PostResetPasswordHandler(w http.ResponseWriter, r *http.Request) {
@@ -356,13 +355,13 @@ func (h *Handler) PostResetPasswordHandler(w http.ResponseWriter, r *http.Reques
 
 	if token == "" {
 		data.InvalidToken = true
-		h.Renderer.RenderPage(w, "reset-password.gohtml", data)
+		h.Renderer.RenderPage(w, r, "reset-password.gohtml", data)
 		return
 	}
 
 	if password != confirmPassword {
-		data.Error = "Passwords do not match"
-		h.Renderer.RenderPage(w, "reset-password.gohtml", data)
+		data.Error = i18n.T(ctx, "Passwords do not match")
+		h.Renderer.RenderPage(w, r, "reset-password.gohtml", data)
 		return
 	}
 
@@ -374,12 +373,12 @@ func (h *Handler) PostResetPasswordHandler(w http.ResponseWriter, r *http.Reques
 			"password_reset.reason":    "invalid_token",
 		})
 		data.InvalidToken = true
-		h.Renderer.RenderPage(w, "reset-password.gohtml", data)
+		h.Renderer.RenderPage(w, r, "reset-password.gohtml", data)
 		return
 	}
 	if err != nil {
 		_, data.Error = errorMessages{failed: "An error occurred while resetting your password. Please try again."}.resolve(ctx, err)
-		h.Renderer.RenderPage(w, "reset-password.gohtml", data)
+		h.Renderer.RenderPage(w, r, "reset-password.gohtml", data)
 		return
 	}
 
@@ -389,6 +388,6 @@ func (h *Handler) PostResetPasswordHandler(w http.ResponseWriter, r *http.Reques
 		"password_reset.succeeded": true,
 	})
 
-	data.Success = "Your password has been reset successfully. You can now sign in with your new password."
-	h.Renderer.RenderPage(w, "reset-password.gohtml", data)
+	data.Success = i18n.T(ctx, "Your password has been reset successfully. You can now sign in with your new password.")
+	h.Renderer.RenderPage(w, r, "reset-password.gohtml", data)
 }

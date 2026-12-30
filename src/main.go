@@ -27,6 +27,7 @@ import (
 	"github.com/mr-flannery/go-recipe-book/src/db"
 	"github.com/mr-flannery/go-recipe-book/src/extraction"
 	"github.com/mr-flannery/go-recipe-book/src/handlers"
+	"github.com/mr-flannery/go-recipe-book/src/i18n"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
 	"github.com/mr-flannery/go-recipe-book/src/middleware"
 	"github.com/mr-flannery/go-recipe-book/src/recipes"
@@ -291,6 +292,10 @@ func main() {
 		userContext(
 			requireAuth(
 				http.HandlerFunc(h.SetThemeHandler))))
+	mux.Handle("POST /account/language",
+		userContext(
+			requireAuth(
+				http.HandlerFunc(h.SetLanguageHandler))))
 	mux.Handle("GET /account/jobs",
 		userContext(
 			requireAuth(
@@ -332,7 +337,7 @@ func main() {
 	requireAdminAuth := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !auth.IsUserAdmin(r.Context()) {
-				renderer.RenderError(w, r, http.StatusNotFound, "Page not found.")
+				renderer.RenderError(w, r, http.StatusNotFound, i18n.T(r.Context(), "Page not found."))
 				return
 			}
 
@@ -480,7 +485,7 @@ func main() {
 	slog.Info("Ready to serve!")
 
 	blockCrossOrigin := middleware.BlockCrossOrigin(renderer)
-	handler := otelhttp.NewHandler(middleware.WideEventMiddleware(middleware.SecurityHeaders(middleware.Gzip(readiness.Gate(blockCrossOrigin(mux))))), "recipe-book")
+	handler := otelhttp.NewHandler(middleware.WideEventMiddleware(middleware.SecurityHeaders(middleware.Gzip(readiness.Gate(i18n.Middleware(blockCrossOrigin(mux)))))), "recipe-book")
 	server := &http.Server{
 		Addr:    addr,
 		Handler: handler,

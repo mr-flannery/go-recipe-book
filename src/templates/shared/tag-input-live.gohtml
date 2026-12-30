@@ -11,19 +11,19 @@
         <span class="tag {{$.TagClass}}">
             {{.Name}}
             {{if $.CanEdit}}
-            <button class="tag-remove" data-tag-id="{{.ID}}" title="Remove tag">&times;</button>
+            <button class="tag-remove" data-tag-id="{{.ID}}" title="{{t "Remove tag"}}">&times;</button>
             {{end}}
         </span>
         {{end}}
         {{if .CanEdit}}
-        <button type="button" id="{{.ID}}-add-btn" class="tag-add-btn" title="Add tag">+</button>
+        <button type="button" id="{{.ID}}-add-btn" class="tag-add-btn" title="{{t "Add tag"}}">+</button>
         <div id="{{.ID}}-input-container" class="tag-input-container tag-input-hidden">
             <input type="text" id="{{.ID}}-input" class="tag-input" placeholder="{{.Placeholder}}">
             <div id="{{.ID}}-suggestions" class="tag-suggestions"></div>
         </div>
         {{end}}
         {{if and (not .Tags) (not .CanEdit)}}
-        <span style="color: #999; font-style: italic;">No tags</span>
+        <span style="color: #999; font-style: italic;">{{t "No tags"}}</span>
         {{end}}
     </div>
 </div>
@@ -50,11 +50,11 @@
                 if (data.success) {
                     location.reload();
                 } else {
-                    alert(data.error || 'Failed to remove tag');
+                    alert(data.error || {{t "Failed to remove tag"}});
                 }
             })
             .catch(function() {
-                alert('Error removing tag');
+                alert({{t "Error removing tag"}});
             });
         });
     });

@@ -8,6 +8,7 @@ import (
 
 	"github.com/mr-flannery/go-recipe-book/src/accounts"
 	"github.com/mr-flannery/go-recipe-book/src/domain"
+	"github.com/mr-flannery/go-recipe-book/src/i18n"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -25,6 +26,9 @@ type UserInfo struct {
 	Theme      string
 	PageSize   int
 	ViewMode   string
+	// Language is empty for visitors and users who haven't chosen one. Use i18n.FromContext for
+	// the language of a request.
+	Language domain.Language
 }
 
 // UserContextMiddleware also keeps sessions alive that are in use. If a session can't be checked,
@@ -36,10 +40,13 @@ func UserContextMiddleware(service *accounts.Service, cookie SessionCookie, show
 			userInfo, err := loadUserInfo(w, r, service, cookie)
 			if err != nil {
 				logging.AddError(ctx, err, "Failed to load session")
-				showError(w, r, http.StatusInternalServerError, FailureMessage)
+				showError(w, r, http.StatusInternalServerError, i18n.T(ctx, FailureMessage))
 				return
 			}
 			ctx = ContextWithUserInfo(ctx, userInfo)
+			if userInfo.Language != "" {
+				ctx = i18n.WithLanguage(ctx, userInfo.Language)
+			}
 
 			if userInfo.IsLoggedIn {
 				trace.SpanFromContext(ctx).SetAttributes(
@@ -91,6 +98,7 @@ func loadUserInfo(w http.ResponseWriter, r *http.Request, service *accounts.Serv
 		Theme:      preferences.Theme,
 		PageSize:   preferences.PageSize,
 		ViewMode:   preferences.ViewMode,
+		Language:   user.Language,
 	}, nil
 }
 

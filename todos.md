@@ -67,7 +67,6 @@
 
 - performance testing
 
-- localization
 - automated depenendcy updates
 
 - integration tests with test container are currently serial

@@ -9,6 +9,7 @@ import (
 
 	"github.com/mr-flannery/go-recipe-book/src/accounts"
 	"github.com/mr-flannery/go-recipe-book/src/auth"
+	"github.com/mr-flannery/go-recipe-book/src/i18n"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
 )
 
@@ -25,7 +26,7 @@ func (h *Handler) GetAccountSettingsHandler(w http.ResponseWriter, r *http.Reque
 	data := AccountSettingsData{
 		UserInfo: userInfo,
 	}
-	h.Renderer.RenderPage(w, "account-settings.gohtml", data)
+	h.Renderer.RenderPage(w, r, "account-settings.gohtml", data)
 }
 
 func (h *Handler) GetAccountAPIKeysHandler(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +47,7 @@ func (h *Handler) renderAPIKeysPage(w http.ResponseWriter, r *http.Request, data
 
 	data.APIKeys = apiKeys
 	w.Header().Set("Cache-Control", "no-store")
-	h.Renderer.RenderPage(w, "account-api-keys.gohtml", data)
+	h.Renderer.RenderPage(w, r, "account-api-keys.gohtml", data)
 }
 
 func (h *Handler) GetAccountExportHandler(w http.ResponseWriter, r *http.Request) {
@@ -54,7 +55,7 @@ func (h *Handler) GetAccountExportHandler(w http.ResponseWriter, r *http.Request
 	data := AccountSettingsData{
 		UserInfo: userInfo,
 	}
-	h.Renderer.RenderPage(w, "account-export.gohtml", data)
+	h.Renderer.RenderPage(w, r, "account-export.gohtml", data)
 }
 
 func (h *Handler) GetAccountDeleteHandler(w http.ResponseWriter, r *http.Request) {
@@ -63,7 +64,7 @@ func (h *Handler) GetAccountDeleteHandler(w http.ResponseWriter, r *http.Request
 		UserInfo: userInfo,
 		Error:    r.URL.Query().Get("error"),
 	}
-	h.Renderer.RenderPage(w, "account-delete.gohtml", data)
+	h.Renderer.RenderPage(w, r, "account-delete.gohtml", data)
 }
 
 type UserDataExport struct {
@@ -80,6 +81,7 @@ type UserDataAccount struct {
 	Email     string  `json:"email"`
 	CreatedAt string  `json:"created_at"`
 	LastLogin *string `json:"last_login,omitempty"`
+	Language  string  `json:"language,omitempty"`
 }
 
 type UserDataRecipe struct {
@@ -116,6 +118,7 @@ func newUserDataExport(data accounts.DataExport) UserDataExport {
 			Username:  data.User.Username,
 			Email:     data.User.Email,
 			CreatedAt: data.User.CreatedAt.Format(time.RFC3339),
+			Language:  string(data.User.Language),
 		},
 		Preferences: data.Preferences,
 		Recipes:     []UserDataRecipe{},
@@ -162,7 +165,7 @@ func newUserDataExport(data accounts.DataExport) UserDataExport {
 
 func (h *Handler) ExportUserDataHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if h.rejectAnonymous(w, r, "export your data") {
+	if h.rejectAnonymous(w, r) {
 		return
 	}
 
@@ -170,7 +173,7 @@ func (h *Handler) ExportUserDataHandler(w http.ResponseWriter, r *http.Request) 
 	data, err := h.Accounts.ExportData(ctx, auth.ActorFromContext(ctx))
 	if err != nil {
 		logging.AddError(ctx, err, "Failed to export data")
-		h.Renderer.RenderError(w, r, http.StatusInternalServerError, failureMessage)
+		h.Renderer.RenderError(w, r, http.StatusInternalServerError, i18n.T(r.Context(), failureMessage))
 		return
 	}
 
@@ -178,7 +181,7 @@ func (h *Handler) ExportUserDataHandler(w http.ResponseWriter, r *http.Request) 
 	jsonData, err := json.MarshalIndent(export, "", "  ")
 	if err != nil {
 		logging.AddError(ctx, err, "Failed to marshal export data")
-		h.Renderer.RenderError(w, r, http.StatusInternalServerError, failureMessage)
+		h.Renderer.RenderError(w, r, http.StatusInternalServerError, i18n.T(r.Context(), failureMessage))
 		return
 	}
 
@@ -196,7 +199,7 @@ func (h *Handler) ExportUserDataHandler(w http.ResponseWriter, r *http.Request) 
 
 func (h *Handler) DeleteOwnAccountHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if h.rejectAnonymous(w, r, "delete your account") {
+	if h.rejectAnonymous(w, r) {
 		return
 	}
 
@@ -223,12 +226,12 @@ func (h *Handler) DeleteOwnAccountHandler(w http.ResponseWriter, r *http.Request
 
 func (h *Handler) CreateAPIKeyHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if h.rejectAnonymous(w, r, "create API keys") {
+	if h.rejectAnonymous(w, r) {
 		return
 	}
 
 	if err := r.ParseForm(); err != nil {
-		redirectWithError(w, r, "/account/api-keys", "Invalid form data.")
+		redirectWithError(w, r, "/account/api-keys", i18n.T(r.Context(), "Invalid form data."))
 		return
 	}
 
@@ -249,24 +252,24 @@ func (h *Handler) CreateAPIKeyHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/account/api-keys?success=API key created. You can reveal it anytime from the list below.", http.StatusSeeOther)
+	http.Redirect(w, r, "/account/api-keys?success="+i18n.T(ctx, "API key created. You can reveal it anytime from the list below."), http.StatusSeeOther)
 }
 
 func (h *Handler) DeleteAPIKeyHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if h.rejectAnonymous(w, r, "delete API keys") {
+	if h.rejectAnonymous(w, r) {
 		return
 	}
 
 	keyID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
-		sendAPIKeyError(w, r, http.StatusBadRequest, "Invalid API key ID")
+		sendAPIKeyError(w, r, http.StatusBadRequest, i18n.T(ctx, "Invalid API key ID"))
 		return
 	}
 
 	if err := h.Accounts.DeleteAPIKey(ctx, auth.ActorFromContext(ctx), keyID); err != nil {
 		logging.AddError(ctx, err, "Failed to delete API key")
-		sendAPIKeyError(w, r, http.StatusInternalServerError, "Failed to delete API key")
+		sendAPIKeyError(w, r, http.StatusInternalServerError, i18n.T(ctx, "Failed to delete API key"))
 		return
 	}
 
@@ -280,7 +283,7 @@ func (h *Handler) DeleteAPIKeyHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/account/api-keys?success=API key deleted.", http.StatusSeeOther)
+	http.Redirect(w, r, "/account/api-keys?success="+i18n.T(ctx, "API key deleted."), http.StatusSeeOther)
 }
 
 func sendAPIKeyError(w http.ResponseWriter, r *http.Request, statusCode int, message string) {
@@ -317,17 +320,17 @@ func (h *Handler) GetThemeSettingsHandler(w http.ResponseWriter, r *http.Request
 		Success:      r.URL.Query().Get("success"),
 		Error:        r.URL.Query().Get("error"),
 	}
-	h.Renderer.RenderPage(w, "account-theme.gohtml", data)
+	h.Renderer.RenderPage(w, r, "account-theme.gohtml", data)
 }
 
 func (h *Handler) SetThemeHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if h.rejectAnonymous(w, r, "change theme") {
+	if h.rejectAnonymous(w, r) {
 		return
 	}
 
 	if err := r.ParseForm(); err != nil {
-		redirectWithError(w, r, "/account/theme", "Invalid form data.")
+		redirectWithError(w, r, "/account/theme", i18n.T(r.Context(), "Invalid form data."))
 		return
 	}
 
@@ -342,5 +345,5 @@ func (h *Handler) SetThemeHandler(w http.ResponseWriter, r *http.Request) {
 		"theme":  theme,
 	})
 
-	http.Redirect(w, r, "/account/theme?success=Theme updated.", http.StatusSeeOther)
+	http.Redirect(w, r, "/account/theme?success="+i18n.T(ctx, "Theme updated."), http.StatusSeeOther)
 }

@@ -1,10 +1,10 @@
 {{define "account-settings.gohtml"}}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Account Settings - Schmecken musset!</title>
+    <title>{{t "Account Settings"}} - Schmecken musset!</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicons/sm-text.svg">
     <link rel="stylesheet" href="{{stylesheet .UserInfo.Theme}}">
 </head>
@@ -13,43 +13,56 @@
 
     <main class="main-content">
         <div class="page-header">
-            <h1>Account Settings</h1>
-            <p>Manage your account and data</p>
+            <h1>{{t "Account Settings"}}</h1>
+            <p>{{t "Manage your account and data"}}</p>
         </div>
 
         <div style="max-width: 700px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px;">
+            <form method="POST" action="/account/language" class="card language-card">
+                <div>
+                    <h2 id="language-heading" style="font-size: 1.3rem; margin-bottom: 10px;">{{t "Language"}}</h2>
+                    <p style="color: var(--muted); line-height: 1.6;">
+                        {{t "The language of the site and of emails to you."}}
+                    </p>
+                </div>
+                <div class="language-options" role="group" aria-labelledby="language-heading">
+                    <button type="submit" name="language" value="de" lang="de" class="language-option" aria-pressed="{{eq lang "de"}}">Deutsch</button>
+                    <button type="submit" name="language" value="en" lang="en" class="language-option" aria-pressed="{{eq lang "en"}}">English</button>
+                </div>
+            </form>
+
             <a href="/account/theme" class="card" style="text-decoration: none; color: inherit; display: block;">
-                <h2 style="font-size: 1.3rem; margin-bottom: 10px;">Theme</h2>
+                <h2 style="font-size: 1.3rem; margin-bottom: 10px;">{{t "Theme"}}</h2>
                 <p style="color: var(--muted); line-height: 1.6;">
-                    Choose a visual style for the site.
+                    {{t "Choose a visual style for the site."}}
                 </p>
             </a>
 
             <a href="/account/api-keys" class="card" style="text-decoration: none; color: inherit; display: block;">
-                <h2 style="font-size: 1.3rem; margin-bottom: 10px;">API Keys</h2>
+                <h2 style="font-size: 1.3rem; margin-bottom: 10px;">{{t "API Keys"}}</h2>
                 <p style="color: var(--muted); line-height: 1.6;">
-                    Manage API keys for external tools to create recipes on your behalf.
+                    {{t "Manage API keys for external tools to create recipes on your behalf."}}
                 </p>
             </a>
 
             <a href="/account/jobs" class="card" style="text-decoration: none; color: inherit; display: block;">
-                <h2 style="font-size: 1.3rem; margin-bottom: 10px;">Extraction Jobs</h2>
+                <h2 style="font-size: 1.3rem; margin-bottom: 10px;">{{t "Extraction Jobs"}}</h2>
                 <p style="color: var(--muted); line-height: 1.6;">
-                    View the status of your recipe extraction requests.
+                    {{t "View the status of your recipe extraction requests."}}
                 </p>
             </a>
 
             <a href="/account/export" class="card" style="text-decoration: none; color: inherit; display: block;">
-                <h2 style="font-size: 1.3rem; margin-bottom: 10px;">Export Data</h2>
+                <h2 style="font-size: 1.3rem; margin-bottom: 10px;">{{t "Export Data"}}</h2>
                 <p style="color: var(--muted); line-height: 1.6;">
-                    Download a copy of all your personal data including recipes, comments, and tags.
+                    {{t "Download a copy of all your personal data including recipes, comments, and tags."}}
                 </p>
             </a>
 
             <a href="/account/delete" class="card" style="text-decoration: none; color: inherit; display: block; border: 1px solid #c53030;">
-                <h2 style="font-size: 1.3rem; margin-bottom: 10px; color: #c53030;">Delete Account</h2>
+                <h2 style="font-size: 1.3rem; margin-bottom: 10px; color: #c53030;">{{t "Delete Account"}}</h2>
                 <p style="color: var(--muted); line-height: 1.6;">
-                    Permanently delete your account and all associated data.
+                    {{t "Permanently delete your account and all associated data."}}
                 </p>
             </a>
         </div>

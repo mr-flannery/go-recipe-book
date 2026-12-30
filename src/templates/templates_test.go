@@ -2,11 +2,13 @@ package templates
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mr-flannery/go-recipe-book/src/auth"
+	"github.com/mr-flannery/go-recipe-book/src/domain"
 	"github.com/mr-flannery/go-recipe-book/src/extraction"
 	"github.com/mr-flannery/go-recipe-book/src/recipes"
 )
@@ -15,7 +17,7 @@ func renderJobStatusFragment(t *testing.T, job *extraction.Job) string {
 	t.Helper()
 	var buf bytes.Buffer
 	data := map[string]any{"Job": job, "Feedback": nil}
-	if err := Templates.ExecuteTemplate(&buf, "job-status-fragment", data); err != nil {
+	if err := Templates[domain.English].ExecuteTemplate(&buf, "job-status-fragment", data); err != nil {
 		t.Fatalf("failed to render job-status-fragment: %v", err)
 	}
 	return buf.String()
@@ -75,7 +77,7 @@ func TestRecipeTemplates_LinkToImageEndpointWhenRecipeHasImage(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.template, func(t *testing.T) {
 			var out bytes.Buffer
-			if err := NewRenderer(Templates).Render(&out, tt.template, tt.data); err != nil {
+			if err := NewRenderer(Templates).Render(context.Background(), &out, tt.template, tt.data); err != nil {
 				t.Fatalf("failed to render: %v", err)
 			}
 			if !strings.Contains(out.String(), tt.wantSrc) {
@@ -91,7 +93,7 @@ func TestRecipeTemplates_LinkToImageEndpointWhenRecipeHasImage(t *testing.T) {
 func TestRecipeCard_ShowsPlaceholderWhenRecipeHasNoImage(t *testing.T) {
 	var out bytes.Buffer
 	data := map[string]any{"Recipe": recipes.RecipeListItem{ID: 7, Title: "Soup"}}
-	if err := NewRenderer(Templates).Render(&out, "recipe-card", data); err != nil {
+	if err := NewRenderer(Templates).Render(context.Background(), &out, "recipe-card", data); err != nil {
 		t.Fatalf("failed to render: %v", err)
 	}
 	if strings.Contains(out.String(), "<img") || !strings.Contains(out.String(), "No Image Available") {

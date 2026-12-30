@@ -1,10 +1,10 @@
 {{define "imprint.gohtml"}}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Imprint - Schmecken musset!</title>
+    <title>{{t "Imprint"}} - Schmecken musset!</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicons/sm-text.svg">
     <link rel="stylesheet" href="{{stylesheet .Theme}}">
 </head>
@@ -13,32 +13,28 @@
 
     <main class="main-content">
         <div class="page-header">
-            <h1>Imprint</h1>
-            <p>Legal Information & Contact</p>
+            <h1>{{t "Imprint"}}</h1>
+            <p>{{t "Legal Information & Contact"}}</p>
         </div>
 
         <div class="card" style="max-width: 700px; margin: 0 auto;">
-            <h2 style="font-size: 1.5rem; margin-bottom: 20px;">Information according to TMG § 5</h2>
+            <h2 style="font-size: 1.5rem; margin-bottom: 20px;">{{t "Information according to TMG § 5"}}</h2>
             
-            <h3 style="font-size: 1.2rem; margin-bottom: 15px;">Responsible for content</h3>
+            <h3 style="font-size: 1.2rem; margin-bottom: 15px;">{{t "Responsible for content"}}</h3>
             <p style="line-height: 2; margin-bottom: 30px;">
-                {{if .Name}}{{.Name}}{{else}}[Name not configured]{{end}}<br>
-                {{if .Address}}{{.Address}}{{else}}[Address not configured]{{end}}
+                {{if .Name}}{{.Name}}{{else}}{{t "[Name not configured]"}}{{end}}<br>
+                {{if .Address}}{{.Address}}{{else}}{{t "[Address not configured]"}}{{end}}
             </p>
             
-            <h3 style="font-size: 1.2rem; margin-bottom: 15px; padding-top: 20px; border-top: 1px solid var(--rule);">Contact</h3>
+            <h3 style="font-size: 1.2rem; margin-bottom: 15px; padding-top: 20px; border-top: 1px solid var(--rule);">{{t "Contact"}}</h3>
             <p style="line-height: 2; margin-bottom: 30px;">
-                {{if .Email}}Email: {{.Email}}<br>{{end}}
-                {{if .Phone}}Phone: {{.Phone}}{{end}}
+                {{if .Email}}{{t "Email:"}} {{.Email}}<br>{{end}}
+                {{if .Phone}}{{t "Phone:"}} {{.Phone}}{{end}}
             </p>
             
-            <h3 style="font-size: 1.2rem; margin-bottom: 15px; padding-top: 20px; border-top: 1px solid var(--rule);">Disclaimer</h3>
+            <h3 style="font-size: 1.2rem; margin-bottom: 15px; padding-top: 20px; border-top: 1px solid var(--rule);">{{t "Disclaimer"}}</h3>
             <p style="line-height: 1.8; color: var(--muted);">
-                The information contained on this website is for general information purposes only. 
-                While we endeavor to keep the information up to date and correct, we make no 
-                representations or warranties of any kind, express or implied, about the completeness, 
-                accuracy, reliability, suitability or availability with respect to the website or the 
-                information, products, services, or related graphics contained on the website for any purpose.
+                {{t "The information contained on this website is for general information purposes only. While we endeavor to keep the information up to date and correct, we make no representations or warranties of any kind, express or implied, about the completeness, accuracy, reliability, suitability or availability with respect to the website or the information, products, services, or related graphics contained on the website for any purpose."}}
             </p>
         </div>
     </main>

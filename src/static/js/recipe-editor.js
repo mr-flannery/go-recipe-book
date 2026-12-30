@@ -13,7 +13,7 @@
 
         // Then process our custom @ingredient{name|quantity} syntax
         html = html.replace(
-            /@ingredient\{([^|]+)\|([^}]+)\}/g,
+            /@ingredient\{([^|{}\n]+)\|([^}\n]+)\}/g,
             '<span class="ingredient" data-name="$1">$2 $1</span>'
         );
 

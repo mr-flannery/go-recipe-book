@@ -34,6 +34,7 @@ Business rules live in domain packages that know nothing about HTTP, Postgres or
 | `adapters/imaging`, `mail`, `llm`, `web`, `youtube` | Thumbnails, emails, OpenRouter, websites, videos |
 | `adapters/worker` | Polls for extraction jobs and runs them |
 | `adapters/fakes` | Fakes of the ports for tests |
+| `i18n` | Translations and the language of a request |
 | `handlers`, `auth`, `templates`, `middleware` | HTTP: parse the request, call a service, render the result |
 | `main.go` | Reads the configuration, creates the adapters and passes them to the services |
 
@@ -64,6 +65,26 @@ DeleteExpiredSessions(ctx context.Context, now time.Time) (int, error)
 **Handlers.** Parse the input, call a service, map the result. `errorMessages` in `handlers/errors.go` is the only place that turns domain errors into status codes, for pages, htmx fragments and JSON. An `InvalidError` carries a message for the user, everything else gets the text that the handler chose.
 
 **Templates.** Ask the entity (`{{if .IsPending}}`) instead of comparing statuses.
+
+## Localization
+
+The site is available in English and German. The English text is the key of its translation in `i18n/german.go`, so the code stays readable and a missing translation falls back to English.
+
+| Where | How |
+|---|---|
+| Templates | `{{t "Sign In"}}`, `{{t "Page %d of %d" .Page .TotalPages}}` |
+| Dates | `{{.CreatedAt.Format (t "Jan 2, 2006")}}`, the layout is translated |
+| Inline scripts | `alert({{t "Failed to delete recipe:"}})` without quotes, `html/template` adds them |
+| Files in `static/js` | Get their texts from a template, like `shared/form-validation.gohtml` |
+| Handlers, emails | `i18n.T(ctx, "Theme updated.")` |
+| Domain errors, `errorMessages` | Plain English, `errorMessages.resolve` translates them |
+| Long texts | One template per language, like `privacy-text.gohtml` |
+
+The language of a request is the first of these: the one saved in the account, the `language` cookie, the browser's `Accept-Language`, English. Users choose theirs on the account page, which sets the first two. Emails use the language of the recipient, or that of the request if the recipient hasn't chosen one.
+
+`src/translations_test.go` finds all texts in the code and fails if a translation is missing, unused or has different placeholders. Texts that are computed, like statuses, are listed there.
+
+To add a language, add it to `domain.Languages`, `i18n.Translations`, the matcher in `i18n/request.go`, the options in `account-settings.gohtml` and `privacy-text.gohtml`.
 
 ## Adding a use case
 

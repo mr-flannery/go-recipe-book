@@ -38,13 +38,13 @@ async function globalSetup() {
   const browser = await chromium.launch();
   const page = await browser.newPage();
 
-  const usersToSetup = [TEST_USERS.approved1, TEST_USERS.approved2];
+  const usersToSetup = Object.values(TEST_USERS);
   const usersNeedingApproval: typeof usersToSetup = [];
 
   for (const user of usersToSetup) {
     const loginSuccess = await tryLogin(page, user.email, user.password);
     if (loginSuccess) {
-      await page.getByRole('link', { name: 'Logout' }).click();
+      await page.goto(`${BASE_URL}/logout`);
     } else {
       await registerUser(page, user);
       usersNeedingApproval.push(user);

@@ -10,6 +10,7 @@ import (
 
 	"github.com/mr-flannery/go-recipe-book/src/auth"
 	"github.com/mr-flannery/go-recipe-book/src/domain"
+	"github.com/mr-flannery/go-recipe-book/src/i18n"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
 )
 
@@ -22,7 +23,8 @@ type errorMessages struct {
 	failed    string
 }
 
-// resolve is the only place that maps domain errors to status codes. It also logs the error.
+// resolve is the only place that maps domain errors to status codes. It also logs the error and
+// translates the message.
 func (m errorMessages) resolve(ctx context.Context, err error) (statusCode int, message string) {
 	var invalid *domain.InvalidError
 	var forbidden *domain.ForbiddenError
@@ -43,16 +45,16 @@ func (m errorMessages) resolve(ctx context.Context, err error) (statusCode int, 
 		statusCode, message = http.StatusInternalServerError, m.failed
 	}
 	logging.AddError(ctx, err, message)
-	return statusCode, message
+	return statusCode, i18n.T(ctx, message)
 }
 
 // rejectAnonymous answers the request and returns true if nobody is logged in. It is a second
 // check in case a route lacks auth.RequireAuth.
-func (h *Handler) rejectAnonymous(w http.ResponseWriter, r *http.Request, purpose string) bool {
+func (h *Handler) rejectAnonymous(w http.ResponseWriter, r *http.Request) bool {
 	if !auth.ActorFromContext(r.Context()).IsAnonymous() {
 		return false
 	}
-	h.Renderer.RenderError(w, r, http.StatusUnauthorized, "You must be logged in to "+purpose+".")
+	h.Renderer.RenderError(w, r, http.StatusUnauthorized, i18n.T(r.Context(), "You must be logged in to do this."))
 	return true
 }
 

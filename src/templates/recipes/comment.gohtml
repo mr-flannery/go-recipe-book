@@ -1,10 +1,10 @@
 <div class="comment" data-comment-id="{{.ID}}">
     <div class="comment-header">
-        <strong>{{.Username}}</strong> &mdash; {{.CreatedAt.Format "Jan 2, 2006 at 3:04 PM"}}
+        <strong>{{.Username}}</strong> &mdash; {{.CreatedAt.Format (t "Jan 2, 2006 at 3:04 PM")}}
         {{if .IsAuthor}}
         <span class="comment-actions">
-            <button class="btn-link" onclick="editComment({{.ID}})">Edit</button>
-            <button class="btn-link danger" onclick="deleteComment({{.ID}}, {{.RecipeID}})">Delete</button>
+            <button class="btn-link" onclick="editComment({{.ID}})">{{t "Edit"}}</button>
+            <button class="btn-link danger" onclick="deleteComment({{.ID}}, {{.RecipeID}})">{{t "Delete"}}</button>
         </span>
         {{end}}
     </div>
@@ -16,10 +16,10 @@
           hx-sync="this:drop"
           hx-disabled-elt="find button[type='submit']">
         <input type="hidden" name="recipe_id" value="{{.RecipeID}}">
-        <textarea name="comment" required oninput="this.setCustomValidity(this.value.trim() ? '' : 'Please enter a comment.')">{{.ContentMD}}</textarea>
+        <textarea name="comment" required oninput="this.setCustomValidity(this.value.trim() ? '' : {{t "Please enter a comment."}})">{{.ContentMD}}</textarea>
         <div class="comment-edit-actions">
-            <button type="submit" class="btn primary">Save</button>
-            <button type="button" class="btn" onclick="cancelEdit({{.ID}})">Cancel</button>
+            <button type="submit" class="btn primary">{{t "Save"}}</button>
+            <button type="button" class="btn" onclick="cancelEdit({{.ID}})">{{t "Cancel"}}</button>
         </div>
     </form>
 </div>

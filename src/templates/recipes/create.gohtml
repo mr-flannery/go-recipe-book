@@ -1,10 +1,10 @@
 {{define "create.gohtml"}}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Submit a Recipe - Schmecken musset!</title>
+    <title>{{t "Submit a Recipe"}} - Schmecken musset!</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicons/sm-text.svg">
     <script src="{{npmAsset `cropperjs/dist/cropper.min.js`}}"></script>
     <link rel="stylesheet" href="{{npmAsset `easymde/dist/easymde.min.css`}}">
@@ -17,47 +17,47 @@
 
     <main class="main-content">
         <div class="page-header">
-            <h1>Submit a Recipe</h1>
+            <h1>{{t "Submit a Recipe"}}</h1>
         </div>
 
         <div class="card" style="max-width: 800px; margin: 0 auto;">
             {{if .Error}}<div class="error">{{.Error}}</div>{{end}}
             <form id="recipe-form" method="POST" enctype="multipart/form-data">
                 <div class="form-group">
-                    <label for="title">Recipe Title *</label>
-                    <input type="text" id="title" name="title" value="{{.Recipe.Title}}" required placeholder="Enter a descriptive title for your recipe">
+                    <label for="title">{{t "Recipe Title *"}}</label>
+                    <input type="text" id="title" name="title" value="{{.Recipe.Title}}" required placeholder="{{t "Enter a descriptive title for your recipe"}}">
                 </div>
 
                 <div class="form-group">
-                    <label for="description">Description</label>
-                    <textarea id="description" name="description" rows="3" placeholder="A brief description of your recipe (supports markdown)">{{.Recipe.Description}}</textarea>
-                    <div class="help-text">Optional. Describe what makes this recipe special.</div>
+                    <label for="description">{{t "Description"}}</label>
+                    <textarea id="description" name="description" rows="3" placeholder="{{t "A brief description of your recipe (supports markdown)"}}">{{.Recipe.Description}}</textarea>
+                    <div class="help-text">{{t "Optional. Describe what makes this recipe special."}}</div>
                 </div>
 
                 <div class="form-group">
-                    <label for="image">Recipe Image</label>
+                    <label for="image">{{t "Recipe Image"}}</label>
                     <input type="file" id="image" name="image" accept="image/*">
-                    <div class="help-text">Upload an image of your finished dish (optional)</div>
+                    <div class="help-text">{{t "Upload an image of your finished dish (optional)"}}</div>
                     
                     <div id="image-preview-section" class="image-preview-section">
                         <div id="preview-container" class="preview-container">
-                            <div class="preview-label">Image Preview & Cropping</div>
+                            <div class="preview-label">{{t "Image Preview & Cropping"}}</div>
                             <div class="preview-grid">
                                 <div>
-                                    <div class="preview-label">Crop your image:</div>
+                                    <div class="preview-label">{{t "Crop your image:"}}</div>
                                     <div id="crop-container" class="crop-container">
-                                        <img id="crop-image" src="" alt="Crop preview">
+                                        <img id="crop-image" src="" alt="{{t "Crop preview"}}">
                                     </div>
                                     <div class="crop-controls">
-                                        <button type="button" id="reset-crop" class="btn" style="padding: 8px 15px; font-size: 9px;">Reset</button>
-                                        <button type="button" id="zoom-in" class="btn" style="padding: 8px 15px; font-size: 9px;">Zoom In</button>
-                                        <button type="button" id="zoom-out" class="btn" style="padding: 8px 15px; font-size: 9px;">Zoom Out</button>
+                                        <button type="button" id="reset-crop" class="btn" style="padding: 8px 15px; font-size: 9px;">{{t "Reset"}}</button>
+                                        <button type="button" id="zoom-in" class="btn" style="padding: 8px 15px; font-size: 9px;">{{t "Zoom In"}}</button>
+                                        <button type="button" id="zoom-out" class="btn" style="padding: 8px 15px; font-size: 9px;">{{t "Zoom Out"}}</button>
                                     </div>
                                 </div>
                                 <div>
-                                    <div class="preview-label">16:9 Preview:</div>
+                                    <div class="preview-label">{{t "16:9 Preview:"}}</div>
                                     <div class="preview-16-9">
-                                        <img id="preview-result" src="" alt="16:9 preview">
+                                        <img id="preview-result" src="" alt="{{t "16:9 preview"}}">
                                     </div>
                                 </div>
                             </div>
@@ -69,15 +69,15 @@
 
                 <div class="form-row">
                     <div class="form-group">
-                        <label for="preptime">Prep Time (minutes)</label>
+                        <label for="preptime">{{t "Prep Time (minutes)"}}</label>
                         <input type="number" id="preptime" name="preptime" value="{{if .Recipe.PrepTime}}{{.Recipe.PrepTime}}{{end}}" min="0" placeholder="15">
                     </div>
                     <div class="form-group">
-                        <label for="cooktime">Cook Time (minutes)</label>
+                        <label for="cooktime">{{t "Cook Time (minutes)"}}</label>
                         <input type="number" id="cooktime" name="cooktime" value="{{if .Recipe.CookTime}}{{.Recipe.CookTime}}{{end}}" min="0" placeholder="30">
                     </div>
                     <div class="form-group">
-                        <label for="calories">Calories (per serving)</label>
+                        <label for="calories">{{t "Calories (per serving)"}}</label>
                         <input type="number" id="calories" name="calories" value="{{if .Recipe.Calories}}{{.Recipe.Calories}}{{end}}" min="0" placeholder="350">
                     </div>
                 </div>
@@ -85,21 +85,21 @@
                 {{template "tag-input-form" dict "ID" "tags" "InitialTags" (joinTagNames .Recipe.Tags)}}
 
                 <div class="form-group">
-                    <label for="ingredients">Ingredients *</label>
+                    <label for="ingredients">{{t "Ingredients *"}}</label>
                     <textarea id="ingredients" name="ingredients" required>{{.Recipe.IngredientsMD}}</textarea>
-                    <div class="help-text">Use @ingredient{name|quantity} for ingredients, e.g. @ingredient{flour|2 cups}. Link recipes with [[Recipe Name]].</div>
+                    <div class="help-text">{{t "Use @ingredient{name|quantity} for ingredients, e.g. @ingredient{flour|2 cups}. Link recipes with [[Recipe Name]]."}}</div>
                 </div>
 
                 <div class="form-group">
-                    <label for="instructions">Instructions *</label>
+                    <label for="instructions">{{t "Instructions *"}}</label>
                     <textarea id="instructions" name="instructions" required>{{.Recipe.InstructionsMD}}</textarea>
-                    <div class="help-text">Use numbered lists for steps. Link to other recipes with [[Recipe Name]].</div>
+                    <div class="help-text">{{t "Use numbered lists for steps. Link to other recipes with [[Recipe Name]]."}}</div>
                 </div>
 
                 <div class="form-group">
-                    <label for="source">Source</label>
-                    <input type="text" id="source" name="source" value="{{.Recipe.Source}}" placeholder="e.g., Grandma's cookbook or https://example.com/recipe">
-                    <div class="help-text">Optional. Credit where this recipe came from.</div>
+                    <label for="source">{{t "Source"}}</label>
+                    <input type="text" id="source" name="source" value="{{.Recipe.Source}}" placeholder="{{t "e.g., Grandma's cookbook or https://example.com/recipe"}}">
+                    <div class="help-text">{{t "Optional. Credit where this recipe came from."}}</div>
                 </div>
 
             </form>
@@ -107,18 +107,18 @@
     </main>
 
     <script src="{{npmAsset `dompurify/dist/purify.min.js`}}"></script>
-    <script src="/static/js/recipe-editor.js"></script>
-    <script src="/static/js/form-validation.js"></script>
-    <script src="/static/js/image-cropper.js"></script>
+    <script src="{{staticURL "js/recipe-editor.js"}}"></script>
+    {{template "form-validation"}}
+    <script src="{{staticURL "js/image-cropper.js"}}"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             RecipeEditor.init('ingredients', {
                 minHeight: '200px',
-                placeholder: 'List ingredients using @ingredient{name|quantity} syntax...'
+                placeholder: {{t "List ingredients using @ingredient{name|quantity} syntax..."}}
             });
             RecipeEditor.init('instructions', {
                 minHeight: '300px',
-                placeholder: 'Write step-by-step instructions...'
+                placeholder: {{t "Write step-by-step instructions..."}}
             });
             ImageCropper.init();
             FormValidation.init('#recipe-form');
@@ -127,18 +127,18 @@
 
     <div class="sticky-actions">
         <div class="sticky-actions-inner">
-            <button type="submit" form="recipe-form" class="btn primary" aria-label="Submit">
+            <button type="submit" form="recipe-form" class="btn primary" aria-label="{{t "Submit"}}">
                 <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <polyline points="20 6 9 17 4 12"/>
                 </svg>
-                <span class="btn-text">Submit</span>
+                <span class="btn-text">{{t "Submit"}}</span>
             </button>
-            <a href="/recipes" class="btn" aria-label="Cancel">
+            <a href="/recipes" class="btn" aria-label="{{t "Cancel"}}">
                 <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <line x1="18" y1="6" x2="6" y2="18"/>
                     <line x1="6" y1="6" x2="18" y2="18"/>
                 </svg>
-                <span class="btn-text">Cancel</span>
+                <span class="btn-text">{{t "Cancel"}}</span>
             </a>
         </div>
     </div>

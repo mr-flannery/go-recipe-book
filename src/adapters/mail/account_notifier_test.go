@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/mr-flannery/go-recipe-book/src/accounts"
+	"github.com/mr-flannery/go-recipe-book/src/domain"
+	"github.com/mr-flannery/go-recipe-book/src/i18n"
 )
 
 type sentEmail struct{ email, name, subject, content string }
@@ -55,6 +57,32 @@ func TestAccountNotifier_SendsEmailsWithLinks(t *testing.T) {
 				if !strings.Contains(client.sent[0].content, want) {
 					t.Errorf("expected %q in %q", want, client.sent[0].content)
 				}
+			}
+		})
+	}
+}
+
+func TestAccountNotifier_WritesInLanguageOfRecipient(t *testing.T) {
+	germanRequest := i18n.WithLanguage(context.Background(), domain.German)
+	tests := map[string]struct {
+		ctx       context.Context
+		recipient domain.Language
+		want      string
+	}{
+		"recipient chose German":     {context.Background(), domain.German, "Hallo member"},
+		"recipient chose English":    {germanRequest, domain.English, "Hello member"},
+		"recipient hasn't chosen":    {germanRequest, "", "Hallo member"},
+		"no language known anywhere": {context.Background(), "", "Hello member"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			client := &recordingClient{}
+			user := accounts.User{Username: "member", Email: "member@example.com", Language: tt.recipient}
+			if err := NewAccountNotifier(client, "https://recipes.example").PasswordResetRequested(tt.ctx, user, "abc123"); err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			if content := client.sent[0].content; !strings.HasPrefix(content, tt.want) || !strings.Contains(content, "token=abc123\n") {
+				t.Errorf("expected an email starting with %q, got %q", tt.want, content)
 			}
 		})
 	}

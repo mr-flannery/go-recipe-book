@@ -115,36 +115,39 @@ const FormValidation = {
     getErrorMessage(field) {
         const validity = field.validity;
         const fieldName = this.getFieldName(field);
+        const values = { field: fieldName, lowercaseField: fieldName.toLowerCase() };
+        const message = (name, limit) =>
+            window.formValidationMessages[name].replace(/\{(\w+)\}/g, (_, key) => ({ ...values, limit })[key]);
 
         if (validity.valueMissing) {
-            return `${fieldName} is required`;
+            return message('required');
         }
         if (validity.typeMismatch) {
             if (field.type === 'email') {
-                return 'Please enter a valid email address';
+                return message('invalidEmail');
             }
             if (field.type === 'url') {
-                return 'Please enter a valid URL';
+                return message('invalidURL');
             }
-            return `Please enter a valid ${fieldName.toLowerCase()}`;
+            return message('invalid');
         }
         if (validity.tooShort) {
-            return `${fieldName} must be at least ${field.minLength} characters`;
+            return message('tooShort', field.minLength);
         }
         if (validity.tooLong) {
-            return `${fieldName} must be no more than ${field.maxLength} characters`;
+            return message('tooLong', field.maxLength);
         }
         if (validity.rangeUnderflow) {
-            return `${fieldName} must be at least ${field.min}`;
+            return message('tooSmall', field.min);
         }
         if (validity.rangeOverflow) {
-            return `${fieldName} must be no more than ${field.max}`;
+            return message('tooLarge', field.max);
         }
         if (validity.patternMismatch) {
-            return field.title || `Please enter a valid ${fieldName.toLowerCase()}`;
+            return field.title || message('invalid');
         }
 
-        return `Please enter a valid ${fieldName.toLowerCase()}`;
+        return message('invalid');
     },
 
     getFieldName(field) {
@@ -152,7 +155,7 @@ const FormValidation = {
         if (label) {
             return label.textContent.replace(/\s*\*\s*$/, '').trim();
         }
-        return field.name || field.id || 'This field';
+        return field.name || field.id || window.formValidationMessages.unnamedField;
     },
 
     showFieldError(formGroup, field, message) {

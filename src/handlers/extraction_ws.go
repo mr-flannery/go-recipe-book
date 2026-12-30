@@ -55,7 +55,7 @@ func (h *Handler) GetJobStatusSSEHandler(w http.ResponseWriter, r *http.Request)
 
 	sendFragment := func(current *jobStatusFragment) error {
 		var buf bytes.Buffer
-		if err := h.Renderer.Render(&buf, "job-status-fragment", current); err != nil {
+		if err := h.Renderer.Render(ctx, &buf, "job-status-fragment", current); err != nil {
 			return err
 		}
 		// SSE format: each line of data prefixed with "data: ", terminated by two newlines.

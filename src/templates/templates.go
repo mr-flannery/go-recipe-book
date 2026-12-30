@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"fmt"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -10,37 +11,44 @@ import (
 	"time"
 
 	"github.com/mr-flannery/go-recipe-book/src/accounts"
+	"github.com/mr-flannery/go-recipe-book/src/domain"
 	"github.com/mr-flannery/go-recipe-book/src/frontend"
+	"github.com/mr-flannery/go-recipe-book/src/i18n"
 	"github.com/mr-flannery/go-recipe-book/src/markdown"
 	"github.com/mr-flannery/go-recipe-book/src/recipes"
 	"github.com/mr-flannery/go-recipe-book/src/utils"
 )
 
 var themeStylesheets = map[string]string{
-	accounts.ThemeEditorial:   "/static/css/editorial.css",
-	accounts.ThemeNightowl:    "/static/css/nightowl.css",
-	accounts.ThemeBistro:      "/static/css/bistro.css",
-	accounts.ThemeSpeakeasy:   "/static/css/speakeasy.css",
-	accounts.ThemePizzeriaV3:  "/static/css/pizzeria-v3.css",
-	accounts.ThemePizzeriaV4:  "/static/css/pizzeria-v4.css",
-	accounts.ThemePizzeriaV8:  "/static/css/pizzeria-v8.css",
-	accounts.ThemePizzeriaV9:  "/static/css/pizzeria-v9.css",
-	accounts.ThemePizzeriaV10: "/static/css/pizzeria-v10.css",
+	accounts.ThemeEditorial:   "css/editorial.css",
+	accounts.ThemeNightowl:    "css/nightowl.css",
+	accounts.ThemeBistro:      "css/bistro.css",
+	accounts.ThemeSpeakeasy:   "css/speakeasy.css",
+	accounts.ThemePizzeriaV3:  "css/pizzeria-v3.css",
+	accounts.ThemePizzeriaV4:  "css/pizzeria-v4.css",
+	accounts.ThemePizzeriaV8:  "css/pizzeria-v8.css",
+	accounts.ThemePizzeriaV9:  "css/pizzeria-v9.css",
+	accounts.ThemePizzeriaV10: "css/pizzeria-v10.css",
 }
 
-func stylesheetForTheme(theme string) string {
-	if path, ok := themeStylesheets[theme]; ok {
-		return path
+func stylesheetForTheme(theme string) (string, error) {
+	path, ok := themeStylesheets[theme]
+	if !ok {
+		path = themeStylesheets[accounts.DefaultTheme]
 	}
-	return themeStylesheets[accounts.DefaultTheme]
+	return frontend.StaticURL(path)
 }
 
 var funcMap = template.FuncMap{
 	"stylesheet":   stylesheetForTheme,
 	"npmAsset":     frontend.AssetURL,
+	"staticURL":    frontend.StaticURL,
 	"imageURL":     imageURL,
 	"thumbnailURL": thumbnailURL,
 	"now":          time.Now,
+	// These two are replaced for each language.
+	"t":    translator(domain.English),
+	"lang": func() domain.Language { return domain.English },
 	"dict": func(values ...any) map[string]any {
 		if len(values)%2 != 0 {
 			panic("dict requires even number of arguments")
@@ -93,7 +101,16 @@ var funcMap = template.FuncMap{
 	},
 }
 
-func loadTemplates(root string) (*template.Template, error) {
+// translator accepts any string type, so that templates can translate statuses. Dates are
+// translated by their layout: {{.CreatedAt.Format (t "Jan 2, 2006")}}.
+func translator(language domain.Language) func(text any, args ...any) string {
+	return func(text any, args ...any) string {
+		return i18n.Translate(language, fmt.Sprint(text), args...)
+	}
+}
+
+// loadTemplates returns the same templates for each language, with different functions.
+func loadTemplates(root string) (map[domain.Language]*template.Template, error) {
 	var files []string
 
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -111,7 +128,31 @@ func loadTemplates(root string) (*template.Template, error) {
 		return nil, err
 	}
 
-	return template.New("").Funcs(funcMap).ParseFiles(files...)
+	parsed, err := template.New("").Funcs(funcMap).ParseFiles(files...)
+	if err != nil {
+		return nil, err
+	}
+
+	localized := make(map[domain.Language]*template.Template, len(domain.Languages))
+	for _, language := range domain.Languages {
+		clone, err := parsed.Clone()
+		if err != nil {
+			return nil, err
+		}
+		localized[language] = clone.Funcs(template.FuncMap{
+			"t":    translator(language),
+			"lang": func() domain.Language { return language },
+		})
+	}
+	return localized, nil
 }
 
-var Templates = template.Must(loadTemplates(filepath.Join(utils.GetBasePath(), "src", "templates")))
+var Templates = mustLoadTemplates()
+
+func mustLoadTemplates() map[domain.Language]*template.Template {
+	localized, err := loadTemplates(filepath.Join(utils.GetBasePath(), "src", "templates"))
+	if err != nil {
+		panic(err)
+	}
+	return localized
+}

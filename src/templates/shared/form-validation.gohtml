@@ -1,0 +1,16 @@
+{{define "form-validation"}}
+<script>
+    window.formValidationMessages = {
+        required: {{t "{field} is required"}},
+        invalidEmail: {{t "Please enter a valid email address"}},
+        invalidURL: {{t "Please enter a valid URL"}},
+        invalid: {{t "Please enter a valid {lowercaseField}"}},
+        tooShort: {{t "{field} must be at least {limit} characters"}},
+        tooLong: {{t "{field} must be no more than {limit} characters"}},
+        tooSmall: {{t "{field} must be at least {limit}"}},
+        tooLarge: {{t "{field} must be no more than {limit}"}},
+        unnamedField: {{t "This field"}}
+    };
+</script>
+<script src="{{staticURL "js/form-validation.js"}}" defer></script>
+{{end}}

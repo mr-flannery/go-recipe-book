@@ -272,7 +272,18 @@ a:hover { color: var(--ink); }
 .form-row {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 20px;
+    column-gap: 20px;
+}
+
+/* Labels, inputs and errors share their rows, so that inputs stay aligned if a label wraps. */
+.form-row .form-group {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+}
+
+.form-row .form-group label {
+    align-self: end;
 }
 
 .form-row .form-group input {
@@ -317,6 +328,56 @@ a:hover { color: var(--ink); }
 
 .card:hover {
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+}
+
+.language-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+}
+
+.language-card:hover {
+    box-shadow: none;
+}
+
+.language-options {
+    display: flex;
+}
+
+.language-option {
+    padding: 12px 20px;
+    background: transparent;
+    border: 1px solid var(--rule);
+    border-radius: 0;
+    cursor: pointer;
+    font-family: 'Montserrat', sans-serif;
+    font-size: 10px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--muted);
+    transition: all 0.15s;
+}
+
+.language-option:first-child {
+    border-radius: 4px 0 0 4px;
+}
+
+.language-option:last-child {
+    border-radius: 0 4px 4px 0;
+    margin-left: -1px;
+}
+
+.language-option:hover {
+    background: #f5f5f5;
+    color: var(--ink);
+}
+
+.language-option[aria-pressed="true"] {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--paper);
 }
 
 /* Recipe cards grid */

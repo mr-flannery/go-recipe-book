@@ -1,9 +1,11 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/mr-flannery/go-recipe-book/src/auth"
+	"github.com/mr-flannery/go-recipe-book/src/i18n"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
 	"github.com/mr-flannery/go-recipe-book/src/recipes"
 )
@@ -14,9 +16,9 @@ type CommentTemplateData struct {
 	IsAuthor bool
 }
 
-func newCommentTemplateData(comment recipes.Comment, authorName string, isAuthor bool) CommentTemplateData {
+func newCommentTemplateData(ctx context.Context, comment recipes.Comment, authorName string, isAuthor bool) CommentTemplateData {
 	if comment.IsOrphaned() {
-		authorName = "Deleted user"
+		authorName = i18n.T(ctx, "Deleted user")
 	}
 	return CommentTemplateData{Comment: comment, Username: authorName, IsAuthor: isAuthor}
 }
@@ -45,7 +47,7 @@ func (h *Handler) CommentHTMXHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	logging.Add(ctx, "comment.id", comment.ID)
-	h.Renderer.RenderFragment(w, "comment.gohtml", newCommentTemplateData(comment, user.Username, true))
+	h.Renderer.RenderFragment(w, r, "comment.gohtml", newCommentTemplateData(ctx, comment, user.Username, true))
 }
 
 func (h *Handler) UpdateCommentHandler(w http.ResponseWriter, r *http.Request) {
@@ -73,7 +75,7 @@ func (h *Handler) UpdateCommentHandler(w http.ResponseWriter, r *http.Request) {
 		sendTextError(w, r, err, messages)
 		return
 	}
-	h.Renderer.RenderFragment(w, "comment.gohtml", newCommentTemplateData(comment, user.Username, true))
+	h.Renderer.RenderFragment(w, r, "comment.gohtml", newCommentTemplateData(ctx, comment, user.Username, true))
 }
 
 func (h *Handler) DeleteCommentHandler(w http.ResponseWriter, r *http.Request) {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/maileroo/maileroo-go-sdk/maileroo"
+	"github.com/mr-flannery/go-recipe-book/src/i18n"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -59,8 +60,8 @@ func (m *mailerooClient) SendEmail(ctx context.Context, recipientEmail, recipien
 }
 
 func SendNewRegistrationNotification(ctx context.Context, mc MailClient, adminEmail, adminName, username, userEmail, approvalURL string) error {
-	subject := "New Registration Request - Recipe Book"
-	content := fmt.Sprintf(`Hello %s,
+	subject := i18n.T(ctx, "New Registration Request - Recipe Book")
+	content := i18n.T(ctx, `Hello %s,
 
 A new user has requested to register for the Recipe Book application.
 
@@ -78,8 +79,8 @@ Recipe Book System`, adminName, username, userEmail, approvalURL)
 }
 
 func SendRegistrationApprovedNotification(ctx context.Context, mc MailClient, userEmail, username, loginURL string) error {
-	subject := "Registration Approved - Recipe Book"
-	content := fmt.Sprintf(`Hello %s,
+	subject := i18n.T(ctx, "Registration Approved - Recipe Book")
+	content := i18n.T(ctx, `Hello %s,
 
 Great news! Your registration request for the Recipe Book application has been approved.
 
@@ -93,8 +94,8 @@ Recipe Book Team`, username, loginURL)
 }
 
 func SendPasswordResetEmail(ctx context.Context, mc MailClient, userEmail, username, resetURL string) error {
-	subject := "Password Reset Request - Recipe Book"
-	content := fmt.Sprintf(`Hello %s,
+	subject := i18n.T(ctx, "Password Reset Request - Recipe Book")
+	content := i18n.T(ctx, `Hello %s,
 
 We received a request to reset your password for the Recipe Book application.
 
@@ -134,8 +135,8 @@ func (l *loggingMailClient) SendEmail(ctx context.Context, recipientEmail, recip
 }
 
 func SendExtractionSuccessNotification(ctx context.Context, mc MailClient, userEmail, username, recipeTitle, recipeURL string) error {
-	subject := fmt.Sprintf("Recipe extracted: %s", recipeTitle)
-	content := fmt.Sprintf(`Hello %s,
+	subject := i18n.T(ctx, "Recipe extracted: %s", recipeTitle)
+	content := i18n.T(ctx, `Hello %s,
 
 Your recipe has been extracted and published:
 %s
@@ -149,8 +150,8 @@ Recipe Book`, username, recipeURL)
 }
 
 func SendExtractionFailureNotification(ctx context.Context, mc MailClient, userEmail, username, errorMessage, jobURL string) error {
-	subject := "Recipe extraction failed"
-	content := fmt.Sprintf(`Hello %s,
+	subject := i18n.T(ctx, "Recipe extraction failed")
+	content := i18n.T(ctx, `Hello %s,
 
 We couldn't extract a recipe from your submission.
 

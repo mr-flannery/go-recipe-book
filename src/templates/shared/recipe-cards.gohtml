@@ -1,6 +1,6 @@
 {{define "recipe-cards"}}
 <div id="recipe-count" hx-swap-oob="true" class="recipe-count">
-    <span id="total-count">{{.TotalCount}}</span> recipes
+    <span id="total-count">{{.TotalCount}}</span> {{t "recipes"}}
 </div>
 {{template "pagination-oob" .}}
 {{template "pagination-footer-oob" .}}
@@ -29,8 +29,8 @@
     {{end}}
     {{else}}
     <div class="no-results">
-        <h2>No Recipes Found</h2>
-        <p>No recipes match your filter criteria.</p>
+        <h2>{{t "No Recipes Found"}}</h2>
+        <p>{{t "No recipes match your filter criteria."}}</p>
     </div>
     {{end}}
 </div>
