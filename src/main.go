@@ -50,7 +50,10 @@ func main() {
 	shutdownSignal, stopSignals := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stopSignals()
 
-	otelShutdown, err := otelconfig.ConfigureOpenTelemetry()
+	otelShutdown, err := otelconfig.ConfigureOpenTelemetry(
+		otelconfig.WithServiceVersion(utils.GetCommitHash()),
+		otelconfig.WithResourceAttributes(logging.ResourceAttributes()),
+	)
 	if err != nil {
 		slog.Warn("Failed to configure OpenTelemetry, continuing without tracing", "error", err)
 	} else {

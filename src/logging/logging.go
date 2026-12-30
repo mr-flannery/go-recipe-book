@@ -200,9 +200,9 @@ var envContextOnce sync.Once
 func GetEnvContext() map[string]any {
 	envContextOnce.Do(func() {
 		envContext = map[string]any{
-			"service.name":    getEnvOrDefault("OTEL_SERVICE_NAME", "recipe-book"),
+			"service.name":    getServiceName(),
 			"service.version": utils.GetCommitHash(),
-			"environment":     getEnvOrDefault("RAILWAY_ENVIRONMENT", getEnvOrDefault("ENVIRONMENT", "development")),
+			"environment":     getEnvironmentName(),
 		}
 
 		if region := os.Getenv("RAILWAY_REGION"); region != "" {
@@ -213,6 +213,12 @@ func GetEnvContext() map[string]any {
 		}
 	})
 	return envContext
+}
+
+func getServiceName() string { return getEnvOrDefault("OTEL_SERVICE_NAME", "recipe-book") }
+
+func getEnvironmentName() string {
+	return getEnvOrDefault("RAILWAY_ENVIRONMENT", getEnvOrDefault("ENVIRONMENT", "development"))
 }
 
 func getEnvOrDefault(key, defaultValue string) string {
