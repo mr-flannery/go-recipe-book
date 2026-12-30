@@ -229,8 +229,6 @@ func main() {
 	mux.Handle("/imprint", userContext(http.HandlerFunc(h.ImprintHandler)))
 	mux.Handle("/privacy", userContext(http.HandlerFunc(h.PrivacyHandler)))
 
-	mux.Handle("POST /language", userContext(http.HandlerFunc(h.SetLanguageHandler)))
-
 	mux.Handle("GET /login", userContext(http.HandlerFunc(h.GetLoginHandler)))
 	mux.Handle("POST /login",
 		userContext(
@@ -294,6 +292,10 @@ func main() {
 		userContext(
 			requireAuth(
 				http.HandlerFunc(h.SetThemeHandler))))
+	mux.Handle("POST /account/language",
+		userContext(
+			requireAuth(
+				http.HandlerFunc(h.SetLanguageHandler))))
 	mux.Handle("GET /account/jobs",
 		userContext(
 			requireAuth(

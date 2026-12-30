@@ -36,4 +36,10 @@ export const TEST_USERS = {
     email: 'testuser2@example.com',
     password: 'TestPassword456!',
   },
+  // The language applies to the whole account, so changing it must not affect other tests.
+  changesLanguage: {
+    username: 'testuser3',
+    email: 'testuser3@example.com',
+    password: 'TestPassword789!',
+  },
 };

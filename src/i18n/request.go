@@ -35,7 +35,7 @@ func requestedLanguage(r *http.Request) domain.Language {
 	return domain.Language(base.String())
 }
 
-// SetCookie remembers the choice of visitors who are not logged in.
+// SetCookie keeps the language that a user chose while they are logged out.
 func SetCookie(w http.ResponseWriter, chosen domain.Language) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     cookieName,

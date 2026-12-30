@@ -18,6 +18,19 @@
         </div>
 
         <div style="max-width: 700px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px;">
+            <form method="POST" action="/account/language" class="card language-card">
+                <div>
+                    <h2 id="language-heading" style="font-size: 1.3rem; margin-bottom: 10px;">{{t "Language"}}</h2>
+                    <p style="color: var(--muted); line-height: 1.6;">
+                        {{t "The language of the site and of emails to you."}}
+                    </p>
+                </div>
+                <div class="language-options" role="group" aria-labelledby="language-heading">
+                    <button type="submit" name="language" value="de" lang="de" class="language-option" aria-pressed="{{eq lang "de"}}">Deutsch</button>
+                    <button type="submit" name="language" value="en" lang="en" class="language-option" aria-pressed="{{eq lang "en"}}">English</button>
+                </div>
+            </form>
+
             <a href="/account/theme" class="card" style="text-decoration: none; color: inherit; display: block;">
                 <h2 style="font-size: 1.3rem; margin-bottom: 10px;">{{t "Theme"}}</h2>
                 <p style="color: var(--muted); line-height: 1.6;">

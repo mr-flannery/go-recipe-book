@@ -12,19 +12,16 @@ import (
 	"github.com/mr-flannery/go-recipe-book/src/templates/mocks"
 )
 
-func TestSetLanguageHandler_RemembersSupportedLanguages(t *testing.T) {
+func TestSetLanguageHandler_SavesOnlySupportedLanguagesOfUsers(t *testing.T) {
 	tests := map[string]struct {
-		language, referer string
-		loggedIn          bool
-		wantStatus        int
-		wantLocation      string
-		wantSaved         domain.Language
+		language   string
+		loggedIn   bool
+		wantStatus int
+		wantSaved  domain.Language
 	}{
-		"visitor":               {"de", "http://example.com/recipes?page=2", false, http.StatusSeeOther, "/recipes?page=2", ""},
-		"user":                  {"de", "http://example.com/account", true, http.StatusSeeOther, "/account", domain.German},
-		"no referer":            {"en", "", true, http.StatusSeeOther, "/", domain.English},
-		"referer of other site": {"en", "https://evil.example/recipes", false, http.StatusSeeOther, "/", ""},
-		"unsupported language":  {"fr", "", true, http.StatusBadRequest, "", ""},
+		"supported language":   {"de", true, http.StatusSeeOther, domain.German},
+		"unsupported language": {"fr", true, http.StatusBadRequest, ""},
+		"visitor":              {"de", false, http.StatusUnauthorized, ""},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -32,9 +29,8 @@ func TestSetLanguageHandler_RemembersSupportedLanguages(t *testing.T) {
 			h := &Handler{Renderer: &mocks.MockRenderer{}, Accounts: newAccountService(&fakes.AccountRepository{
 				SetLanguageFunc: func(_ context.Context, _ int, language domain.Language) error { saved = language; return nil },
 			})}
-			req := httptest.NewRequest(http.MethodPost, "/language", strings.NewReader("language="+tt.language))
+			req := httptest.NewRequest(http.MethodPost, "/account/language", strings.NewReader("language="+tt.language))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req.Header.Set("Referer", tt.referer)
 			if tt.loggedIn {
 				req = withUser(req, 1, "member")
 			}
@@ -42,11 +38,11 @@ func TestSetLanguageHandler_RemembersSupportedLanguages(t *testing.T) {
 
 			h.SetLanguageHandler(rec, req)
 
-			if rec.Code != tt.wantStatus || rec.Header().Get("Location") != tt.wantLocation || saved != tt.wantSaved {
-				t.Errorf("got status %d, location %q, saved %q", rec.Code, rec.Header().Get("Location"), saved)
+			if rec.Code != tt.wantStatus || saved != tt.wantSaved {
+				t.Errorf("got status %d, saved %q", rec.Code, saved)
 			}
 			hasCookie := strings.HasPrefix(rec.Header().Get("Set-Cookie"), "language="+tt.language+";")
-			if hasCookie != (tt.wantStatus == http.StatusSeeOther) {
+			if hasCookie != (tt.wantSaved != "") {
 				t.Errorf("unexpected cookie %q", rec.Header().Get("Set-Cookie"))
 			}
 		})

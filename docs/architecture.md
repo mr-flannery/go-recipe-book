@@ -80,11 +80,11 @@ The site is available in English and German. The English text is the key of its 
 | Domain errors, `errorMessages` | Plain English, `errorMessages.resolve` translates them |
 | Long texts | One template per language, like `privacy-text.gohtml` |
 
-The language of a request is the first of these: the one saved in the account, the `language` cookie, the browser's `Accept-Language`, English. The switcher in the navigation bar sets the first two. Emails use the language of the recipient, or that of the request if the recipient hasn't chosen one.
+The language of a request is the first of these: the one saved in the account, the `language` cookie, the browser's `Accept-Language`, English. Users choose theirs on the account page, which sets the first two. Emails use the language of the recipient, or that of the request if the recipient hasn't chosen one.
 
 `src/translations_test.go` finds all texts in the code and fails if a translation is missing, unused or has different placeholders. Texts that are computed, like statuses, are listed there.
 
-To add a language, add it to `domain.Languages`, `i18n.Translations`, the matcher in `i18n/request.go`, the switcher in `navbar.gohtml` and `privacy-text.gohtml`.
+To add a language, add it to `domain.Languages`, `i18n.Translations`, the matcher in `i18n/request.go`, the options in `account-settings.gohtml` and `privacy-text.gohtml`.
 
 ## Adding a use case
 
