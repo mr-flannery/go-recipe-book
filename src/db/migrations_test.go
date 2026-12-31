@@ -17,6 +17,9 @@ const (
 
 	beforeProposedChangesDrop = 20261229151714
 	proposedChangesDrop       = 20261229175734
+
+	beforeProposalLimit = 20261231125835
+	proposalLimit       = 20261231145903
 )
 
 func newDatabaseAtVersion(t *testing.T, version uint) (*sql.DB, *migrate.Migrate) {
@@ -140,5 +143,26 @@ func TestDropProposedChangesMigration_KeepsTableOnlyWhenItHasData(t *testing.T) 
 			}
 			mustExec(t, database, "SELECT id, status FROM proposed_changes")
 		})
+	}
+}
+
+func TestProposalLimitMigration_KeepsOnlyNewestOpenProposal(t *testing.T) {
+	database, migrations := newDatabaseAtVersion(t, beforeProposalLimit)
+	mustExec(t, database, `
+		INSERT INTO users (id, username, email, password_hash) VALUES (1, 'a', 'a@example.com', 'h'), (2, 'b', 'b@example.com', 'h');
+		INSERT INTO recipes (id, title, ingredients_md, instructions_md, author_id) VALUES (1, 'Cake', '', '', 1);
+		INSERT INTO recipe_proposals (id, recipe_id, translation, proposer_id, status, base, proposed, image_change, message, answer, created_at)
+		SELECT id, 1, translation, proposer_id, status, '{}', '{}', 'kept', '', '', NOW()
+		FROM (VALUES (1, NULL, 2, 'open'), (2, NULL, 2, 'open'), (3, 'de', 2, 'open'), (4, NULL, 1, 'open'), (5, NULL, 2, 'rejected')) AS p (id, translation, proposer_id, status)`)
+
+	if err := migrations.Migrate(proposalLimit); err != nil {
+		t.Fatalf("failed to migrate: %v", err)
+	}
+
+	if got := queryNullInt(t, database, "SELECT COUNT(*) FROM recipe_proposals WHERE status = 'open' AND id IN (2, 3, 4)"); got != 3 {
+		t.Errorf("expected the newest proposals to stay open, got %d", got)
+	}
+	if got := queryNullInt(t, database, "SELECT id FROM recipe_proposals WHERE status = 'withdrawn' AND closed_at IS NOT NULL"); got != 1 {
+		t.Errorf("expected proposal 1 to be withdrawn, got %d", got)
 	}
 }

@@ -252,25 +252,27 @@ func (h *Handler) ViewRecipeHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	currentUser := auth.GetUserFromContext(ctx)
 	h.Renderer.RenderPage(w, r, "view.gohtml", struct {
-		Recipe      recipes.Recipe
-		Translation translationStatusData
-		UserTags    []recipes.UserTag
-		Comments    []CommentTemplateData
-		IsLoggedIn  bool
-		CurrentUser *accounts.User
-		IsAuthor    bool
-		Proposals   []recipes.ProposalListItem
-		UserInfo    *auth.UserInfo
+		Recipe        recipes.Recipe
+		Translation   translationStatusData
+		UserTags      []recipes.UserTag
+		Comments      []CommentTemplateData
+		IsLoggedIn    bool
+		CurrentUser   *accounts.User
+		IsAuthor      bool
+		Proposals     []recipes.ProposalListItem
+		OwnProposalID int
+		UserInfo      *auth.UserInfo
 	}{
-		Recipe:      view.Recipe,
-		Translation: newTranslationStatusData(r, view.Translation),
-		UserTags:    view.Recipe.UserTags,
-		Comments:    comments,
-		IsLoggedIn:  currentUser != nil,
-		CurrentUser: currentUser,
-		IsAuthor:    view.Recipe.CanBeEditedBy(actor),
-		Proposals:   view.Proposals,
-		UserInfo:    auth.GetUserInfoFromContext(ctx),
+		Recipe:        view.Recipe,
+		Translation:   newTranslationStatusData(r, view.Translation),
+		UserTags:      view.Recipe.UserTags,
+		Comments:      comments,
+		IsLoggedIn:    currentUser != nil,
+		CurrentUser:   currentUser,
+		IsAuthor:      view.Recipe.CanBeEditedBy(actor),
+		Proposals:     view.Proposals,
+		OwnProposalID: view.OwnProposalID,
+		UserInfo:      auth.GetUserInfoFromContext(ctx),
 	})
 }
 

@@ -14,6 +14,9 @@ var ErrProposalClosed = domain.Invalid("This proposal is no longer open")
 // ErrRecipeChanged is returned if the recipe is no longer in the state that a form was filled with.
 var ErrRecipeChanged = domain.Invalid("The recipe has been changed since you opened this page. Your version below doesn't contain those changes. Compare it with the current recipe, then submit it again")
 
+// ErrAlreadyProposed is returned if the user has an open proposal for the same recipe or translation.
+var ErrAlreadyProposed = domain.Invalid("You already have an open proposal for this recipe. Withdraw it before you submit another one")
+
 var (
 	errProposesToOneself   = domain.Forbidden("You can edit this recipe yourself, so there is no need to propose changes.")
 	errProposesNothing     = domain.Invalid("You haven't changed anything yet")
@@ -28,6 +31,9 @@ type ProposalForm struct {
 	Recipe Recipe
 	// Version identifies the state of the recipe that the form is filled with.
 	Version string
+	// OpenProposalID is the actor's open proposal, which must be closed before making another one.
+	// It is 0 if there is none.
+	OpenProposalID int
 }
 
 // getProposalTarget returns the recipe with its tags, or with the texts of the translation. It
@@ -63,7 +69,15 @@ func (s *Service) getProposable(ctx context.Context, actor domain.Actor, recipeI
 // changes to the recipes of others. The translation is empty for the original.
 func (s *Service) GetProposalForm(ctx context.Context, actor domain.Actor, recipeID int, translation domain.Language) (ProposalForm, error) {
 	recipe, content, err := s.getProposable(ctx, actor, recipeID, translation)
-	return ProposalForm{Recipe: recipe, Version: content.version()}, err
+	if err != nil {
+		return ProposalForm{}, err
+	}
+	proposals, err := s.listOpenProposals(ctx, actor, recipe)
+	return ProposalForm{
+		Recipe:         recipe,
+		Version:        content.version(),
+		OpenProposalID: openProposalOf(actor, proposals, translation),
+	}, err
 }
 
 // Propose saves a proposal and tells the author. The version is that of the form, because the
@@ -330,20 +344,26 @@ func (s *Service) CountProposalsToReview(ctx context.Context, actor domain.Actor
 
 const maxShownRecipeProposals = 20
 
-// getOpenProposalsOrNone returns the open proposals for a recipe that the actor may see.
-func (s *Service) getOpenProposalsOrNone(ctx context.Context, actor domain.Actor, recipe Recipe) []ProposalListItem {
+// listOpenProposals returns the open proposals for a recipe that the actor may see.
+func (s *Service) listOpenProposals(ctx context.Context, actor domain.Actor, recipe Recipe) ([]ProposalListItem, error) {
 	if actor.IsAnonymous() {
-		return nil
+		return nil, nil
 	}
 	filter := ProposalFilter{RecipeID: recipe.ID, OnlyOpen: true}
 	if !recipe.CanBeEditedBy(actor) {
 		filter.ProposerID = actor.UserID
 	}
-	proposals, err := s.repo.ListProposals(ctx, filter, maxShownRecipeProposals, 0)
-	if err != nil {
-		slog.ErrorContext(ctx, "Failed to load proposals", "recipe_id", recipe.ID, "error", err)
+	return s.repo.ListProposals(ctx, filter, maxShownRecipeProposals, 0)
+}
+
+// openProposalOf returns the ID of the actor's proposal for the original or the translation, or 0.
+func openProposalOf(actor domain.Actor, openProposals []ProposalListItem, translation domain.Language) int {
+	for _, proposal := range openProposals {
+		if actor.Is(proposal.ProposerID) && proposal.Translation == translation {
+			return proposal.ID
+		}
 	}
-	return proposals
+	return 0
 }
 
 // GetProposalsInvolving returns the proposals that the user has made, and those for the user's

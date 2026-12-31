@@ -130,6 +130,34 @@ func TestProposeHandlers_SaveProposalAndKeepInputWhenItIsRejected(t *testing.T) 
 	}
 }
 
+func TestProposeHandlers_LeadToOpenProposal(t *testing.T) {
+	repo := translatedRecipeRepo(false)
+	repo.ListProposalsFunc = func(context.Context, recipes.ProposalFilter, int, int) ([]recipes.ProposalListItem, error) {
+		return []recipes.ProposalListItem{{ID: 3, ProposerID: 2, ProposerName: "anna"}}, nil
+	}
+	repo.InsertProposalFunc = func(context.Context, recipes.Proposal, []byte) (int, error) { return 0, recipes.ErrAlreadyProposed }
+	h := translationHandler(repo)
+
+	rec := httptest.NewRecorder()
+	h.ViewRecipeHandler(rec, withUser(translationRequest("GET", "/recipes/7", domain.English), 2, "user"))
+	expectBody(t, rec, []string{`href="/proposals/3" class="btn primary"`, "View your proposal"}, []string{"/propose\""})
+
+	rec = httptest.NewRecorder()
+	h.GetProposeHandler(rec, proposalRequest("GET", nil, 2))
+	expectRedirect(t, rec, "/proposals/3")
+
+	repo.ListProposalsFunc = nil
+	rec = httptest.NewRecorder()
+	h.GetProposeHandler(rec, proposalRequest("GET", nil, 2))
+	form := url.Values{"title": {"Pie"}, "ingredients": {"- flour"}, "instructions": {"Bake"}, "version": {formVersion(t, rec)}}
+	rec = httptest.NewRecorder()
+	h.PostProposeHandler(rec, proposalRequest("POST", form, 2))
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("expected status 400, got %d", rec.Code)
+	}
+	expectBody(t, rec, []string{"You already have an open proposal for this recipe", `value="Pie"`}, nil)
+}
+
 func TestGetProposeHandler_ShowsOnlyTextsOfTranslation(t *testing.T) {
 	h := translationHandler(translatedRecipeRepo(false))
 	req := proposalRequest("GET", nil, 2)

@@ -52,7 +52,7 @@ test('author rejects proposed changes with a message', async ({ user1Api, user1P
   await expect(user2Page.getByRole('heading', { name: title, exact: true })).toBeVisible();
 });
 
-test('proposer can withdraw a proposal', async ({ user1Api, user2Page }) => {
+test('proposer has one open proposal at a time and can withdraw it', async ({ user1Api, user2Page }) => {
   const title = `Rice ${uniqueId()}`;
   const recipeId = await createRecipe(user1Api, { title });
 
@@ -61,7 +61,21 @@ test('proposer can withdraw a proposal', async ({ user1Api, user2Page }) => {
   await expect(user2Page.getByText("You haven't changed anything yet.")).toBeVisible();
   await fillRecipeForm(user2Page, { title: `${title} with peas` });
   await user2Page.getByRole('button', { name: 'Submit proposal' }).click();
+  await user2Page.waitForURL(/\/proposals\/\d+$/);
+  const proposalUrl = user2Page.url();
+
+  await user2Page.goto(`/recipes/${recipeId}`);
+  await expect(user2Page.getByRole('link', { name: 'Propose changes' })).toHaveCount(0);
+  await user2Page.getByRole('link', { name: 'View your proposal' }).click();
+  await user2Page.waitForURL(proposalUrl);
+  await user2Page.goto(`/recipes/${recipeId}/propose`);
+  await user2Page.waitForURL(proposalUrl);
+
   await user2Page.getByRole('button', { name: 'Withdraw proposal' }).click();
   await expect(user2Page.getByText('withdrawn', { exact: true })).toBeVisible();
   await expect(user2Page.getByRole('button', { name: 'Withdraw proposal' })).toHaveCount(0);
+
+  await user2Page.goto(`/recipes/${recipeId}`);
+  await user2Page.getByRole('link', { name: 'Propose changes' }).click();
+  await user2Page.waitForURL(`/recipes/${recipeId}/propose`);
 });

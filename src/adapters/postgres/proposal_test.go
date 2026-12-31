@@ -62,6 +62,7 @@ func TestRecipeRepository_InsertProposal_StoresEverything(t *testing.T) {
 	if _, err := repo.GetProposal(ctx, id+1); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("expected ErrNotFound, got %v", err)
 	}
+	want.Status = recipes.ProposalRejected
 	withoutImage := insertProposal(t, repo, want, nil)
 	if _, err := repo.GetProposalImage(ctx, withoutImage); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("expected ErrNotFound without an image, got %v", err)
@@ -191,5 +192,48 @@ func TestRecipeService_AcceptProposal_KeepsProposalOpenWhenSavingFails(t *testin
 
 	if proposal, err := repo.GetProposal(ctx, proposalID); err != nil || !proposal.IsOpen() || len(notifier.Decided) != 0 {
 		t.Errorf("expected the proposal to stay open, got %+v, %v", proposal, err)
+	}
+}
+
+func TestRecipeRepository_InsertProposal_AllowsOnlyOneOpenProposal(t *testing.T) {
+	testDB := testutil.GetTestDatabase(t)
+	ctx := context.Background()
+	authorID := testDB.SeedUser(t, "author", "author@example.com", "hash", false)
+	annaID := testDB.SeedUser(t, "anna", "anna@example.com", "hash", false)
+	benID := testDB.SeedUser(t, "ben", "ben@example.com", "hash", false)
+	cakeID := testDB.SeedRecipe(t, "Cake", "- flour", "Mix it", authorID)
+	soupID := testDB.SeedRecipe(t, "Soup", "- water", "Boil it", authorID)
+	repo := NewRecipeRepository(testDB.DB)
+	proposal := recipes.Proposal{RecipeID: cakeID, ProposerID: annaID, Status: recipes.ProposalOpen, ImageChange: recipes.ImageKept, CreatedAt: time.Now()}
+
+	var savedID atomic.Int64
+	var saved atomic.Int32
+	testutil.RunConcurrently(6, func(int) {
+		id, err := repo.InsertProposal(ctx, proposal, nil)
+		if err == nil {
+			saved.Add(1)
+			savedID.Store(int64(id))
+		} else if !errors.Is(err, recipes.ErrAlreadyProposed) {
+			t.Errorf("unexpected error %v", err)
+		}
+	})
+	if saved.Load() != 1 {
+		t.Fatalf("expected one proposal, got %d", saved.Load())
+	}
+
+	insertProposal(t, repo, recipes.Proposal{RecipeID: cakeID, ProposerID: benID}, nil)
+	insertProposal(t, repo, recipes.Proposal{RecipeID: soupID, ProposerID: annaID}, nil)
+	translated := recipes.Proposal{RecipeID: cakeID, ProposerID: annaID, Translation: domain.German, Status: recipes.ProposalOpen}
+	insertProposal(t, repo, translated, nil)
+	if _, err := repo.InsertProposal(ctx, translated, nil); !errors.Is(err, recipes.ErrAlreadyProposed) {
+		t.Errorf("expected ErrAlreadyProposed for the translation, got %v", err)
+	}
+
+	for _, status := range []recipes.ProposalStatus{recipes.ProposalAccepted, recipes.ProposalRejected, recipes.ProposalWithdrawn} {
+		now := time.Now()
+		if wasOpen, err := repo.CloseOpenProposal(ctx, recipes.Proposal{ID: int(savedID.Load()), Status: status, ClosedAt: &now}); err != nil || !wasOpen {
+			t.Fatalf("failed to close proposal: %v, %v", wasOpen, err)
+		}
+		savedID.Store(int64(insertProposal(t, repo, proposal, nil)))
 	}
 }

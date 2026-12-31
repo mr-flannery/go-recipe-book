@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 
 	"github.com/mr-flannery/go-recipe-book/src/recipes"
 )
@@ -17,10 +19,15 @@ func scanProposal(row scanner) (recipes.Proposal, error) {
 }
 
 func (r *RecipeRepository) InsertProposal(ctx context.Context, p recipes.Proposal, image []byte) (int, error) {
-	return scanValue[int](r.QueryRowContext(ctx, `
+	id, err := scanValue[int](r.QueryRowContext(ctx, `
 		INSERT INTO recipe_proposals (recipe_id, translation, proposer_id, status, base, proposed, image_change, image, message, answer, created_at, closed_at)
-		VALUES ($1, NULLIF($2, ''), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+		VALUES ($1, NULLIF($2, ''), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		ON CONFLICT DO NOTHING RETURNING id`,
 		p.RecipeID, p.Translation, p.ProposerID, p.Status, asJSON(&p.Base), asJSON(&p.Proposed), p.ImageChange, image, p.Message, p.Answer, p.CreatedAt, p.ClosedAt))
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, recipes.ErrAlreadyProposed
+	}
+	return id, err
 }
 
 func (r *RecipeRepository) GetProposal(ctx context.Context, proposalID int) (recipes.Proposal, error) {

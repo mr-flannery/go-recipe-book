@@ -216,6 +216,8 @@ type View struct {
 	Comments    []Comment
 	// Proposals are the open ones that the actor may see.
 	Proposals []ProposalListItem
+	// OwnProposalID is the actor's open proposal for the shown original or translation, or 0.
+	OwnProposalID int
 }
 
 // View returns the recipe with its tags, the actor's personal tags and the comments. It shows the
@@ -246,11 +248,17 @@ func (s *Service) View(ctx context.Context, actor domain.Actor, recipeID int, la
 	if translationErr != nil {
 		slog.ErrorContext(ctx, "Failed to load translations, showing the original", "recipe_id", recipeID, "error", translationErr)
 	}
-	view.Proposals = s.getOpenProposalsOrNone(ctx, actor, view.Recipe)
+	var proposalsErr error
+	if view.Proposals, proposalsErr = s.listOpenProposals(ctx, actor, view.Recipe); proposalsErr != nil {
+		slog.ErrorContext(ctx, "Failed to load proposals", "recipe_id", recipeID, "error", proposalsErr)
+	}
 	view.Translation = newTranslationState(view.Recipe, translations, jobs, language)
+	var shownTranslation domain.Language
 	if view.Translation.IsAvailable() {
+		shownTranslation = view.Translation.Translation.Language
 		view.Recipe = view.Recipe.withTexts(view.Translation.Translation.Texts)
 	}
+	view.OwnProposalID = openProposalOf(actor, view.Proposals, shownTranslation)
 	view.Recipe.Tags = tags
 	view.Recipe.UserTags = userTags
 	return view, nil

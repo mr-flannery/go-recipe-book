@@ -100,6 +100,10 @@ func (h *Handler) GetProposeHandler(w http.ResponseWriter, r *http.Request) {
 		h.renderErrorPage(w, r, err, proposeMessages)
 		return
 	}
+	if form.OpenProposalID != 0 {
+		http.Redirect(w, r, proposalPath(form.OpenProposalID), http.StatusSeeOther)
+		return
+	}
 	h.Renderer.RenderPage(w, r, "update.gohtml", newProposalForm(r, form.Recipe, translation, proposalFormData{Version: form.Version}))
 }
 

@@ -448,3 +448,43 @@ func TestView_ShowsOtherUsersOnlyTheirOwnProposals(t *testing.T) {
 		t.Errorf("expected %+v, got %+v", want, filters)
 	}
 }
+
+func TestOpenProposals_AreLinkedForTheSameUserAndLanguageOnly(t *testing.T) {
+	const forOriginal, forTranslation = 3, 4
+	store := newProposalStore()
+	store.translations = []recipes.Translation{{RecipeID: 7, Language: domain.German, Texts: recipes.Texts{Title: "Kuchen"}}}
+	var open []recipes.ProposalListItem
+	store.ListProposalsFunc = func(context.Context, recipes.ProposalFilter, int, int) ([]recipes.ProposalListItem, error) {
+		return open, nil
+	}
+	ofOriginal := recipes.ProposalListItem{ID: forOriginal, ProposerID: proposer.UserID}
+	ofTranslation := recipes.ProposalListItem{ID: forTranslation, ProposerID: proposer.UserID, Translation: domain.German}
+	ofOther := recipes.ProposalListItem{ID: 9, ProposerID: 99}
+
+	for name, tt := range map[string]struct {
+		open                          []recipes.ProposalListItem
+		wantOriginal, wantTranslation int
+	}{
+		"none":            {nil, 0, 0},
+		"for original":    {[]recipes.ProposalListItem{ofOriginal}, forOriginal, 0},
+		"for translation": {[]recipes.ProposalListItem{ofTranslation}, 0, forTranslation},
+		"for both":        {[]recipes.ProposalListItem{ofTranslation, ofOriginal}, forOriginal, forTranslation},
+		"of another user": {[]recipes.ProposalListItem{ofOther}, 0, 0},
+	} {
+		open = tt.open
+		for shown, want := range map[domain.Language]int{domain.English: tt.wantOriginal, domain.German: tt.wantTranslation} {
+			view, err := store.service.View(context.Background(), proposer, 7, shown)
+			if err != nil || view.OwnProposalID != want {
+				t.Errorf("%s: expected proposal %d on the page in %s, got %d, %v", name, want, shown, view.OwnProposalID, err)
+			}
+			translation := shown
+			if shown == domain.English {
+				translation = ""
+			}
+			form, err := store.service.GetProposalForm(context.Background(), proposer, 7, translation)
+			if err != nil || form.OpenProposalID != want {
+				t.Errorf("%s: expected proposal %d for the form in %s, got %d, %v", name, want, shown, form.OpenProposalID, err)
+			}
+		}
+	}
+}

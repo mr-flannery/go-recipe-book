@@ -245,12 +245,13 @@
     {{else if .IsLoggedIn}}
     <div class="sticky-actions">
         <div class="sticky-actions-inner">
-            <a href="/recipes/{{.Recipe.ID}}{{if .Translation.IsAvailable}}/translations/{{.Translation.Language}}{{end}}/propose" class="btn primary" aria-label="{{t "Propose changes"}}" title="{{t "Propose changes"}}">
+            {{$label := t "Propose changes"}}{{if .OwnProposalID}}{{$label = t "View your proposal"}}{{end}}
+            <a href="{{if .OwnProposalID}}/proposals/{{.OwnProposalID}}{{else}}/recipes/{{.Recipe.ID}}{{if .Translation.IsAvailable}}/translations/{{.Translation.Language}}{{end}}/propose{{end}}" class="btn primary" aria-label="{{$label}}" title="{{$label}}">
                 <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
                     <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
                 </svg>
-                <span class="btn-text">{{t "Propose changes"}}</span>
+                <span class="btn-text">{{$label}}</span>
             </a>
         </div>
     </div>

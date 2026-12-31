@@ -62,6 +62,8 @@ type Repository interface {
 	// GetTranslationTries returns the latest tries, newest first.
 	GetTranslationTries(ctx context.Context, recipeID int, language domain.Language, limit int) ([]TranslationTry, error)
 
+	// InsertProposal returns ErrAlreadyProposed if the proposal is open and the proposer has another
+	// open one for the same recipe or translation.
 	InsertProposal(ctx context.Context, proposal Proposal, image []byte) (int, error)
 	// GetProposal returns the proposal with its ProposerName.
 	GetProposal(ctx context.Context, proposalID int) (Proposal, error)

@@ -105,6 +105,7 @@
             {{end}}
             {{if .CanWithdraw}}
             <form method="POST" action="/proposals/{{.ID}}/withdraw">
+                <p>{{t "You can only propose other changes once this proposal has been decided on or withdrawn."}}</p>
                 <button type="submit" class="btn">{{t "Withdraw proposal"}}</button>
             </form>
             {{end}}
