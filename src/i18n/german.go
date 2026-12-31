@@ -375,7 +375,6 @@ var german = map[string]string{
 	"Result":                                                       "Ergebnis",
 	"[uploaded image]":                                             "[hochgeladenes Bild]",
 	"View Recipe":                                                  "Rezept ansehen",
-	"View: %s":                                                     "Ansehen: %s",
 	"Failed":                                                       "Fehlgeschlagen",
 	"Retrying at %s":                                               "Neuer Versuch um %s",
 	"Retry":                                                        "Wiederholen",
