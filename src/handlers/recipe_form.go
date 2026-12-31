@@ -29,6 +29,8 @@ type recipeFormData struct {
 	CroppedImage string
 	RemoveImage  bool
 	Error        string
+	// Proposal is nil if the user edits the recipe directly.
+	Proposal *proposalFormData
 }
 
 func (h *Handler) renderRecipeForm(w http.ResponseWriter, r *http.Request, name string, recipe recipes.Recipe) {
@@ -43,10 +45,7 @@ func (h *Handler) renderRecipeForm(w http.ResponseWriter, r *http.Request, name 
 func (h *Handler) renderRejectedRecipeForm(w http.ResponseWriter, r *http.Request, name string, recipe recipes.Recipe, draft recipes.Draft, err error) {
 	backURL := originalRecipePath(r, recipe)
 	recipe = draft.ApplyTo(recipe)
-	recipe.Tags = nil
-	for _, tagName := range recipes.NormalizeTagNames(draft.TagNames) {
-		recipe.Tags = append(recipe.Tags, recipes.Tag{Name: tagName})
-	}
+	recipe.Tags = recipes.NewTags(draft.TagNames)
 	h.renderRejectedForm(w, r, name, recipeFormData{
 		UserInfo:     auth.GetUserInfoFromContext(r.Context()),
 		Recipe:       recipe,

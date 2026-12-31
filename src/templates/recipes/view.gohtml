@@ -79,7 +79,7 @@
         });
     </script>
 </head>
-<body{{if .IsAuthor}} class="has-sticky-actions"{{end}}>
+<body{{if .IsLoggedIn}} class="has-sticky-actions"{{end}}>
     {{template "navbar" .UserInfo}}
 
     <main class="main-content">
@@ -88,6 +88,12 @@
 
             {{template "recipe-language-toggle" .Translation}}
             {{template "translation-status" .Translation}}
+            {{if .Proposals}}
+            <p class="translation-status">
+                {{t "Proposed changes:"}}
+                {{range $index, $proposal := .Proposals}}{{if $index}}, {{end}}<a href="/proposals/{{.ID}}">{{.ProposerName}}, {{.CreatedAt.Format (t "Jan 2, 2006")}}{{if .Translation}} ({{t .Translation.Name}}){{end}}</a>{{end}}
+            </p>
+            {{end}}
             
             {{if .Recipe.ImageUpdatedAt}}
             <img src="{{imageURL .Recipe.ID .Recipe.ImageUpdatedAt}}" alt="{{.Recipe.Title}}" class="recipe-image-large">
@@ -234,6 +240,18 @@
                 </svg>
                 <span class="btn-text">{{t "Delete"}}</span>
             </button>
+        </div>
+    </div>
+    {{else if .IsLoggedIn}}
+    <div class="sticky-actions">
+        <div class="sticky-actions-inner">
+            <a href="/recipes/{{.Recipe.ID}}{{if .Translation.IsAvailable}}/translations/{{.Translation.Language}}{{end}}/propose" class="btn primary" aria-label="{{t "Propose changes"}}" title="{{t "Propose changes"}}">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+                    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+                </svg>
+                <span class="btn-text">{{t "Propose changes"}}</span>
+            </a>
         </div>
     </div>
     {{end}}

@@ -37,6 +37,11 @@ func (d Draft) trimmed() Draft {
 	return d
 }
 
+// onlyTexts drops everything that a translation doesn't have.
+func (d Draft) onlyTexts() Draft {
+	return Draft{Title: d.Title, Description: d.Description, IngredientsMD: d.IngredientsMD, InstructionsMD: d.InstructionsMD}
+}
+
 // withoutNegativeNumbers replaces negative numbers with 0, which means that the number is unknown.
 func (d Draft) withoutNegativeNumbers() Draft {
 	d.PrepTime = max(d.PrepTime, 0)

@@ -165,3 +165,44 @@ Recipe Book`, username, errorMessage, jobURL)
 
 	return mc.SendEmail(ctx, userEmail, username, subject, content)
 }
+
+func SendProposalReceivedNotification(ctx context.Context, mc MailClient, userEmail, username, proposerName, recipeTitle, proposalURL string) error {
+	subject := i18n.T(ctx, "Proposed changes: %s", recipeTitle)
+	content := i18n.T(ctx, `Hello %s,
+
+%s has proposed changes to the recipe "%s".
+
+You can compare the versions, then accept or reject the changes:
+%s
+
+Best regards,
+Recipe Book`, username, proposerName, recipeTitle, proposalURL)
+
+	return mc.SendEmail(ctx, userEmail, username, subject, content)
+}
+
+func SendProposalAcceptedNotification(ctx context.Context, mc MailClient, userEmail, username, recipeTitle, proposalURL string) error {
+	subject := i18n.T(ctx, "Your changes were accepted: %s", recipeTitle)
+	content := i18n.T(ctx, `Hello %s,
+
+The changes that you proposed to the recipe "%s" were accepted:
+%s
+
+Best regards,
+Recipe Book`, username, recipeTitle, proposalURL)
+
+	return mc.SendEmail(ctx, userEmail, username, subject, content)
+}
+
+func SendProposalRejectedNotification(ctx context.Context, mc MailClient, userEmail, username, recipeTitle, proposalURL string) error {
+	subject := i18n.T(ctx, "Your changes were rejected: %s", recipeTitle)
+	content := i18n.T(ctx, `Hello %s,
+
+The changes that you proposed to the recipe "%s" were rejected:
+%s
+
+Best regards,
+Recipe Book`, username, recipeTitle, proposalURL)
+
+	return mc.SendEmail(ctx, userEmail, username, subject, content)
+}

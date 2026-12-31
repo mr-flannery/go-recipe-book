@@ -12,7 +12,7 @@ import (
 )
 
 // recipeData implements accounts.RecipeData.
-type recipeData struct{ recipesErr, translationsErr, commentsErr, tagsErr error }
+type recipeData struct{ recipesErr, translationsErr, commentsErr, tagsErr, proposalsErr error }
 
 func (d recipeData) GetEditedTranslationsByAuthor(context.Context, int) ([]recipes.Translation, error) {
 	return []recipes.Translation{{RecipeID: 10, IsEdited: true}}, d.translationsErr
@@ -30,6 +30,14 @@ func (d recipeData) GetAllUserTags(_ context.Context, userID int) ([]recipes.Use
 	return []recipes.UserTag{{UserID: userID, Name: "favorite"}}, d.tagsErr
 }
 
+func (d recipeData) GetProposalsInvolving(_ context.Context, userID int) ([]recipes.Proposal, error) {
+	return []recipes.Proposal{{ID: 30, ProposerID: userID}}, d.proposalsErr
+}
+
+func (d recipeData) CountProposalsToReview(context.Context, domain.Actor) (int, error) {
+	return 0, nil
+}
+
 func TestService_ExportData_ContainsEverythingOfTheUser(t *testing.T) {
 	service, _ := newService(&fakes.AccountRepository{GetUserFunc: returnsUser(accounts.User{ID: 1, IsActive: true})})
 	service.Recipes = recipeData{}
@@ -42,7 +50,7 @@ func TestService_ExportData_ContainsEverythingOfTheUser(t *testing.T) {
 	if export.User.ID != 1 || !export.ExportedAt.Equal(now) || export.Preferences != accounts.DefaultPreferences(1) {
 		t.Errorf("unexpected export: %+v", export)
 	}
-	if len(export.Recipes) != 1 || export.Recipes[0].AuthorID != 1 || len(export.Translations) != 1 || len(export.Comments) != 1 || len(export.UserTags) != 1 {
+	if len(export.Recipes) != 1 || export.Recipes[0].AuthorID != 1 || len(export.Translations) != 1 || len(export.Comments) != 1 || len(export.UserTags) != 1 || len(export.Proposals) != 1 {
 		t.Errorf("unexpected contents: %+v", export)
 	}
 }
@@ -57,6 +65,7 @@ func TestService_ExportData_ReturnsErrorWhenSomethingCannotBeLoaded(t *testing.T
 		"translations":  {data: recipeData{translationsErr: errRepo}},
 		"comments":      {data: recipeData{commentsErr: errRepo}},
 		"personal tags": {data: recipeData{tagsErr: errRepo}},
+		"proposals":     {data: recipeData{proposalsErr: errRepo}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

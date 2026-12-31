@@ -53,7 +53,11 @@ func (s *Service) GetTranslationForEditing(ctx context.Context, actor domain.Act
 	if err != nil {
 		return Recipe{}, err
 	}
-	translations, jobs, err := s.getTranslationsAndJobs(ctx, recipeID)
+	return s.withTranslation(ctx, recipe, language)
+}
+
+func (s *Service) withTranslation(ctx context.Context, recipe Recipe, language domain.Language) (Recipe, error) {
+	translations, jobs, err := s.getTranslationsAndJobs(ctx, recipe.ID)
 	if err != nil {
 		return Recipe{}, err
 	}
@@ -70,6 +74,11 @@ func (s *Service) UpdateTranslation(ctx context.Context, actor domain.Actor, rec
 	if _, err := s.GetTranslationForEditing(ctx, actor, recipeID, language); err != nil {
 		return err
 	}
+	return s.updateTranslation(ctx, recipeID, language, draft, func(Repository) error { return nil })
+}
+
+// updateTranslation saves the draft only if alongside succeeds, which runs in the same transaction.
+func (s *Service) updateTranslation(ctx context.Context, recipeID int, language domain.Language, draft Draft, alongside func(tx Repository) error) error {
 	draft = draft.trimmed()
 	if err := draft.validate(); err != nil {
 		return err
@@ -79,6 +88,9 @@ func (s *Service) UpdateTranslation(ctx context.Context, actor domain.Actor, rec
 		return err
 	}
 	return s.repo.Atomically(ctx, func(tx Repository) error {
+		if err := alongside(tx); err != nil {
+			return err
+		}
 		// Without its job, a running translation is discarded.
 		if err := tx.DeleteUnfinishedTranslationJob(ctx, recipeID, language); err != nil {
 			return err

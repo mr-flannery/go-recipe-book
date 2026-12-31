@@ -17,3 +17,20 @@ func NormalizeTagNames(names []string) []string {
 	}
 	return normalized
 }
+
+func TagNames(tags []Tag) []string {
+	names := make([]string, len(tags))
+	for i, tag := range tags {
+		names[i] = tag.Name
+	}
+	return names
+}
+
+// NewTags returns tags that aren't saved yet, for showing them in a form.
+func NewTags(names []string) []Tag {
+	var tags []Tag
+	for _, name := range NormalizeTagNames(names) {
+		tags = append(tags, Tag{Name: name})
+	}
+	return tags
+}

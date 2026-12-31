@@ -27,7 +27,7 @@ Business rules live in domain packages that know nothing about HTTP, Postgres or
 | Package in `src/` | Content |
 |---|---|
 | `domain` | What the domain packages share: `Actor`, `Clock` and the errors `ErrNotFound`, `ErrForbidden`, `ErrInvalid` |
-| `recipes` | Recipes, tags, comments, images, filters, translations |
+| `recipes` | Recipes, tags, comments, images, filters, translations, proposals |
 | `accounts` | Users, sessions, registrations, passwords, API keys, preferences, data export |
 | `extraction` | Extraction jobs: states, retries, feedback, turning input into a recipe |
 | `adapters/postgres` | One repository per domain package |
@@ -99,6 +99,18 @@ Recipes are shown in the language of the request if there is a translation, or e
 - **Changes of the original.** A translation stores the fingerprint of the texts that it was made from. If it differs from that of the original, the translation is outdated. Saving changed texts requests a new translation.
 - **Changes of the translation.** The author can edit it. From then on, it is only marked as outdated and never replaced.
 - **Concurrency.** Editing the original or the translation replaces or deletes the unfinished job. A running translation only saves its result if its job is still the one that it claimed.
+
+## Proposed changes
+
+Every user can propose changes to the recipes of others, or to one of their translations. The author gets the edit form with the proposed version, can adjust it, and accepts or rejects the proposal as a whole. Admins decide on proposals for recipes without an author.
+
+- **Contents.** `recipe_proposals` stores the version that the proposer started from and the one that they made of it. A proposed image is stored next to them. Proposals for translations only consist of texts.
+- **Later changes of the recipe.** `Proposal.mergedInto` applies only what the proposer has changed, so everything else keeps the author's later changes. If both have changed the same field, the proposal wins, but the author is warned, see `Proposal.conflictsWith`. Tags are merged one by one.
+- **Outdated forms.** The forms contain the version of the recipe that they were filled with. If it has changed when the form is submitted, the user has to submit it again. Otherwise, accepting two proposals in two tabs would undo the first one.
+- **Decisions.** `CloseOpenProposal` runs in the same transaction as the change of the recipe, so only the first decision counts. An accepted change of a translation counts as an edit by the author, so the translation is no longer replaced automatically.
+- **Visibility.** Only the proposer and those who may edit the recipe see a proposal.
+- **Notifications.** `recipes.Notifier` sends emails for new proposals and for decisions. The navigation shows the number of open proposals, which is only queried when a page is rendered, see `UserInfo.ProposalsToReview`.
+- **Deletion.** Proposals are deleted with the recipe or with the account of the proposer.
 
 ## Adding a use case
 

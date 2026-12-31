@@ -62,6 +62,22 @@ type Repository interface {
 	// GetTranslationTries returns the latest tries, newest first.
 	GetTranslationTries(ctx context.Context, recipeID int, language domain.Language, limit int) ([]TranslationTry, error)
 
+	InsertProposal(ctx context.Context, proposal Proposal, image []byte) (int, error)
+	// GetProposal returns the proposal with its ProposerName.
+	GetProposal(ctx context.Context, proposalID int) (Proposal, error)
+	// GetProposalImage returns domain.ErrNotFound if the proposal has no image, too.
+	GetProposalImage(ctx context.Context, proposalID int) ([]byte, error)
+	// CloseOpenProposal stores the Status, Answer and ClosedAt. It returns false without changing
+	// anything if the stored proposal isn't open anymore. It is one statement, so that only one of
+	// several concurrent decisions counts.
+	CloseOpenProposal(ctx context.Context, proposal Proposal) (bool, error)
+	// ListProposals returns open proposals first, and among each other the newest first.
+	ListProposals(ctx context.Context, filter ProposalFilter, limit, offset int) ([]ProposalListItem, error)
+	CountProposals(ctx context.Context, filter ProposalFilter) (int, error)
+	// GetProposalsInvolving returns the proposals that the user has made, and those with an answer
+	// for the user's recipes.
+	GetProposalsInvolving(ctx context.Context, userID int) ([]Proposal, error)
+
 	// The image lookups return domain.ErrNotFound for recipes without an image, too.
 	GetImageUpdatedAt(ctx context.Context, recipeID int) (time.Time, error)
 	GetImage(ctx context.Context, recipeID int) (RecipeImage, error)
@@ -99,6 +115,13 @@ type Repository interface {
 	UpdateComment(ctx context.Context, comment Comment) (Comment, error)
 	DeleteComment(ctx context.Context, commentID int) error
 	DeleteCommentsOnRecipe(ctx context.Context, recipeID int) error
+}
+
+type Notifier interface {
+	// ProposalReceived tells the author of the recipe, or an admin if it has none.
+	ProposalReceived(ctx context.Context, recipe Recipe, proposal Proposal) error
+	// ProposalDecided tells the proposer that the proposal was accepted or rejected.
+	ProposalDecided(ctx context.Context, recipe Recipe, proposal Proposal) error
 }
 
 type ImageProcessor interface {

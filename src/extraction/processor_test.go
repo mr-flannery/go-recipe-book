@@ -73,7 +73,7 @@ func (w *world) process(job extraction.Job) extraction.Result {
 	job.Status = extraction.JobStatusProcessing
 	return extraction.NewProcessor(extraction.ProcessorDeps{
 		Repo:      w.repo,
-		Recipes:   recipes.NewService(w.recipeRepo, noImages{}, clock),
+		Recipes:   recipes.NewService(w.recipeRepo, noImages{}, nil, clock),
 		Extractor: w,
 		Websites:  w,
 		Videos:    w,

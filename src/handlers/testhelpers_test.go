@@ -23,7 +23,7 @@ func withAdmin(req *http.Request) *http.Request {
 }
 
 func newRecipeService(repo *fakes.RecipeRepository) *recipes.Service {
-	return recipes.NewService(repo, imaging.NewProcessor(), time.Now)
+	return recipes.NewService(repo, imaging.NewProcessor(), &fakes.RecipeNotifier{}, time.Now)
 }
 
 var testCookie = auth.NewSessionCookie(true)

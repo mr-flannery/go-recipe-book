@@ -7,9 +7,10 @@
     font-size: 0.8rem;
     font-weight: 500;
 }
-.job-status.pending { background: #fef3cd; color: #856404; }
+.job-status.pending, .job-status.open { background: #fef3cd; color: #856404; }
 .job-status.processing { background: #cce5ff; color: #004085; }
-.job-status.completed { background: #d4edda; color: #155724; }
-.job-status.failed { background: #f8d7da; color: #721c24; }
+.job-status.completed, .job-status.accepted { background: #d4edda; color: #155724; }
+.job-status.withdrawn { background: var(--rule); color: var(--muted); }
+.job-status.failed, .job-status.rejected { background: #f8d7da; color: #721c24; }
 </style>
 {{end}}

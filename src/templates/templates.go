@@ -65,11 +65,7 @@ var funcMap = template.FuncMap{
 		return m
 	},
 	"joinTagNames": func(tags []recipes.Tag) string {
-		names := make([]string, len(tags))
-		for i, t := range tags {
-			names[i] = t.Name
-		}
-		return strings.Join(names, ",")
+		return strings.Join(recipes.TagNames(tags), ",")
 	},
 	"renderMarkdown": func(source string) template.HTML {
 		html, err := markdown.Render(source)

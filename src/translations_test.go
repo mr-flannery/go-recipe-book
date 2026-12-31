@@ -40,6 +40,12 @@ func computedTexts() []string {
 	for _, language := range domain.Languages {
 		texts = append(texts, language.Name())
 	}
+	for _, status := range recipes.ProposalStatuses {
+		texts = append(texts, string(status))
+	}
+	for _, field := range recipes.ProposalFields {
+		texts = append(texts, string(field))
+	}
 	for _, part := range recipes.TextParts {
 		texts = append(texts, part.Name())
 	}

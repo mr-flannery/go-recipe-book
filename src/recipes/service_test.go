@@ -43,7 +43,7 @@ func (f fakeImages) WithThumbnailGenerator(_ context.Context, use func(generate 
 }
 
 func newService(repo *fakes.RecipeRepository, images fakeImages) *recipes.Service {
-	return recipes.NewService(repo, images, func() time.Time { return now })
+	return recipes.NewService(repo, images, &fakes.RecipeNotifier{}, func() time.Time { return now })
 }
 
 func storedRecipe(context.Context, int) (recipes.Recipe, error) {
@@ -55,7 +55,7 @@ func validDraft() recipes.Draft {
 }
 
 func newDatabaseService(testDB *testutil.TestDatabase) *recipes.Service {
-	return recipes.NewService(postgres.NewRecipeRepository(testDB.DB), imaging.NewProcessor(), time.Now)
+	return recipes.NewService(postgres.NewRecipeRepository(testDB.DB), imaging.NewProcessor(), &fakes.RecipeNotifier{}, time.Now)
 }
 
 func TestCreate_StoresTrimmedTextsWithAuthorAndTimes(t *testing.T) {

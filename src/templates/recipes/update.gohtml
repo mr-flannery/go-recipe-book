@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{t "Edit Recipe"}} - {{.Recipe.Title}} - Schmecken musset!</title>
+    <title>{{template "update-heading" .}} - {{.Recipe.Title}} - Schmecken musset!</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicons/sm-text.svg">
     <script src="{{npmAsset `cropperjs/dist/cropper.min.js`}}"></script>
     <link rel="stylesheet" href="{{npmAsset `easymde/dist/easymde.min.css`}}">
@@ -17,16 +17,20 @@
 
     <main class="main-content">
         <div class="page-header">
-            <h1>{{t "Edit Recipe"}}</h1>
-            {{if .TranslationLanguage}}
+            <h1>{{template "update-heading" .}}</h1>
+            {{if and .Proposal .Proposal.IsNew}}
+            <p>{{if .TranslationLanguage}}{{t "You are proposing changes to the translation: %s." (t .TranslationLanguage.Name)}} {{end}}{{t "The author of the recipe can adjust, accept or reject them."}}</p>
+            {{else if .TranslationLanguage}}
             <p>{{t "You are editing the translation: %s. It will no longer be updated automatically when the original changes." (t .TranslationLanguage.Name)}}</p>
             {{end}}
         </div>
 
         <div class="card" style="max-width: 800px; margin: 0 auto;">
             {{if .Error}}<div class="error">{{.Error}}</div>{{end}}
+            {{with .Proposal}}{{if .Conflicts}}<div class="error">{{template "proposal-conflicts" .Conflicts}}</div>{{end}}{{end}}
             <form id="recipe-form" method="POST" enctype="multipart/form-data">
                 <input type="hidden" name="id" value="{{.Recipe.ID}}">
+                {{with .Proposal}}<input type="hidden" name="version" value="{{.Version}}">{{end}}
                 
                 <div class="form-group">
                     <label for="title">{{t "Recipe Title *"}}</label>
@@ -42,6 +46,15 @@
                 {{if not .TranslationLanguage}}
                 <div class="form-group">
                     <label for="image">{{t "Recipe Image"}}</label>
+                    {{with .Proposal}}{{if .HasImage}}
+                    <div class="current-image" style="margin-bottom: 20px;">
+                        <img src="/proposals/{{.ID}}/image" alt="{{t "Proposed image"}}">
+                        <label style="display: flex; align-items: center; gap: 8px; margin-top: 15px;">
+                            <input type="checkbox" style="width: auto; margin: 0;" name="use_proposed_image" value="1" {{if .UseImage}}checked{{end}}>
+                            {{t "Use the proposed image"}}
+                        </label>
+                    </div>
+                    {{end}}{{end}}
                     {{if .Recipe.ImageUpdatedAt}}
                     <div id="current-image-container" class="current-image">
                         <img id="current-image" src="{{imageURL .Recipe.ID .Recipe.ImageUpdatedAt}}" alt="{{t "Current recipe image"}}">
@@ -127,17 +140,24 @@
                 {{template "recipe-language-select" .Recipe.Language}}
                 {{end}}
 
+                {{with .Proposal}}
+                <div class="form-group">
+                    <label for="note">{{if .IsNew}}{{t "Message to the author"}}{{else}}{{t "Message to the proposer"}}{{end}}</label>
+                    <textarea id="note" name="note" rows="3">{{.Note}}</textarea>
+                    <div class="help-text">{{if .IsNew}}{{t "Optional. Explain why you suggest these changes."}}{{else}}{{t "Optional."}}{{end}}</div>
+                </div>
+                {{end}}
             </form>
         </div>
     </main>
 
     <div class="sticky-actions">
         <div class="sticky-actions-inner">
-            <button type="submit" form="recipe-form" class="btn primary" aria-label="{{t "Update"}}">
+            <button type="submit" form="recipe-form" class="btn primary" aria-label="{{template "update-submit" .}}" title="{{template "update-submit" .}}">
                 <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <polyline points="20 6 9 17 4 12"/>
                 </svg>
-                <span class="btn-text">{{t "Update"}}</span>
+                <span class="btn-text">{{template "update-submit" .}}</span>
             </button>
             <a href="{{.BackURL}}" class="btn" aria-label="{{t "Cancel"}}">
                 <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -172,3 +192,7 @@
 </body>
 </html>
 {{end}}
+
+{{define "update-heading"}}{{if not .Proposal}}{{t "Edit Recipe"}}{{else if .Proposal.IsNew}}{{t "Propose Changes"}}{{else}}{{t "Accept Changes"}}{{end}}{{end}}
+
+{{define "update-submit"}}{{if not .Proposal}}{{t "Update"}}{{else if .Proposal.IsNew}}{{t "Submit proposal"}}{{else}}{{t "Accept"}}{{end}}{{end}}

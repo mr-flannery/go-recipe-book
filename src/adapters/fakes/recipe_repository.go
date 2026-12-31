@@ -9,7 +9,7 @@ import (
 )
 
 // RecipeRepository implements recipes.Repository. Methods without a function return
-// zero values, or domain.ErrNotFound for images, recipes of extraction jobs and the next translation job.
+// zero values, or domain.ErrNotFound for images, proposals, recipes of extraction jobs and the next translation job.
 type RecipeRepository struct {
 	InsertRecipeFunc                   func(ctx context.Context, recipe recipes.Recipe) (int, error)
 	UpdateRecipeFunc                   func(ctx context.Context, recipe recipes.Recipe) error
@@ -60,6 +60,13 @@ type RecipeRepository struct {
 	CountTranslationJobsFunc           func(ctx context.Context) (int, error)
 	InsertTranslationTryFunc           func(ctx context.Context, try recipes.TranslationTry) error
 	GetTranslationTriesFunc            func(ctx context.Context, recipeID int, language domain.Language, limit int) ([]recipes.TranslationTry, error)
+	InsertProposalFunc                 func(ctx context.Context, proposal recipes.Proposal, image []byte) (int, error)
+	GetProposalFunc                    func(ctx context.Context, proposalID int) (recipes.Proposal, error)
+	GetProposalImageFunc               func(ctx context.Context, proposalID int) ([]byte, error)
+	CloseOpenProposalFunc              func(ctx context.Context, proposal recipes.Proposal) (bool, error)
+	ListProposalsFunc                  func(ctx context.Context, filter recipes.ProposalFilter, limit, offset int) ([]recipes.ProposalListItem, error)
+	CountProposalsFunc                 func(ctx context.Context, filter recipes.ProposalFilter) (int, error)
+	GetProposalsInvolvingFunc          func(ctx context.Context, userID int) ([]recipes.Proposal, error)
 }
 
 // Atomically can't undo anything, so tests of rollbacks need a database.
@@ -406,6 +413,55 @@ func (f *RecipeRepository) InsertTranslationTry(ctx context.Context, try recipes
 func (f *RecipeRepository) GetTranslationTries(ctx context.Context, recipeID int, language domain.Language, limit int) ([]recipes.TranslationTry, error) {
 	if f.GetTranslationTriesFunc != nil {
 		return f.GetTranslationTriesFunc(ctx, recipeID, language, limit)
+	}
+	return nil, nil
+}
+
+func (f *RecipeRepository) InsertProposal(ctx context.Context, proposal recipes.Proposal, image []byte) (int, error) {
+	if f.InsertProposalFunc != nil {
+		return f.InsertProposalFunc(ctx, proposal, image)
+	}
+	return 0, nil
+}
+
+func (f *RecipeRepository) GetProposal(ctx context.Context, proposalID int) (recipes.Proposal, error) {
+	if f.GetProposalFunc != nil {
+		return f.GetProposalFunc(ctx, proposalID)
+	}
+	return recipes.Proposal{}, domain.ErrNotFound
+}
+
+func (f *RecipeRepository) GetProposalImage(ctx context.Context, proposalID int) ([]byte, error) {
+	if f.GetProposalImageFunc != nil {
+		return f.GetProposalImageFunc(ctx, proposalID)
+	}
+	return nil, domain.ErrNotFound
+}
+
+func (f *RecipeRepository) CloseOpenProposal(ctx context.Context, proposal recipes.Proposal) (bool, error) {
+	if f.CloseOpenProposalFunc != nil {
+		return f.CloseOpenProposalFunc(ctx, proposal)
+	}
+	return true, nil
+}
+
+func (f *RecipeRepository) ListProposals(ctx context.Context, filter recipes.ProposalFilter, limit, offset int) ([]recipes.ProposalListItem, error) {
+	if f.ListProposalsFunc != nil {
+		return f.ListProposalsFunc(ctx, filter, limit, offset)
+	}
+	return nil, nil
+}
+
+func (f *RecipeRepository) CountProposals(ctx context.Context, filter recipes.ProposalFilter) (int, error) {
+	if f.CountProposalsFunc != nil {
+		return f.CountProposalsFunc(ctx, filter)
+	}
+	return 0, nil
+}
+
+func (f *RecipeRepository) GetProposalsInvolving(ctx context.Context, userID int) ([]recipes.Proposal, error) {
+	if f.GetProposalsInvolvingFunc != nil {
+		return f.GetProposalsInvolvingFunc(ctx, userID)
 	}
 	return nil, nil
 }

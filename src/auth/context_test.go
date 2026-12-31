@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/mr-flannery/go-recipe-book/src/adapters/fakes"
 	"github.com/mr-flannery/go-recipe-book/src/domain"
 	"github.com/mr-flannery/go-recipe-book/src/i18n"
+	"github.com/mr-flannery/go-recipe-book/src/recipes"
 )
 
 // repositoryWithSession has one session, "valid-session", of an admin.
@@ -57,6 +59,8 @@ func userInfoFor(t *testing.T, repo *fakes.AccountRepository, cookies ...*http.C
 	if captured == nil {
 		t.Fatal("expected user info in context")
 	}
+	// Functions can't be compared.
+	captured.countProposals = nil
 	return *captured
 }
 
@@ -67,18 +71,46 @@ func TestUserContextMiddleware_PopulatesContextWhenSessionIsValid(t *testing.T) 
 		IsLoggedIn: true, IsAdmin: true, Username: "testuser", UserID: 1,
 		Theme: accounts.ThemeBistro, PageSize: 50, ViewMode: accounts.ViewModeList,
 	}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("expected %+v, got %+v", want, got)
+	}
+}
+
+func TestUserInfo_ProposalsToReview_CountsOnlyWhenNeeded(t *testing.T) {
+	counts := 0
+	service := newService(repositoryWithSession())
+	service.Recipes = recipes.NewService(&fakes.RecipeRepository{
+		CountProposalsFunc: func(_ context.Context, filter recipes.ProposalFilter) (int, error) {
+			counts++
+			return filter.AuthorID + 2, nil
+		},
+	}, nil, nil, time.Now)
+	var userInfo *UserInfo
+	handler := UserContextMiddleware(service, NewSessionCookie(true), failOnError(t))(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		userInfo = GetUserInfoFromContext(r.Context())
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(&http.Cookie{Name: "session", Value: "valid-session"})
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+
+	if counts != 0 {
+		t.Error("expected no query before a page shows the count")
+	}
+	if got := userInfo.ProposalsToReview(); got != 3 || counts != 1 {
+		t.Errorf("expected 3 proposals from one query, got %d from %d", got, counts)
+	}
+	if got := (&UserInfo{}).ProposalsToReview(); got != 0 {
+		t.Errorf("expected none for visitors, got %d", got)
 	}
 }
 
 func TestUserContextMiddleware_SetsGuestInfoWhenThereIsNoValidSession(t *testing.T) {
 	guest := UserInfo{Theme: accounts.DefaultTheme}
 
-	if got := userInfoFor(t, repositoryWithSession()); got != guest {
+	if got := userInfoFor(t, repositoryWithSession()); !reflect.DeepEqual(got, guest) {
 		t.Errorf("without cookie: expected %+v, got %+v", guest, got)
 	}
-	if got := userInfoFor(t, repositoryWithSession(), &http.Cookie{Name: "session", Value: "invalid-session"}); got != guest {
+	if got := userInfoFor(t, repositoryWithSession(), &http.Cookie{Name: "session", Value: "invalid-session"}); !reflect.DeepEqual(got, guest) {
 		t.Errorf("with invalid session: expected %+v, got %+v", guest, got)
 	}
 }
