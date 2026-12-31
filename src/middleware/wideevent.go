@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/mr-flannery/go-recipe-book/src/logging"
+	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type responseRecorder struct {
@@ -37,18 +39,24 @@ func WideEventMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		startTime := time.Now()
 
+		query := redactQuery(r.URL.RawQuery)
+		if query != r.URL.RawQuery {
+			// otelhttp has already added the original one.
+			trace.SpanFromContext(r.Context()).SetAttributes(semconv.URLQuery(query))
+		}
+
 		event := logging.NewWideEvent()
 		event.SetMany(envContext)
 		event.SetMany(map[string]any{
 			"http.method":      r.Method,
 			"http.path":        r.URL.Path,
-			"http.query":       r.URL.RawQuery,
+			"http.query":       query,
 			"http.user_agent":  r.UserAgent(),
 			"http.remote_addr": r.RemoteAddr,
 		})
 
 		if referer := r.Referer(); referer != "" {
-			event.Set("http.referer", referer)
+			event.Set("http.referer", redactURL(referer))
 		}
 
 		ctx := logging.ContextWithWideEvent(r.Context(), event)

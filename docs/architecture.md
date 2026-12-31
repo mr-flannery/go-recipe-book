@@ -93,6 +93,7 @@ Recipes are shown in the language of the request if there is a translation, or e
 - **Original language.** Detected from typical words whenever it is needed, see `Recipe.OriginalLanguage`. `recipes.language` is only set if the author has chosen it, or if the LLM found out that the detection was wrong.
 - **Requests.** Every user can request a missing translation. That creates a row in `translation_jobs`, which `recipes.TranslationProcessor` turns into one in `recipe_translations`. The worker polls for jobs. After four failed attempts, the translation has to be requested again.
 - **Progress.** `translation_jobs` keeps the latest job for each recipe and language, also after it has finished. Admins see them at `/admin/translations`, including the last error. Each attempt is traced as `translation.process_job`.
+- **Checks.** A translation is only saved if no text is missing and the numbers in each text are the same as in the original, see `checkNumbers`. Otherwise the attempt has failed and is repeated like after any other error.
 - **Changes of the original.** A translation stores the fingerprint of the texts that it was made from. If it differs from that of the original, the translation is outdated. Saving changed texts requests a new translation.
 - **Changes of the translation.** The author can edit it. From then on, it is only marked as outdated and never replaced.
 - **Concurrency.** Editing the original or the translation replaces or deletes the unfinished job. A running translation only saves its result if its job is still the one that it claimed.

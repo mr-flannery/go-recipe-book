@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -41,7 +42,7 @@ func (t Texts) Fingerprint() string {
 
 var errIncompleteTranslation = errors.New("translation lacks some of the texts")
 
-// checkTranslation makes sure that no text got lost.
+// checkTranslation makes sure that no text got lost and that the quantities are the same.
 func (t Texts) checkTranslation(translated Texts) error {
 	isLost := func(original, translated string) bool {
 		return strings.TrimSpace(original) != "" && strings.TrimSpace(translated) == ""
@@ -49,6 +50,16 @@ func (t Texts) checkTranslation(translated Texts) error {
 	if isLost(t.Title, translated.Title) || isLost(t.Description, translated.Description) ||
 		isLost(t.IngredientsMD, translated.IngredientsMD) || isLost(t.InstructionsMD, translated.InstructionsMD) {
 		return errIncompleteTranslation
+	}
+	for _, part := range []struct{ name, original, translated string }{
+		{"title", t.Title, translated.Title},
+		{"description", t.Description, translated.Description},
+		{"ingredients", t.IngredientsMD, translated.IngredientsMD},
+		{"instructions", t.InstructionsMD, translated.InstructionsMD},
+	} {
+		if err := checkNumbers(part.original, part.translated); err != nil {
+			return fmt.Errorf("%s: %w", part.name, err)
+		}
 	}
 	return nil
 }
