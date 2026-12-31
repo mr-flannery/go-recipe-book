@@ -10,6 +10,7 @@ import (
 	"github.com/mr-flannery/go-recipe-book/src/domain"
 	"github.com/mr-flannery/go-recipe-book/src/extraction"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
+	"github.com/mr-flannery/go-recipe-book/src/recipes"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -20,6 +21,9 @@ var tracer = otel.Tracer("extraction")
 const (
 	jobHeartbeatInterval  = 1 * time.Minute
 	staleJobCheckInterval = 1 * time.Minute
+
+	// Someone is usually waiting for a translation in front of the recipe.
+	translationPollInterval = 2 * time.Second
 )
 
 type Config struct {
@@ -27,19 +31,22 @@ type Config struct {
 	PollInterval time.Duration
 }
 
-// Worker decides when and how many extraction jobs run. extraction.Processor knows what to do.
+// Worker decides when and how many extraction and translation jobs run. The processors know what
+// to do.
 type Worker struct {
-	config    Config
-	processor *extraction.Processor
-	stopCh    chan struct{}
-	wg        sync.WaitGroup
+	config       Config
+	processor    *extraction.Processor
+	translations *recipes.TranslationProcessor
+	stopCh       chan struct{}
+	wg           sync.WaitGroup
 }
 
-func New(config Config, processor *extraction.Processor) *Worker {
+func New(config Config, processor *extraction.Processor, translations *recipes.TranslationProcessor) *Worker {
 	return &Worker{
-		config:    config,
-		processor: processor,
-		stopCh:    make(chan struct{}),
+		config:       config,
+		processor:    processor,
+		translations: translations,
+		stopCh:       make(chan struct{}),
 	}
 }
 
@@ -48,8 +55,11 @@ func (w *Worker) Start() {
 
 	for i := 0; i < w.config.Concurrency; i++ {
 		w.wg.Add(1)
-		go w.workerLoop(i)
+		go w.pollLoop(w.config.PollInterval, func() { w.processNextJob(i) })
 	}
+
+	w.wg.Add(1)
+	go w.pollLoop(translationPollInterval, w.processNextTranslation)
 
 	w.wg.Add(1)
 	go w.dailyRetryLoop()
@@ -87,10 +97,10 @@ func (w *Worker) isStopping() bool {
 	}
 }
 
-func (w *Worker) workerLoop(workerID int) {
+func (w *Worker) pollLoop(interval time.Duration, processNext func()) {
 	defer w.wg.Done()
 
-	ticker := time.NewTicker(w.config.PollInterval)
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
 	for {
@@ -102,7 +112,7 @@ func (w *Worker) workerLoop(workerID int) {
 			if w.isStopping() {
 				return
 			}
-			w.processNextJob(workerID)
+			processNext()
 		}
 	}
 }

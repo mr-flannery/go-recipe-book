@@ -78,7 +78,9 @@ type recipeListData struct {
 func (h *Handler) listRecipes(r *http.Request, filterState FilterState, viewMode string) (recipeListData, error) {
 	ctx := r.Context()
 	actor := auth.ActorFromContext(ctx)
-	result, err := h.Recipes.List(ctx, actor, filterState.toFilter(actor))
+	filter := filterState.toFilter(actor)
+	filter.Language = i18n.FromContext(ctx)
+	result, err := h.Recipes.List(ctx, actor, filter)
 	if err != nil {
 		return recipeListData{}, err
 	}
@@ -218,7 +220,7 @@ func (h *Handler) PostUpdateRecipeHandler(w http.ResponseWriter, r *http.Request
 		sendTextError(w, r, err, messages)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/recipes/%d", recipeID), http.StatusSeeOther)
+	http.Redirect(w, r, originalRecipePath(r, draft.ApplyTo(recipe)), http.StatusSeeOther)
 }
 
 func (h *Handler) ViewRecipeHandler(w http.ResponseWriter, r *http.Request) {
@@ -237,7 +239,7 @@ func (h *Handler) ViewRecipeHandler(w http.ResponseWriter, r *http.Request) {
 	logging.Add(ctx, "recipe.id", recipeID)
 
 	actor := auth.ActorFromContext(ctx)
-	view, err := h.Recipes.View(ctx, actor, recipeID)
+	view, err := h.Recipes.View(ctx, actor, recipeID, recipeLanguage(r))
 	if err != nil {
 		h.renderErrorPage(w, r, err, messages)
 		return
@@ -251,6 +253,7 @@ func (h *Handler) ViewRecipeHandler(w http.ResponseWriter, r *http.Request) {
 	currentUser := auth.GetUserFromContext(ctx)
 	h.Renderer.RenderPage(w, r, "view.gohtml", struct {
 		Recipe      recipes.Recipe
+		Translation translationStatusData
 		UserTags    []recipes.UserTag
 		Comments    []CommentTemplateData
 		IsLoggedIn  bool
@@ -259,6 +262,7 @@ func (h *Handler) ViewRecipeHandler(w http.ResponseWriter, r *http.Request) {
 		UserInfo    *auth.UserInfo
 	}{
 		Recipe:      view.Recipe,
+		Translation: newTranslationStatusData(r, view.Translation),
 		UserTags:    view.Recipe.UserTags,
 		Comments:    comments,
 		IsLoggedIn:  currentUser != nil,

@@ -7,18 +7,8 @@
     <title>{{t "Admin: Extraction Jobs"}} - Schmecken musset!</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicons/sm-text.svg">
     <link rel="stylesheet" href="{{stylesheet .UserInfo.Theme}}">
+    {{template "job-status-style"}}
     <style>
-        .job-status {
-            display: inline-block;
-            padding: 4px 8px;
-            border-radius: 4px;
-            font-size: 0.8rem;
-            font-weight: 500;
-        }
-        .job-status.pending { background: #fef3cd; color: #856404; }
-        .job-status.processing { background: #cce5ff; color: #004085; }
-        .job-status.completed { background: #d4edda; color: #155724; }
-        .job-status.failed { background: #f8d7da; color: #721c24; }
         .job-type {
             display: inline-block;
             padding: 2px 6px;
@@ -119,17 +109,7 @@
                 </div>
             </div>
 
-            {{if gt .TotalPages 1}}
-            <div style="margin-top: 20px; display: flex; justify-content: center; gap: 10px;">
-                {{if gt .Page 1}}
-                <a href="/admin/jobs?page={{subtract .Page 1}}" class="btn">{{t "Previous"}}</a>
-                {{end}}
-                <span style="padding: 8px 12px; color: var(--muted);">{{t "Page %d of %d" .Page .TotalPages}}</span>
-                {{if lt .Page .TotalPages}}
-                <a href="/admin/jobs?page={{add .Page 1}}" class="btn">{{t "Next"}}</a>
-                {{end}}
-            </div>
-            {{end}}
+            {{template "list-pagination" .ListPage}}
 
             {{else}}
             <div class="card" style="text-align: center; padding: 40px;">

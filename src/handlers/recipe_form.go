@@ -21,6 +21,10 @@ const maxRecipeFormMemory = 10 << 20
 type recipeFormData struct {
 	UserInfo *auth.UserInfo
 	Recipe   recipes.Recipe
+	// TranslationLanguage is only set if a translation is edited instead of the original.
+	TranslationLanguage domain.Language
+	// BackURL is where canceling leads. It is not used when creating a recipe.
+	BackURL string
 	// CroppedImage is only set when the form is shown again.
 	CroppedImage string
 	RemoveImage  bool
@@ -28,27 +32,36 @@ type recipeFormData struct {
 }
 
 func (h *Handler) renderRecipeForm(w http.ResponseWriter, r *http.Request, name string, recipe recipes.Recipe) {
-	h.Renderer.RenderPage(w, r, name, recipeFormData{UserInfo: auth.GetUserInfoFromContext(r.Context()), Recipe: recipe})
+	h.Renderer.RenderPage(w, r, name, recipeFormData{
+		UserInfo: auth.GetUserInfoFromContext(r.Context()),
+		Recipe:   recipe,
+		BackURL:  originalRecipePath(r, recipe),
+	})
 }
 
 // renderRejectedRecipeForm shows the form again with the values that the user entered.
 func (h *Handler) renderRejectedRecipeForm(w http.ResponseWriter, r *http.Request, name string, recipe recipes.Recipe, draft recipes.Draft, err error) {
-	statusCode, message := errorMessages{}.resolve(r.Context(), err)
-
+	backURL := originalRecipePath(r, recipe)
 	recipe = draft.ApplyTo(recipe)
 	recipe.Tags = nil
 	for _, tagName := range recipes.NormalizeTagNames(draft.TagNames) {
 		recipe.Tags = append(recipe.Tags, recipes.Tag{Name: tagName})
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(statusCode)
-	h.Renderer.RenderPage(w, r, name, recipeFormData{
+	h.renderRejectedForm(w, r, name, recipeFormData{
 		UserInfo:     auth.GetUserInfoFromContext(r.Context()),
 		Recipe:       recipe,
 		CroppedImage: r.FormValue("cropped_image_data"),
 		RemoveImage:  draft.RemoveImage,
-		Error:        capitalize(message) + ".",
-	})
+		BackURL:      backURL,
+	}, err)
+}
+
+func (h *Handler) renderRejectedForm(w http.ResponseWriter, r *http.Request, name string, data recipeFormData, err error) {
+	statusCode, message := errorMessages{}.resolve(r.Context(), err)
+	data.Error = capitalize(message) + "."
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(statusCode)
+	h.Renderer.RenderPage(w, r, name, data)
 }
 
 func capitalize(text string) string {
@@ -66,6 +79,7 @@ func parseRecipeForm(r *http.Request) (recipes.Draft, error) {
 		IngredientsMD:  r.FormValue("ingredients"),
 		InstructionsMD: r.FormValue("instructions"),
 		Source:         r.FormValue("source"),
+		Language:       domain.Language(r.FormValue("language")),
 		TagNames:       strings.Split(r.FormValue("tags"), ","),
 		RemoveImage:    r.FormValue("remove_image") == "1",
 	}

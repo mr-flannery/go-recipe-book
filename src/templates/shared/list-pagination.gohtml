@@ -1,0 +1,13 @@
+{{define "list-pagination"}}
+{{if gt .TotalPages 1}}
+<div style="margin-top: 20px; display: flex; justify-content: center; gap: 10px;">
+    {{if gt .Page 1}}
+    <a href="?page={{subtract .Page 1}}" class="btn">{{t "Previous"}}</a>
+    {{end}}
+    <span style="padding: 8px 12px; color: var(--muted);">{{t "Page %d of %d" .Page .TotalPages}}</span>
+    {{if lt .Page .TotalPages}}
+    <a href="?page={{add .Page 1}}" class="btn">{{t "Next"}}</a>
+    {{end}}
+</div>
+{{end}}
+{{end}}

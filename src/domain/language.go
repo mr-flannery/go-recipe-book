@@ -13,6 +13,25 @@ const (
 
 var Languages = []Language{English, German}
 
+// Name returns the English name, which can be translated.
+func (l Language) Name() string {
+	switch l {
+	case English:
+		return "English"
+	case German:
+		return "German"
+	}
+	return string(l)
+}
+
+// NativeName returns what speakers of the language call it.
+func (l Language) NativeName() string {
+	if l == German {
+		return "Deutsch"
+	}
+	return l.Name()
+}
+
 func (l Language) IsSupported() bool {
 	return slices.Contains(Languages, l)
 }

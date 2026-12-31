@@ -1,0 +1,80 @@
+{{define "admin-translation.gohtml"}}
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{t "Admin: Translation Jobs"}} - Schmecken musset!</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicons/sm-text.svg">
+    <link rel="stylesheet" href="{{stylesheet .UserInfo.Theme}}">
+    <style>
+        .translation-try { margin-bottom: 20px; }
+        .translation-try summary { cursor: pointer; }
+        .translation-try summary h2 { display: inline; font-size: 1.3rem; }
+        .translation-try .muted { color: var(--muted); }
+        .translation-try .table { overflow-x: auto; }
+        .translation-try table { width: 100%; min-width: 600px; border-collapse: collapse; table-layout: fixed; font-size: 0.9rem; }
+        .translation-try caption { text-align: left; padding: 20px 0 8px; font-weight: 600; }
+        .translation-try td, .translation-try th { width: 50%; padding: 8px 12px 8px 0; border-top: 1px solid var(--rule); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+        .translation-try .mistake { color: var(--error); }
+    </style>
+</head>
+<body>
+    {{template "navbar" .UserInfo}}
+
+    <main class="main-content">
+        <div class="page-header">
+            <nav style="margin-bottom: 10px;">
+                <a href="/admin" style="color: var(--muted);">{{t "Admin"}}</a> &rsaquo;
+                <a href="/admin/translations" style="color: var(--muted);">{{t "Translation Jobs"}}</a> &rsaquo; {{t .Language.Name}}
+            </nav>
+            <h1><a href="/recipes/{{.Recipe.ID}}?lang={{.Language}}">{{.Recipe.Title}}</a></h1>
+            <p>{{t "All tries to translate this recipe, newest first"}}</p>
+            {{if .Translation}}{{if .Translation.IsEdited}}<p>{{t "The author has edited the translation since then."}}</p>{{end}}{{end}}
+        </div>
+
+        <div style="max-width: 1100px; margin: 0 auto;">
+            {{range $index, $try := .Tries}}
+            <details class="card translation-try" {{if eq $index 0}}open{{end}}>
+                <summary>
+                    <h2>{{if .IsCorrection}}{{t "Correction"}}{{else}}{{t "Translation"}}{{end}}</h2>
+                    <span class="muted">{{.CreatedAt.Format (t "Jan 2, 2006 15:04:05")}}, {{t "attempt %d" .Attempt}}, {{.Model}}</span>
+                    {{if .ErrorMessage}}<span class="mistake">{{t "Failed"}}</span>
+                    {{else if .Mistakes}}<span class="mistake">{{t "Possible mistakes: %d" (len .Mistakes)}}</span>
+                    {{else}}<span class="muted">{{t "No mistakes found"}}</span>{{end}}
+                </summary>
+                {{if .ErrorMessage}}<p class="mistake">{{.ErrorMessage}}</p>{{else}}
+                {{range .Parts}}
+                <div class="table">
+                    <table>
+                        <caption>{{t .Part.Name}} <span class="muted">({{if .IsUsed}}{{t "saved"}}{{else}}{{t "not saved"}}{{end}})</span></caption>
+                        <thead><tr><th>{{t "Original"}}</th><th>{{t "Translation"}}</th></tr></thead>
+                        <tbody>
+                            {{range .Mistakes}}<tr><td colspan="2" class="mistake">{{template "translation-mistake" .}}</td></tr>{{end}}
+                            {{range .Lines}}
+                            <tr>
+                                <td>{{.Original}}</td>
+                                <td>
+                                    {{if .Before}}<del class="muted">{{.Before}}</del><br><ins>{{.Translated}}</ins>{{else}}{{.Translated}}{{end}}
+                                    {{with .Mistake}}<div class="mistake">{{template "translation-mistake" .}}</div>{{end}}
+                                </td>
+                            </tr>
+                            {{end}}
+                        </tbody>
+                    </table>
+                </div>
+                {{end}}
+                {{end}}
+            </details>
+            {{else}}
+            <div class="card" style="text-align: center; padding: 40px;">
+                <p>{{t "No tries have been recorded for this translation."}}</p>
+            </div>
+            {{end}}
+        </div>
+    </main>
+
+    {{template "footer" .UserInfo}}
+</body>
+</html>
+{{end}}

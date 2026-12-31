@@ -1,0 +1,15 @@
+{{define "job-status-style"}}
+<style>
+.job-status {
+    display: inline-block;
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 0.8rem;
+    font-weight: 500;
+}
+.job-status.pending { background: #fef3cd; color: #856404; }
+.job-status.processing { background: #cce5ff; color: #004085; }
+.job-status.completed { background: #d4edda; color: #155724; }
+.job-status.failed { background: #f8d7da; color: #721c24; }
+</style>
+{{end}}

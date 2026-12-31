@@ -66,7 +66,8 @@ Variables are maintained in the Railway dashboard:
 - `DB_ADMIN_USERNAME`, `DB_ADMIN_EMAIL`, `DB_ADMIN_PASSWORD`: only used to create the first admin.
 - `API_ENCRYPTION_KEY`: exactly 32 bytes. Changing it makes stored API keys unreadable.
 - `OPENROUTER_API_KEY`, `YOUTUBE_API_KEY` (optional)
-- `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`
+- `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_ENDPOINT`
+- `OTEL_EXPORTER_OTLP_HEADERS`: `x-honeycomb-team=<ingest key>`. The key decides which Honeycomb environment receives the data. Production uses `prod`, staging and pull requests share `staging`, where `deployment.environment.name` tells them apart.
 - `RAILWAY_DEPLOYMENT_DRAINING_SECONDS`: must be higher than the shutdown timeout in `src/main.go`.
 
 ### Tester account

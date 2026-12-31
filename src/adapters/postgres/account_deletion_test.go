@@ -66,14 +66,14 @@ func TestAccountService_DeleteUser_OrphansRecipesAndComments(t *testing.T) {
 	}
 
 	service := recipes.NewService(NewRecipeRepository(testDB.DB), nil, time.Now)
-	orphaned, err := service.View(ctx, admin, recipeID)
+	orphaned, err := service.View(ctx, admin, recipeID, domain.English)
 	if err != nil {
 		t.Fatalf("failed to view orphaned recipe: %v", err)
 	}
 	if orphaned.Recipe.AuthorID != 0 || len(orphaned.Comments) != 1 || orphaned.Comments[0].AuthorID != otherID {
 		t.Errorf("expected only the recipe to lose its author, got %+v", orphaned)
 	}
-	kept, err := service.View(ctx, admin, otherRecipeID)
+	kept, err := service.View(ctx, admin, otherRecipeID, domain.English)
 	if err != nil {
 		t.Fatalf("failed to view recipe with orphaned comment: %v", err)
 	}

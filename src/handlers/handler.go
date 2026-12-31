@@ -18,4 +18,6 @@ type Handler struct {
 	// ShuttingDown ends open event streams, which would otherwise block a graceful
 	// shutdown. May be nil.
 	ShuttingDown <-chan struct{}
+	// RunsTranslations is false if the worker that processes translation jobs isn't started.
+	RunsTranslations bool
 }

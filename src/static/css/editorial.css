@@ -366,7 +366,6 @@ a:hover { color: var(--ink); }
 
 .language-option:last-child {
     border-radius: 0 4px 4px 0;
-    margin-left: -1px;
 }
 
 .language-option:hover {
@@ -374,10 +373,88 @@ a:hover { color: var(--ink); }
     color: var(--ink);
 }
 
-.language-option[aria-pressed="true"] {
+.language-option[aria-pressed="true"],
+.language-option[aria-current="true"] {
     background: var(--ink);
     border-color: var(--ink);
     color: var(--paper);
+}
+
+a.language-option {
+    text-decoration: none;
+}
+
+.language-option + .language-option {
+    margin-left: -1px;
+}
+
+.recipe-language {
+    display: flex;
+    justify-content: center;
+    margin: 20px 0 10px;
+}
+
+.translation-status {
+    text-align: center;
+    font-size: 14px;
+    font-style: italic;
+    color: var(--muted);
+    margin-bottom: 20px;
+}
+
+.translation-status .btn {
+    margin-left: 10px;
+}
+
+.translation-mistakes {
+    position: relative;
+    margin-top: 6px;
+}
+
+.translation-mistakes-hint {
+    color: var(--error);
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+    cursor: help;
+}
+
+.translation-mistakes-list {
+    display: none;
+    position: absolute;
+    z-index: 50;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(560px, 100%);
+    max-height: 60vh;
+    overflow-y: auto;
+    padding: 16px 20px;
+    border: 1px solid var(--rule);
+    background: var(--paper);
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+    color: var(--ink);
+    font-style: normal;
+    text-align: left;
+}
+
+.translation-mistakes-hint:hover ~ .translation-mistakes-list,
+.translation-mistakes-hint:focus ~ .translation-mistakes-list,
+.translation-mistakes-list:hover {
+    display: block;
+}
+
+.translation-mistakes-list ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.translation-mistakes-list li + li {
+    margin-top: 12px;
+}
+
+.translation-mistake-line {
+    color: var(--muted);
+    font-size: 13px;
 }
 
 /* Recipe cards grid */
@@ -1398,7 +1475,6 @@ a:hover { color: var(--ink); }
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
     gap: 30px;
-    max-width: 800px;
 }
 
 .admin-link-card {

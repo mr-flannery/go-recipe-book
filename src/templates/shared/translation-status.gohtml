@@ -1,0 +1,38 @@
+{{define "translation-status"}}
+<div id="translation-status" class="translation-status" role="status"
+     {{if .IsInProgress}}hx-get="/recipes/{{.RecipeID}}/translations/{{.Language}}" hx-trigger="every {{if .Job.IsDelayed now}}15s{{else if .Job.IsWaitingForRetry now}}15s{{else}}3s{{end}}" hx-swap="outerHTML"{{end}}>
+    {{if .IsReady}}
+    {{t "The translation is ready."}} <a href="/recipes/{{.RecipeID}}?lang={{.Language}}">{{t "Show it"}}</a>
+    {{else if .IsOriginal}}
+    {{else}}
+        {{if not .IsAvailable}}
+        {{t "This recipe is not available in %s yet." (t .Language.Name)}}
+        {{else if .IsOutdated}}
+        {{t "The original has changed since it was translated."}}
+        {{else if not .Translation.IsEdited}}
+        {{t "Translated automatically."}}
+        {{end}}
+        {{if .IsAvailable}}{{if .Translation.Mistakes}}{{template "translation-mistakes" .}}{{end}}{{end}}
+        {{if .IsInProgress}}
+            {{if .Job.IsWaitingForRetry now}}
+            {{t "The last attempt to translate it failed. It will be tried again automatically in a few minutes."}}
+            {{else if .Job.IsDelayed now}}
+            {{t "The translation is taking longer than usual to start. You don't have to wait here, it will run in the background."}}
+            {{else if .Job.IsProcessing}}
+            {{t "It is being translated. This usually takes less than a minute."}}
+            {{else}}
+            {{t "The translation has been requested and will start in a moment."}}
+            {{end}}
+        {{else if .HasFailed}}
+        {{t "The last attempt to translate it failed."}}
+        {{end}}
+        {{if .CanBeRequested}}
+            {{if .IsLoggedIn}}
+            <button type="button" class="btn" hx-post="/recipes/{{.RecipeID}}/translations/{{.Language}}" hx-target="#translation-status" hx-swap="outerHTML" hx-disabled-elt="this">{{t "Translate"}}</button>
+            {{else}}
+            <a href="/login">{{t "Sign in"}}</a>{{t " to have it translated."}}
+            {{end}}
+        {{end}}
+    {{end}}
+</div>
+{{end}}

@@ -20,13 +20,16 @@ const (
 	openRouterURL = "https://openrouter.ai/api/v1/chat/completions"
 	defaultModel  = "google/gemini-2.5-flash-lite"
 
+	// The default model converts units, drops quantities and mistranslates words.
+	translationModel = "openai/gpt-6-luna"
+
 	// The only Gemini provider that accepts YouTube URLs; Vertex AI does not.
 	youtubeURLProvider = "google-ai-studio"
 )
 
 var tracer = otel.Tracer("extraction")
 
-// Client implements extraction.RecipeExtractor with OpenRouter.
+// Client implements extraction.RecipeExtractor and recipes.Translator with OpenRouter.
 type Client struct {
 	// BaseURL can be changed for tests.
 	BaseURL    string
@@ -365,17 +368,7 @@ func buildPrompt(sourceDescription, content string) string {
 }
 
 func parseRecipeResponse(responseText string) (*extraction.ExtractedRecipe, error) {
-	responseText = strings.TrimSpace(responseText)
-
-	if strings.HasPrefix(responseText, "```json") {
-		responseText = strings.TrimPrefix(responseText, "```json")
-		responseText = strings.TrimSuffix(responseText, "```")
-		responseText = strings.TrimSpace(responseText)
-	} else if strings.HasPrefix(responseText, "```") {
-		responseText = strings.TrimPrefix(responseText, "```")
-		responseText = strings.TrimSuffix(responseText, "```")
-		responseText = strings.TrimSpace(responseText)
-	}
+	responseText = withoutCodeFence(responseText)
 
 	var recipe extraction.ExtractedRecipe
 	if err := json.Unmarshal([]byte(responseText), &recipe); err != nil {
@@ -387,6 +380,16 @@ func parseRecipeResponse(responseText string) (*extraction.ExtractedRecipe, erro
 	}
 
 	return &recipe, nil
+}
+
+// withoutCodeFence removes the markdown that LLMs like to put around JSON.
+func withoutCodeFence(text string) string {
+	text = strings.TrimSpace(text)
+	if !strings.HasPrefix(text, "```") {
+		return text
+	}
+	text = strings.TrimPrefix(strings.TrimPrefix(text, "```"), "json")
+	return strings.TrimSpace(strings.TrimSuffix(text, "```"))
 }
 
 func detectMimeType(data []byte) string {

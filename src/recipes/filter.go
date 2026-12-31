@@ -37,6 +37,9 @@ func (f NumberFilter) IsSet() bool {
 
 // Filter selects a page of recipes. Its zero value matches all recipes.
 type Filter struct {
+	// Language is the one that the recipes are listed in if they have been translated.
+	Language domain.Language
+	// Search looks at all translations.
 	Search   string
 	Tags     []string
 	Calories NumberFilter

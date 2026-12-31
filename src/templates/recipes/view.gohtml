@@ -84,7 +84,10 @@
 
     <main class="main-content">
         <article class="recipe-header">
-            <h1>{{.Recipe.Title}}</h1>
+            <h1 lang="{{.Translation.ShownLanguage}}">{{.Recipe.Title}}</h1>
+
+            {{template "recipe-language-toggle" .Translation}}
+            {{template "translation-status" .Translation}}
             
             {{if .Recipe.ImageUpdatedAt}}
             <img src="{{imageURL .Recipe.ID .Recipe.ImageUpdatedAt}}" alt="{{.Recipe.Title}}" class="recipe-image-large">
@@ -130,18 +133,18 @@
         {{if .Recipe.Description}}
         <section class="recipe-section">
             <h2>{{t "Description"}}</h2>
-            <div class="content markdown-content">{{renderMarkdown .Recipe.Description}}</div>
+            <div class="content markdown-content" lang="{{.Translation.ShownLanguage}}">{{renderMarkdown .Recipe.Description}}</div>
         </section>
         {{end}}
 
         <section class="recipe-section">
             <h2>{{t "Ingredients"}}</h2>
-            <div class="content markdown-content">{{renderMarkdown .Recipe.IngredientsMD}}</div>
+            <div class="content markdown-content" lang="{{.Translation.ShownLanguage}}">{{renderMarkdown .Recipe.IngredientsMD}}</div>
         </section>
 
         <section class="recipe-section">
             <h2>{{t "Instructions"}}</h2>
-            <div class="content markdown-content">{{renderMarkdown .Recipe.InstructionsMD}}</div>
+            <div class="content markdown-content" lang="{{.Translation.ShownLanguage}}">{{renderMarkdown .Recipe.InstructionsMD}}</div>
         </section>
 
         {{if .Recipe.Source}}
@@ -215,7 +218,7 @@
     {{if .IsAuthor}}
     <div class="sticky-actions">
         <div class="sticky-actions-inner">
-            <a href="/recipes/{{.Recipe.ID}}/update" class="btn primary" aria-label="{{t "Edit"}}">
+            <a href="/recipes/{{.Recipe.ID}}{{if .Translation.IsAvailable}}/translations/{{.Translation.Language}}{{end}}/update" class="btn primary" aria-label="{{t "Edit"}}">
                 <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
                     <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>

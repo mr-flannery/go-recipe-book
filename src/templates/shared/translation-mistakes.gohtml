@@ -1,0 +1,25 @@
+{{define "translation-mistake"}}
+<strong>{{if .Line}}{{t "%s, line %d" (t .Part.Name) .Line}}{{else}}{{t .Part.Name}}{{end}}:</strong>
+{{if .IsLost}}{{t "The text is missing."}}{{end}}
+{{if .Missing}}{{t "Missing: %s" .MissingNumbers}}{{end}}{{if and .Missing .Added}}; {{end}}{{if .Added}}{{t "Not in the original: %s" .AddedNumbers}}{{end}}
+{{end}}
+
+{{define "translation-mistakes"}}
+<div class="translation-mistakes">
+    <span class="translation-mistakes-hint" tabindex="0" aria-describedby="translation-mistakes">{{t "The quantities may differ from the original."}}</span>
+    <a href="/recipes/{{.RecipeID}}?lang={{.OriginalLanguage}}">{{t "Show the original"}}</a>
+    <div id="translation-mistakes" class="translation-mistakes-list" role="tooltip">
+        <ul>
+            {{range .Translation.Mistakes}}
+            <li>
+                {{template "translation-mistake" .}}
+                {{if .Line}}
+                <div class="translation-mistake-line">{{t "Original"}}: {{.Original}}</div>
+                <div class="translation-mistake-line">{{t "Translation"}}: {{.Translated}}</div>
+                {{end}}
+            </li>
+            {{end}}
+        </ul>
+    </div>
+</div>
+{{end}}

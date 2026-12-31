@@ -16,7 +16,9 @@ type Draft struct {
 	CookTime       int
 	Calories       int
 	Source         string
-	TagNames       []string
+	// Language is empty if it should be detected.
+	Language domain.Language
+	TagNames []string
 	// Image is empty if the recipe should have no image, or keep the one it has.
 	Image []byte
 	// RemoveImage removes the image that the recipe has. A new Image still replaces it.
@@ -29,6 +31,9 @@ func (d Draft) trimmed() Draft {
 	d.IngredientsMD = strings.TrimSpace(d.IngredientsMD)
 	d.InstructionsMD = strings.TrimSpace(d.InstructionsMD)
 	d.Source = strings.TrimSpace(d.Source)
+	if !d.Language.IsSupported() && d.Language != OtherLanguage {
+		d.Language = ""
+	}
 	return d
 }
 
@@ -77,5 +82,6 @@ func (d Draft) ApplyTo(recipe Recipe) Recipe {
 	recipe.CookTime = d.CookTime
 	recipe.Calories = d.Calories
 	recipe.Source = d.Source
+	recipe.Language = d.Language
 	return recipe
 }

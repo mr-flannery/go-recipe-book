@@ -1,0 +1,92 @@
+{{define "admin-translations.gohtml"}}
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{t "Admin: Translation Jobs"}} - Schmecken musset!</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicons/sm-text.svg">
+    <link rel="stylesheet" href="{{stylesheet .UserInfo.Theme}}">
+    <script src="{{npmAsset `htmx.org/dist/htmx.min.js`}}"></script>
+    {{template "job-status-style"}}
+    <style>
+        .translation-jobs table { width: 100%; border-collapse: collapse; min-width: 800px; }
+        .translation-jobs tr { border-bottom: 1px solid var(--rule); text-align: left; }
+        .translation-jobs th, .translation-jobs td { padding: 12px 16px; }
+        .translation-jobs .muted { color: var(--muted); }
+        .translation-jobs .details { max-width: 320px; overflow-wrap: anywhere; font-size: 0.85rem; }
+    </style>
+</head>
+<body>
+    {{template "navbar" .UserInfo}}
+
+    <main class="main-content">
+        <div class="page-header">
+            <nav style="margin-bottom: 10px;">
+                <a href="/admin" style="color: var(--muted);">{{t "Admin"}}</a> &rsaquo; {{t "Translation Jobs"}}
+            </nav>
+            <h1>{{t "Translation Jobs"}}</h1>
+            <p>{{t "The latest translation of each recipe into each language"}}</p>
+        </div>
+
+        <div id="translation-jobs" class="translation-jobs" style="max-width: 1100px; margin: 0 auto;"
+             {{if .HasUnfinishedJobs}}hx-get="/admin/translations?page={{.Page}}" hx-trigger="every 5s" hx-select="#translation-jobs" hx-swap="outerHTML"{{end}}>
+            {{if not .RunsTranslations}}
+            <p role="alert">{{t "Translations are not running, because OPENROUTER_API_KEY is not set."}}</p>
+            {{end}}
+            <p class="muted">{{t "Total: %d translation jobs" .TotalCount}}</p>
+
+            {{if .Jobs}}
+            <div class="card" style="padding: 0; overflow-x: auto;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>{{t "Recipe"}}</th>
+                            <th>{{t "Language"}}</th>
+                            <th>{{t "User"}}</th>
+                            <th>{{t "Status"}}</th>
+                            <th>{{t "Attempts"}}</th>
+                            <th>{{t "Requested"}}</th>
+                            <th>{{t "Last change"}}</th>
+                            <th>{{t "Details"}}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {{range .Jobs}}
+                        <tr>
+                            <td><a href="/recipes/{{.RecipeID}}?lang={{.Language}}">{{.RecipeTitle}}</a></td>
+                            <td>{{t .Language.Name}}</td>
+                            <td>{{if .Username}}{{.Username}}{{else}}<span class="muted">{{t "automatic"}}</span>{{end}}</td>
+                            <td><span class="job-status {{.Status}}">{{t .Status}}</span></td>
+                            <td>{{.AttemptCount}}</td>
+                            <td class="muted">{{.CreatedAt.Format (t "Jan 2 15:04")}}</td>
+                            <td class="muted">{{.UpdatedAt.Format (t "Jan 2 15:04")}}</td>
+                            <td class="details">
+                                {{if .IsWaitingForRetry now}}<div>{{t "Next attempt: %s" (.RetryAfter.Format (t "Jan 2 15:04"))}}</div>{{end}}
+                                {{if .ErrorMessage}}<div class="muted">{{.ErrorMessage}}</div>{{end}}
+                                {{if .MistakeCount}}<div>{{t "Possible mistakes: %d" .MistakeCount}}</div>{{end}}
+                                <a href="/admin/translations/{{.RecipeID}}/{{.Language}}">{{t "Show all tries"}}</a>
+                                {{if .IsFailed}}
+                                <form method="POST" action="/admin/translations/{{.RecipeID}}/{{.Language}}/retry">
+                                    <button type="submit" class="btn">{{t "Retry"}}</button>
+                                </form>
+                                {{end}}
+                            </td>
+                        </tr>
+                        {{end}}
+                    </tbody>
+                </table>
+            </div>
+            {{template "list-pagination" .ListPage}}
+            {{else}}
+            <div class="card" style="text-align: center; padding: 40px;">
+                <p class="muted">{{t "No translations have been requested yet."}}</p>
+            </div>
+            {{end}}
+        </div>
+    </main>
+
+    {{template "footer" .UserInfo}}
+</body>
+</html>
+{{end}}
