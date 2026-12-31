@@ -1424,7 +1424,6 @@ a.language-option {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
     gap: 30px;
-    max-width: 800px;
 }
 
 .admin-link-card {
