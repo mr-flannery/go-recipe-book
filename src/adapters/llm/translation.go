@@ -114,7 +114,8 @@ func buildTranslationPrompt(texts recipes.Texts, target domain.Language) (string
 
 - Translate faithfully. Don't add, drop, shorten, correct or explain anything.
 - Use the terms that a home cook in that language would use. Address the reader informally, in German with "du" or the infinitive.
-- Never convert quantities, temperatures or times. Keep all numbers and units, only translate the names of units: "2 tbsp" is "2 EL" in German, "1 cup" is "1 Tasse", "2 inches" is "2 Zoll".
+- Never convert quantities, temperatures or durations. Keep all numbers and units, only translate the names of units: "2 tbsp" is "2 EL" in German, "1 cup" is "1 Tasse", "2 inches" is "2 Zoll".
+- Write times of day in the way that is usual in that language: "5 pm" is "17 Uhr" in German, "half past 7" is "halb acht".
 - Keep the markdown exactly as it is: lists, numbering, headings, line breaks, links and their URLs.
 - Keep the syntax @ingredient{name|quantity} and translate the name and the unit in it: @ingredient{flour|2 tbsp} is @ingredient{Mehl|2 EL} in German.
 - Copy [[...]] without any change.

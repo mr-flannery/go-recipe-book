@@ -52,7 +52,7 @@ type numberCount struct {
 // countNumbers ignores the notation, so "1½", "1 1/2", "1.5" and "1,5" are the same number.
 func countNumbers(text string) map[string]numberCount {
 	counts := map[string]numberCount{}
-	for _, match := range numberPattern.FindAllStringSubmatch(listNumberPattern.ReplaceAllString(text, ""), -1) {
+	for _, match := range numberPattern.FindAllStringSubmatch(text, -1) {
 		number := normalizeNumber(match)
 		counts[number] = numberCount{count: counts[number].count + 1, notation: strings.TrimSpace(match[0])}
 	}
@@ -83,9 +83,12 @@ func normalizeNumber(match []string) string {
 	return number
 }
 
-// compareNumbers finds quantities that were dropped, changed or converted.
+// compareNumbers finds quantities that were dropped, changed or converted. Times of day may be
+// written differently.
 func compareNumbers(original, translated string) (missing, added []string) {
-	return surplusNumbers(original, translated), surplusNumbers(translated, original)
+	original, translated = listNumberPattern.ReplaceAllString(original, ""), listNumberPattern.ReplaceAllString(translated, "")
+	original, translated, missing, added = compareClockTimes(original, translated)
+	return append(missing, surplusNumbers(original, translated)...), append(added, surplusNumbers(translated, original)...)
 }
 
 func surplusNumbers(text, reference string) []string {
