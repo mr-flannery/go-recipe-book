@@ -399,6 +399,11 @@ func main() {
 			requireAuth(
 				requireAdminAuth(
 					http.HandlerFunc(h.GetAdminTranslationsHandler)))))
+	mux.Handle("GET /admin/translations/{id}/{language}",
+		userContext(
+			requireAuth(
+				requireAdminAuth(
+					http.HandlerFunc(h.GetAdminTranslationHandler)))))
 	mux.Handle("POST /admin/translations/{id}/{language}/retry",
 		userContext(
 			requireAuth(

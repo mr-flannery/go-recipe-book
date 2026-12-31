@@ -18,6 +18,7 @@ import (
 	"github.com/mr-flannery/go-recipe-book/src/domain"
 	"github.com/mr-flannery/go-recipe-book/src/extraction"
 	"github.com/mr-flannery/go-recipe-book/src/i18n"
+	"github.com/mr-flannery/go-recipe-book/src/recipes"
 	"github.com/mr-flannery/go-recipe-book/src/templates"
 )
 
@@ -38,6 +39,9 @@ func computedTexts() []string {
 	}
 	for _, language := range domain.Languages {
 		texts = append(texts, language.Name())
+	}
+	for _, part := range recipes.TextParts {
+		texts = append(texts, part.Name())
 	}
 	for _, theme := range accounts.AvailableThemes {
 		texts = append(texts, theme.Name, theme.Description)

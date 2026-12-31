@@ -208,3 +208,33 @@ func TestGetAdminTranslationsHandler_ShowsJobsToAdmins(t *testing.T) {
 	h.GetAdminTranslationsHandler(rec, withUser(translationRequest("GET", "/admin/translations", domain.English), 2, "reader"))
 	expectBody(t, rec, nil, []string{"Cake"})
 }
+
+func TestTranslationPages_ShowMistakes(t *testing.T) {
+	repo := untranslatedRecipeRepo()
+	recipe, _ := repo.GetRecipe(context.Background(), 7)
+	mistakes := recipes.TranslationMistakes{{Part: recipes.IngredientsPart, Line: 1, Original: "- 113g butter", Translated: "- Butter", Missing: []string{"113"}}}
+	repo.GetTranslationsFunc = func(context.Context, int) ([]recipes.Translation, error) {
+		return []recipes.Translation{{RecipeID: 7, Language: domain.German, SourceFingerprint: recipe.Texts().Fingerprint(), Mistakes: mistakes}}, nil
+	}
+	repo.GetTranslationTriesFunc = func(context.Context, int, domain.Language, int) ([]recipes.TranslationTry, error) {
+		original := recipes.Texts{IngredientsMD: "- 113g butter"}
+		return []recipes.TranslationTry{
+			{IsCorrection: true, Model: "model", Original: original, Translated: recipes.Texts{IngredientsMD: "- 113g Butter"}, UsedParts: []recipes.TextPart{recipes.IngredientsPart}},
+			{Model: "model", Original: original, Translated: recipes.Texts{IngredientsMD: "- Butter"}, Mistakes: mistakes},
+		}, nil
+	}
+	h := translationHandler(repo)
+
+	rec := httptest.NewRecorder()
+	req := translationRequest("GET", "/recipes/7?lang=de", domain.English)
+	h.ViewRecipeHandler(rec, req)
+	expectBody(t, rec, []string{"The quantities may differ from the original.", "Ingredients, line 1:", "Missing: 113", "Original: - 113g butter"}, nil)
+
+	rec = httptest.NewRecorder()
+	h.GetAdminTranslationHandler(rec, withAdmin(translationRequest("GET", "/admin/translations/7/de", domain.English)))
+	expectBody(t, rec, []string{"Correction", "No mistakes found", "Possible mistakes: 1", "<del class=\"muted\">- Butter</del>", "Missing: 113"}, nil)
+
+	rec = httptest.NewRecorder()
+	h.GetAdminTranslationHandler(rec, withUser(translationRequest("GET", "/admin/translations/7/de", domain.English), 2, "reader"))
+	expectBody(t, rec, nil, []string{"113"})
+}

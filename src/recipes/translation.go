@@ -3,8 +3,6 @@ package recipes
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -40,30 +38,6 @@ func (t Texts) Fingerprint() string {
 	return hex.EncodeToString(sum[:])
 }
 
-var errIncompleteTranslation = errors.New("translation lacks some of the texts")
-
-// checkTranslation makes sure that no text got lost and that the quantities are the same.
-func (t Texts) checkTranslation(translated Texts) error {
-	isLost := func(original, translated string) bool {
-		return strings.TrimSpace(original) != "" && strings.TrimSpace(translated) == ""
-	}
-	if isLost(t.Title, translated.Title) || isLost(t.Description, translated.Description) ||
-		isLost(t.IngredientsMD, translated.IngredientsMD) || isLost(t.InstructionsMD, translated.InstructionsMD) {
-		return errIncompleteTranslation
-	}
-	for _, part := range []struct{ name, original, translated string }{
-		{"title", t.Title, translated.Title},
-		{"description", t.Description, translated.Description},
-		{"ingredients", t.IngredientsMD, translated.IngredientsMD},
-		{"instructions", t.InstructionsMD, translated.InstructionsMD},
-	} {
-		if err := checkNumbers(part.original, part.translated); err != nil {
-			return fmt.Errorf("%s: %w", part.name, err)
-		}
-	}
-	return nil
-}
-
 type Translation struct {
 	RecipeID int
 	Language domain.Language
@@ -71,7 +45,9 @@ type Translation struct {
 	// SourceFingerprint is the one of the original texts that the translation belongs to.
 	SourceFingerprint string
 	// IsEdited is true if the author has changed the translation. It is never replaced automatically.
-	IsEdited  bool
+	IsEdited bool
+	// Mistakes are those that a correction couldn't remove.
+	Mistakes  TranslationMistakes
 	UpdatedAt time.Time
 }
 
@@ -123,6 +99,8 @@ type TranslationJobListItem struct {
 	RecipeTitle string
 	// Username is empty if RequestedBy is 0.
 	Username string
+	// MistakeCount is that of the saved translation.
+	MistakeCount int
 }
 
 func newTranslationJob(recipeID int, language domain.Language, requestedBy int, now time.Time) TranslationJob {
@@ -197,9 +175,8 @@ func newTranslationState(recipe Recipe, translations []Translation, jobs []Trans
 	if state.IsOriginal() {
 		return state
 	}
-	if i := slices.IndexFunc(translations, func(t Translation) bool { return t.Language == language }); i >= 0 {
-		state.Translation = &translations[i]
-		state.IsOutdated = translations[i].isOutdated(recipe)
+	if state.Translation = findTranslation(translations, language); state.Translation != nil {
+		state.IsOutdated = state.Translation.isOutdated(recipe)
 	}
 	if i := slices.IndexFunc(jobs, func(j TranslationJob) bool { return j.Language == language }); i >= 0 {
 		state.Job = &jobs[i]

@@ -58,6 +58,9 @@ type Repository interface {
 	// ListTranslationJobs returns the latest jobs first.
 	ListTranslationJobs(ctx context.Context, limit, offset int) ([]TranslationJobListItem, error)
 	CountTranslationJobs(ctx context.Context) (int, error)
+	InsertTranslationTry(ctx context.Context, try TranslationTry) error
+	// GetTranslationTries returns the latest tries, newest first.
+	GetTranslationTries(ctx context.Context, recipeID int, language domain.Language, limit int) ([]TranslationTry, error)
 
 	// The image lookups return domain.ErrNotFound for recipes without an image, too.
 	GetImageUpdatedAt(ctx context.Context, recipeID int) (time.Time, error)
@@ -106,9 +109,24 @@ type ImageProcessor interface {
 	WithThumbnailGenerator(ctx context.Context, use func(generate ThumbnailGenerator) error) error
 }
 
-// Translator returns what the texts mean in the target language, and which language they were in.
+type TranslationRequest struct {
+	Texts  Texts
+	Target domain.Language
+	// Previous is the answer that has the Mistakes, or nil if this isn't a correction.
+	Previous *Texts
+	Mistakes TranslationMistakes
+}
+
+type TranslationAnswer struct {
+	Texts Texts
+	// Source is the language that the texts were in.
+	Source domain.Language
+	// Model is also set if there is an error.
+	Model string
+}
+
 type Translator interface {
-	Translate(ctx context.Context, texts Texts, target domain.Language) (translated Texts, source domain.Language, err error)
+	Translate(ctx context.Context, request TranslationRequest) (TranslationAnswer, error)
 }
 
 type ThumbnailGenerator func(image []byte) ([]byte, error)

@@ -58,6 +58,8 @@ type RecipeRepository struct {
 	DeleteUnfinishedTranslationJobFunc func(ctx context.Context, recipeID int, language domain.Language) error
 	ListTranslationJobsFunc            func(ctx context.Context, limit, offset int) ([]recipes.TranslationJobListItem, error)
 	CountTranslationJobsFunc           func(ctx context.Context) (int, error)
+	InsertTranslationTryFunc           func(ctx context.Context, try recipes.TranslationTry) error
+	GetTranslationTriesFunc            func(ctx context.Context, recipeID int, language domain.Language, limit int) ([]recipes.TranslationTry, error)
 }
 
 // Atomically can't undo anything, so tests of rollbacks need a database.
@@ -392,4 +394,18 @@ func (f *RecipeRepository) CountTranslationJobs(ctx context.Context) (int, error
 		return f.CountTranslationJobsFunc(ctx)
 	}
 	return 0, nil
+}
+
+func (f *RecipeRepository) InsertTranslationTry(ctx context.Context, try recipes.TranslationTry) error {
+	if f.InsertTranslationTryFunc != nil {
+		return f.InsertTranslationTryFunc(ctx, try)
+	}
+	return nil
+}
+
+func (f *RecipeRepository) GetTranslationTries(ctx context.Context, recipeID int, language domain.Language, limit int) ([]recipes.TranslationTry, error) {
+	if f.GetTranslationTriesFunc != nil {
+		return f.GetTranslationTriesFunc(ctx, recipeID, language, limit)
+	}
+	return nil, nil
 }

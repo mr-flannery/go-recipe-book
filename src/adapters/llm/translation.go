@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/mr-flannery/go-recipe-book/src/domain"
 	"github.com/mr-flannery/go-recipe-book/src/recipes"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 type translatedTexts struct {
@@ -17,42 +19,82 @@ type translatedTexts struct {
 	InstructionsMD string `json:"instructions_md"`
 }
 
+func newTranslatedTexts(texts recipes.Texts) translatedTexts {
+	return translatedTexts{Title: texts.Title, Description: texts.Description, IngredientsMD: texts.IngredientsMD, InstructionsMD: texts.InstructionsMD}
+}
+
 // Translate implements recipes.Translator.
-func (c *Client) Translate(ctx context.Context, texts recipes.Texts, target domain.Language) (recipes.Texts, domain.Language, error) {
+func (c *Client) Translate(ctx context.Context, translation recipes.TranslationRequest) (recipes.TranslationAnswer, error) {
 	ctx, span := tracer.Start(ctx, "translation.llm_translate")
 	defer span.End()
+	span.SetAttributes(attribute.Bool("translation.is_correction", translation.Previous != nil))
 
-	prompt, err := buildTranslationPrompt(texts, target)
+	answer := recipes.TranslationAnswer{Model: translationModel}
+	chat, err := newTranslationChat(translation)
 	if err != nil {
-		return recipes.Texts{}, "", err
+		return answer, err
 	}
-	translationRequest := request(prompt)
-	translationRequest.Model = translationModel
-	responseText, err := c.sendRequest(ctx, translationRequest)
+	responseText, err := c.sendRequest(ctx, chat)
 	if err != nil {
-		return recipes.Texts{}, "", err
+		return answer, err
 	}
 
 	var translated translatedTexts
 	responseText = withoutCodeFence(responseText)
 	if err := json.Unmarshal([]byte(responseText), &translated); err != nil {
-		return recipes.Texts{}, "", fmt.Errorf("failed to parse translation: %w (response: %s)", err, truncate(responseText, 200))
+		return answer, fmt.Errorf("failed to parse translation: %w (response: %s)", err, truncate(responseText, 200))
 	}
-	return recipes.Texts{
+	answer.Source = domain.Language(translated.SourceLanguage)
+	answer.Texts = recipes.Texts{
 		Title:          translated.Title,
 		Description:    translated.Description,
 		IngredientsMD:  translated.IngredientsMD,
 		InstructionsMD: translated.InstructionsMD,
-	}, domain.Language(translated.SourceLanguage), nil
+	}
+	return answer, nil
+}
+
+func newTranslationChat(translation recipes.TranslationRequest) (chatRequest, error) {
+	prompt, err := buildTranslationPrompt(translation.Texts, translation.Target)
+	if err != nil {
+		return chatRequest{}, err
+	}
+	chat := request(prompt)
+	chat.Model = translationModel
+	if translation.Previous == nil {
+		return chat, nil
+	}
+	previous, err := json.Marshal(newTranslatedTexts(*translation.Previous))
+	if err != nil {
+		return chatRequest{}, fmt.Errorf("failed to marshal translation: %w", err)
+	}
+	chat.Messages = append(chat.Messages,
+		chatMessage{Role: "assistant", Content: []contentPart{{Type: "text", Text: string(previous)}}},
+		chatMessage{Role: "user", Content: []contentPart{{Type: "text", Text: buildCorrectionPrompt(translation.Mistakes)}}})
+	return chat, nil
+}
+
+func buildCorrectionPrompt(mistakes recipes.TranslationMistakes) string {
+	var list strings.Builder
+	for _, mistake := range mistakes {
+		fmt.Fprintf(&list, "- %s\n", mistake)
+		if mistake.Line > 0 {
+			fmt.Fprintf(&list, "  Original: %s\n  Translation: %s\n", mistake.Original, mistake.Translated)
+		}
+	}
+	return fmt.Sprintf(`An automatic check found possible mistakes in your translation:
+
+%s
+Compare these places with the original and return the complete JSON again.
+
+- If a quantity was dropped, changed or converted, use the number and the unit of the original.
+- The check only compares numbers, so it can be wrong. If a place is already translated correctly, leave it as it is. For example, "17 Uhr" is right for "5 pm", and "5 Uhr" would be wrong.
+- Never write something that is wrong just to make the numbers match.
+- Don't change anything else.`, list.String())
 }
 
 func buildTranslationPrompt(texts recipes.Texts, target domain.Language) (string, error) {
-	source, err := json.Marshal(translatedTexts{
-		Title:          texts.Title,
-		Description:    texts.Description,
-		IngredientsMD:  texts.IngredientsMD,
-		InstructionsMD: texts.InstructionsMD,
-	})
+	source, err := json.Marshal(newTranslatedTexts(texts))
 	if err != nil {
 		return "", fmt.Errorf("failed to marshal recipe: %w", err)
 	}

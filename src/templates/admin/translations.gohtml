@@ -64,6 +64,8 @@
                             <td class="details">
                                 {{if .IsWaitingForRetry now}}<div>{{t "Next attempt: %s" (.RetryAfter.Format (t "Jan 2 15:04"))}}</div>{{end}}
                                 {{if .ErrorMessage}}<div class="muted">{{.ErrorMessage}}</div>{{end}}
+                                {{if .MistakeCount}}<div>{{t "Possible mistakes: %d" .MistakeCount}}</div>{{end}}
+                                <a href="/admin/translations/{{.RecipeID}}/{{.Language}}">{{t "Show all tries"}}</a>
                                 {{if .IsFailed}}
                                 <form method="POST" action="/admin/translations/{{.RecipeID}}/{{.Language}}/retry">
                                     <button type="submit" class="btn">{{t "Retry"}}</button>

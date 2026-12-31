@@ -290,12 +290,17 @@ type fakeTranslator struct {
 	err    error
 }
 
-func (f fakeTranslator) Translate(context.Context, recipes.Texts, domain.Language) (recipes.Texts, domain.Language, error) {
-	return f.texts, f.source, f.err
+func (f fakeTranslator) Translate(context.Context, recipes.TranslationRequest) (recipes.TranslationAnswer, error) {
+	return recipes.TranslationAnswer{Texts: f.texts, Source: f.source, Model: "fake"}, f.err
 }
 
-func process(repo *translationRepo, claimed recipes.TranslationJob, translator fakeTranslator) (recipes.TranslationJob, error) {
+func processWithResult(repo *translationRepo, claimed recipes.TranslationJob, translator recipes.Translator) (recipes.TranslationResult, error) {
 	return recipes.NewTranslationProcessor(repo, translator, func() time.Time { return now }).Process(context.Background(), claimed)
+}
+
+func process(repo *translationRepo, claimed recipes.TranslationJob, translator recipes.Translator) (recipes.TranslationJob, error) {
+	result, err := processWithResult(repo, claimed, translator)
+	return result.Job, err
 }
 
 func TestProcess_SavesTranslationAndKeepsJobAsRecord(t *testing.T) {
@@ -425,5 +430,136 @@ func TestListTranslationJobs_IsOnlyForAdmins(t *testing.T) {
 	}
 	if _, err := repo.service().ListTranslationJobs(context.Background(), author, 1, 50); !errors.Is(err, domain.ErrForbidden) {
 		t.Errorf("expected ErrForbidden, got %v", err)
+	}
+}
+
+// scriptedTranslator gives its answers one after another. An empty one is an error.
+type scriptedTranslator struct {
+	answers  []recipes.Texts
+	requests []recipes.TranslationRequest
+}
+
+func (s *scriptedTranslator) Translate(_ context.Context, request recipes.TranslationRequest) (recipes.TranslationAnswer, error) {
+	texts := s.answers[len(s.requests)]
+	s.requests = append(s.requests, request)
+	if texts == (recipes.Texts{}) {
+		return recipes.TranslationAnswer{Model: "scripted"}, errRepo
+	}
+	return recipes.TranslationAnswer{Texts: texts, Source: domain.English, Model: "scripted"}, nil
+}
+
+func TestProcess_CorrectsMistakesOnce(t *testing.T) {
+	original := recipes.Recipe{ID: 7, Title: "Cake", IngredientsMD: "- 2 cups flour\n- 3 eggs", InstructionsMD: "Bake for 20 minutes"}
+	good := recipes.Texts{Title: "Kuchen", IngredientsMD: "- 2 Tassen Mehl\n- 3 Eier", InstructionsMD: "20 Minuten backen"}
+	with := func(ingredients string) recipes.Texts {
+		texts := good
+		texts.IngredientsMD = ingredients
+		return texts
+	}
+	oneMistake, twoMistakes := with("- 2 Tassen Mehl\n- Eier"), with("- Mehl\n- Eier")
+	correctedElsewhere := good
+	correctedElsewhere.InstructionsMD = "Verschlimmbessert, 20 Minuten"
+
+	for name, test := range map[string]struct {
+		answers  []recipes.Texts
+		want     recipes.Texts
+		mistakes int
+	}{
+		"nothing to correct":              {[]recipes.Texts{good}, good, 0},
+		"corrected":                       {[]recipes.Texts{twoMistakes, good}, good, 0},
+		"partly corrected":                {[]recipes.Texts{twoMistakes, oneMistake}, oneMistake, 1},
+		"made worse":                      {[]recipes.Texts{oneMistake, twoMistakes}, oneMistake, 1},
+		"translator insists":              {[]recipes.Texts{oneMistake, oneMistake}, oneMistake, 1},
+		"correction fails":                {[]recipes.Texts{oneMistake, {}}, oneMistake, 1},
+		"correction changes correct part": {[]recipes.Texts{oneMistake, correctedElsewhere}, good, 0},
+		"lost text is restored":           {[]recipes.Texts{with(""), good}, good, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := newTranslationRepo(original)
+			var recorded []recipes.TranslationTry
+			repo.InsertTranslationTryFunc = func(_ context.Context, try recipes.TranslationTry) error {
+				recorded = append(recorded, try)
+				return nil
+			}
+			translator := &scriptedTranslator{answers: test.answers}
+			result, err := processWithResult(repo, germanJob(recipes.TranslationJobProcessing), translator)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := repo.translations[domain.German]
+			if got.Texts != test.want || len(got.Mistakes) != test.mistakes || len(result.Mistakes) != test.mistakes {
+				t.Errorf("unexpected translation %+v", got)
+			}
+			if len(translator.requests) != len(test.answers) || len(recorded) != len(test.answers) {
+				t.Fatalf("expected %d requests and records, got %d and %d", len(test.answers), len(translator.requests), len(recorded))
+			}
+			for _, part := range recipes.TextParts {
+				used := 0
+				for _, try := range recorded {
+					if try.IsUsed(part) {
+						used++
+					}
+				}
+				if used != 1 {
+					t.Errorf("%s should come from one try, but comes from %d", part, used)
+				}
+			}
+			for i, try := range recorded {
+				if try.Translated != test.answers[i] || try.IsCorrection != (i == 1) || (try.ErrorMessage != "") != (try.Translated == recipes.Texts{}) {
+					t.Errorf("unexpected record %+v", try)
+				}
+			}
+			if len(translator.requests) == 2 && (*translator.requests[1].Previous != test.answers[0] || len(translator.requests[1].Mistakes) == 0) {
+				t.Errorf("the correction should know the answer and its mistakes, got %+v", translator.requests[1])
+			}
+		})
+	}
+}
+
+func TestProcess_RecordsTriesWithoutUsedPartsWhenNothingIsSaved(t *testing.T) {
+	for name, prepare := range map[string]func(*translationRepo) recipes.Translator{
+		"failed": func(*translationRepo) recipes.Translator { return fakeTranslator{err: errRepo} },
+		"discarded": func(repo *translationRepo) recipes.Translator {
+			repo.UpdateClaimedTranslationJobFunc = func(context.Context, recipes.TranslationJob, recipes.TranslationJob) (bool, error) { return false, nil }
+			return fakeTranslator{texts: germanTranslation(englishRecipe()).Texts}
+		},
+	} {
+		repo := newTranslationRepo(englishRecipe())
+		var recorded []recipes.TranslationTry
+		repo.InsertTranslationTryFunc = func(_ context.Context, try recipes.TranslationTry) error {
+			recorded = append(recorded, try)
+			return nil
+		}
+		_, _ = process(repo, germanJob(recipes.TranslationJobProcessing), prepare(repo))
+		if len(recorded) != 1 || len(recorded[0].UsedParts) != 0 {
+			t.Errorf("%s: unexpected record %+v", name, recorded)
+		}
+	}
+}
+
+func TestCompareWithOriginal_ShowsMistakesAndWhatWasReplaced(t *testing.T) {
+	first := recipes.TranslationTry{Translated: recipes.Texts{IngredientsMD: "- Mehl\n- Eier"}}
+	correction := recipes.TranslationTry{
+		Original:   recipes.Texts{IngredientsMD: "- 2 cups flour\n\n- 3 eggs"},
+		Translated: recipes.Texts{IngredientsMD: "- 2 Tassen Mehl\n- Eier"},
+		Mistakes:   recipes.TranslationMistakes{{Part: recipes.IngredientsPart, Line: 2, Missing: []string{"3"}}},
+	}
+	parts := correction.CompareWithOriginal(&first)
+	if len(parts) != 1 || len(parts[0].Lines) != 2 {
+		t.Fatalf("unexpected parts %+v", parts)
+	}
+	flour, eggs := parts[0].Lines[0], parts[0].Lines[1]
+	if flour.Before != "- Mehl" || flour.Mistake != nil || eggs.Before != "" || eggs.Mistake == nil || eggs.Original != "- 3 eggs" {
+		t.Errorf("unexpected lines %+v", parts[0].Lines)
+	}
+}
+
+func TestGetTranslationHistory_IsOnlyForAdmins(t *testing.T) {
+	service := newTranslationRepo(englishRecipe()).service()
+	if _, err := service.GetTranslationHistory(context.Background(), domain.Actor{UserID: 1}, 7, domain.German); !errors.Is(err, domain.ErrForbidden) {
+		t.Errorf("expected ErrForbidden, got %v", err)
+	}
+	if _, err := service.GetTranslationHistory(context.Background(), domain.Actor{UserID: 1, IsAdmin: true}, 7, domain.German); err != nil {
+		t.Error(err)
 	}
 }

@@ -8,11 +8,11 @@ import (
 	"github.com/mr-flannery/go-recipe-book/src/recipes"
 )
 
-const translationColumns = "tr.recipe_id, tr.language, tr.title, tr.description, tr.ingredients_md, tr.instructions_md, tr.source_fingerprint, tr.is_edited, tr.updated_at"
+const translationColumns = "tr.recipe_id, tr.language, tr.title, tr.description, tr.ingredients_md, tr.instructions_md, tr.source_fingerprint, tr.is_edited, tr.mistakes, tr.updated_at"
 
 func scanTranslation(row scanner) (recipes.Translation, error) {
 	var t recipes.Translation
-	err := row.Scan(&t.RecipeID, &t.Language, &t.Title, &t.Description, &t.IngredientsMD, &t.InstructionsMD, &t.SourceFingerprint, &t.IsEdited, &t.UpdatedAt)
+	err := row.Scan(&t.RecipeID, &t.Language, &t.Title, &t.Description, &t.IngredientsMD, &t.InstructionsMD, &t.SourceFingerprint, &t.IsEdited, asJSON(&t.Mistakes), &t.UpdatedAt)
 	return t, err
 }
 
@@ -33,12 +33,12 @@ func (r *RecipeRepository) GetEditedTranslationsByAuthor(ctx context.Context, au
 
 func (r *RecipeRepository) SaveTranslation(ctx context.Context, t recipes.Translation) error {
 	_, err := r.ExecContext(ctx, `
-		INSERT INTO recipe_translations (recipe_id, language, title, description, ingredients_md, instructions_md, source_fingerprint, is_edited, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		INSERT INTO recipe_translations (recipe_id, language, title, description, ingredients_md, instructions_md, source_fingerprint, is_edited, mistakes, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		ON CONFLICT (recipe_id, language) DO UPDATE SET
 			title = EXCLUDED.title, description = EXCLUDED.description, ingredients_md = EXCLUDED.ingredients_md, instructions_md = EXCLUDED.instructions_md,
-			source_fingerprint = EXCLUDED.source_fingerprint, is_edited = EXCLUDED.is_edited, updated_at = EXCLUDED.updated_at`,
-		t.RecipeID, t.Language, t.Title, t.Description, t.IngredientsMD, t.InstructionsMD, t.SourceFingerprint, t.IsEdited, t.UpdatedAt)
+			source_fingerprint = EXCLUDED.source_fingerprint, is_edited = EXCLUDED.is_edited, mistakes = EXCLUDED.mistakes, updated_at = EXCLUDED.updated_at`,
+		t.RecipeID, t.Language, t.Title, t.Description, t.IngredientsMD, t.InstructionsMD, t.SourceFingerprint, t.IsEdited, asJSON(&t.Mistakes), t.UpdatedAt)
 	return err
 }
 
@@ -61,17 +61,18 @@ func scanTranslationJob(row scanner) (recipes.TranslationJob, error) {
 
 func scanTranslationJobListItem(row scanner) (recipes.TranslationJobListItem, error) {
 	var item recipes.TranslationJobListItem
-	err := row.Scan(append(translationJobFields(&item.TranslationJob), &item.RecipeTitle, &item.Username)...)
+	err := row.Scan(append(translationJobFields(&item.TranslationJob), &item.RecipeTitle, &item.Username, &item.MistakeCount)...)
 	return item, err
 }
 
 func (r *RecipeRepository) ListTranslationJobs(ctx context.Context, limit, offset int) ([]recipes.TranslationJobListItem, error) {
 	return queryAll(ctx, r, "translation jobs", scanTranslationJobListItem, `
 		SELECT j.recipe_id, j.language, j.status, j.attempt_count, j.retry_after, COALESCE(j.requested_by, 0), j.error_message, j.created_at, j.updated_at,
-			r.title, COALESCE(u.username, '')
+			r.title, COALESCE(u.username, ''), COALESCE(jsonb_array_length(tr.mistakes), 0)
 		FROM translation_jobs j
 		JOIN recipes r ON r.id = j.recipe_id
 		LEFT JOIN users u ON u.id = j.requested_by
+		LEFT JOIN recipe_translations tr ON tr.recipe_id = j.recipe_id AND tr.language = j.language
 		ORDER BY j.created_at DESC, j.recipe_id DESC, j.language
 		LIMIT $1 OFFSET $2`, limit, offset)
 }
@@ -121,4 +122,29 @@ func (r *RecipeRepository) UpdateClaimedTranslationJob(ctx context.Context, clai
 func (r *RecipeRepository) DeleteUnfinishedTranslationJob(ctx context.Context, recipeID int, language domain.Language) error {
 	_, err := r.ExecContext(ctx, "DELETE FROM translation_jobs WHERE recipe_id = $1 AND language = $2 AND status <> $3", recipeID, language, recipes.TranslationJobCompleted)
 	return err
+}
+
+const translationTryColumns = "recipe_id, language, requested_at, attempt, is_correction, model, original, translated, mistakes, used_parts, error_message, created_at"
+
+func translationTryFields(try *recipes.TranslationTry) []any {
+	return []any{
+		&try.RecipeID, &try.Language, &try.RequestedAt, &try.Attempt, &try.IsCorrection, &try.Model,
+		asJSON(&try.Original), asJSON(&try.Translated), asJSON(&try.Mistakes), asJSON(&try.UsedParts), &try.ErrorMessage, &try.CreatedAt,
+	}
+}
+
+func (r *RecipeRepository) InsertTranslationTry(ctx context.Context, try recipes.TranslationTry) error {
+	_, err := r.ExecContext(ctx, "INSERT INTO translation_tries ("+translationTryColumns+") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+		translationTryFields(&try)...)
+	return err
+}
+
+func (r *RecipeRepository) GetTranslationTries(ctx context.Context, recipeID int, language domain.Language, limit int) ([]recipes.TranslationTry, error) {
+	scan := func(row scanner) (recipes.TranslationTry, error) {
+		var try recipes.TranslationTry
+		err := row.Scan(translationTryFields(&try)...)
+		return try, err
+	}
+	return queryAll(ctx, r, "translation tries", scan,
+		"SELECT "+translationTryColumns+" FROM translation_tries WHERE recipe_id = $1 AND language = $2 ORDER BY id DESC LIMIT $3", recipeID, language, limit)
 }

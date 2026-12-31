@@ -1,7 +1,6 @@
 package recipes
 
 import (
-	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -44,11 +43,18 @@ func formatNumber(value float64) string {
 	return strconv.FormatFloat(value, 'g', 4, 64)
 }
 
+type numberCount struct {
+	count int
+	// notation is how the text writes the number.
+	notation string
+}
+
 // countNumbers ignores the notation, so "1½", "1 1/2", "1.5" and "1,5" are the same number.
-func countNumbers(text string) map[string]int {
-	counts := map[string]int{}
+func countNumbers(text string) map[string]numberCount {
+	counts := map[string]numberCount{}
 	for _, match := range numberPattern.FindAllStringSubmatch(listNumberPattern.ReplaceAllString(text, ""), -1) {
-		counts[normalizeNumber(match)]++
+		number := normalizeNumber(match)
+		counts[number] = numberCount{count: counts[number].count + 1, notation: strings.TrimSpace(match[0])}
 	}
 	return counts
 }
@@ -77,39 +83,27 @@ func normalizeNumber(match []string) string {
 	return number
 }
 
-// checkNumbers finds quantities that were dropped, changed or converted.
-func checkNumbers(original, translated string) error {
-	missing := surplusNumbers(original, translated)
-	added := surplusNumbers(translated, original)
-	if len(missing) == 0 && len(added) == 0 {
-		return nil
-	}
-	return fmt.Errorf("numbers differ from the original (missing: %s, added: %s)", describeNumbers(missing), describeNumbers(added))
+// compareNumbers finds quantities that were dropped, changed or converted.
+func compareNumbers(original, translated string) (missing, added []string) {
+	return surplusNumbers(original, translated), surplusNumbers(translated, original)
 }
 
 func surplusNumbers(text, reference string) []string {
 	expected := countNumbers(reference)
 	var surplus []string
-	for number, count := range countNumbers(text) {
+	for number, found := range countNumbers(text) {
 		// "1" often becomes an article, or the other way round.
 		if number == "1" {
 			continue
 		}
-		available := expected[number]
+		available := expected[number].count
 		if word, ok := numberWords[number]; ok {
 			available += len(word.FindAllString(reference, -1))
 		}
-		if count > available {
-			surplus = append(surplus, number)
+		if found.count > available {
+			surplus = append(surplus, found.notation)
 		}
 	}
 	slices.Sort(surplus)
 	return surplus
-}
-
-func describeNumbers(numbers []string) string {
-	if len(numbers) == 0 {
-		return "none"
-	}
-	return strings.Join(numbers, " ")
 }

@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -32,6 +33,7 @@ func TestRecipeRepository_SaveTranslation_ReplacesEarlierOne(t *testing.T) {
 	repo, translation := seedTranslatedRecipe(t)
 	ctx := context.Background()
 	translation.Title, translation.IsEdited = "Suppe", true
+	translation.Mistakes = recipes.TranslationMistakes{{Part: recipes.IngredientsPart, Line: 2, Original: "½ l", Missing: []string{"½"}}}
 	if err := repo.SaveTranslation(ctx, translation); err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +42,7 @@ func TestRecipeRepository_SaveTranslation_ReplacesEarlierOne(t *testing.T) {
 		t.Fatalf("expected one translation, got %v, %v", saved, err)
 	}
 	saved[0].UpdatedAt = saved[0].UpdatedAt.UTC()
-	if saved[0] != translation {
+	if !reflect.DeepEqual(saved[0], translation) {
 		t.Errorf("expected %+v, got %+v", translation, saved[0])
 	}
 
@@ -238,5 +240,40 @@ func TestRecipeRepository_ListTranslationJobs_ReturnsLatestFirstWithRecipeAndUse
 	}
 	if rest, _ := repo.GetTranslationJobs(ctx, recipe.ID); len(rest) != 1 || rest[0].Status != recipes.TranslationJobCompleted {
 		t.Errorf("expected only the completed job, got %+v", rest)
+	}
+}
+
+func TestRecipeRepository_TranslationTries_AreReturnedNewestFirst(t *testing.T) {
+	repo, translation := seedTranslatedRecipe(t)
+	ctx := context.Background()
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	try := recipes.TranslationTry{
+		RecipeID: translation.RecipeID, Language: domain.German, RequestedAt: at, Attempt: 1, Model: "model",
+		Original: recipes.Texts{Title: "Soup"}, Translated: translation.Texts,
+		Mistakes:  recipes.TranslationMistakes{{Part: recipes.TitlePart, Line: 1, Added: []string{"2"}}},
+		UsedParts: []recipes.TextPart{recipes.TitlePart}, CreatedAt: at,
+	}
+	failed := recipes.TranslationTry{RecipeID: translation.RecipeID, Language: domain.German, RequestedAt: at, IsCorrection: true, ErrorMessage: "status 402", CreatedAt: at}
+	for _, t2 := range []recipes.TranslationTry{try, failed} {
+		if err := repo.InsertTranslationTry(ctx, t2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tries, err := repo.GetTranslationTries(ctx, translation.RecipeID, domain.German, 10)
+	if err != nil || len(tries) != 2 {
+		t.Fatalf("expected two tries, got %v, %v", tries, err)
+	}
+	tries[1].RequestedAt, tries[1].CreatedAt = tries[1].RequestedAt.UTC(), tries[1].CreatedAt.UTC()
+	if tries[0].ErrorMessage != "status 402" || len(tries[0].Mistakes) != 0 || !reflect.DeepEqual(tries[1], try) {
+		t.Errorf("unexpected tries %+v", tries)
+	}
+	if latest, err := repo.GetTranslationTries(ctx, translation.RecipeID, domain.German, 1); err != nil || len(latest) != 1 {
+		t.Errorf("expected one try, got %v, %v", latest, err)
+	}
+	if others, err := repo.GetTranslationTries(ctx, translation.RecipeID, domain.English, 10); err != nil || len(others) != 0 {
+		t.Errorf("expected no tries, got %v, %v", others, err)
+	}
+	if err := repo.DeleteRecipe(ctx, translation.RecipeID); err != nil {
+		t.Errorf("tries should not keep a recipe from being deleted: %v", err)
 	}
 }

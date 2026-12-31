@@ -195,3 +195,49 @@ func (h *Handler) RetryTranslationHandler(w http.ResponseWriter, r *http.Request
 	}
 	http.Redirect(w, r, "/admin/translations", http.StatusSeeOther)
 }
+
+type AdminTranslationData struct {
+	UserInfo *auth.UserInfo
+	Language domain.Language
+	recipes.TranslationHistory
+	Tries []shownTranslationTry
+}
+
+type shownTranslationTry struct {
+	recipes.TranslationTry
+	Parts []recipes.ComparedPart
+}
+
+func newShownTranslationTries(newestFirst []recipes.TranslationTry) []shownTranslationTry {
+	shown := make([]shownTranslationTry, len(newestFirst))
+	for i, try := range newestFirst {
+		var corrected *recipes.TranslationTry
+		if try.IsCorrection && i+1 < len(newestFirst) {
+			corrected = &newestFirst[i+1]
+		}
+		shown[i] = shownTranslationTry{TranslationTry: try, Parts: try.CompareWithOriginal(corrected)}
+	}
+	return shown
+}
+
+func (h *Handler) GetAdminTranslationHandler(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	messages := errorMessages{notFound: recipeNotFoundMessage, forbidden: "Forbidden", failed: "Failed to load the translation. Please try again."}
+	recipeID, err := parseRecipePageID(r)
+	if err != nil {
+		h.renderErrorPage(w, r, err, messages)
+		return
+	}
+	language := domain.Language(r.PathValue("language"))
+	history, err := h.Recipes.GetTranslationHistory(ctx, auth.ActorFromContext(ctx), recipeID, language)
+	if err != nil {
+		h.renderErrorPage(w, r, err, messages)
+		return
+	}
+	h.Renderer.RenderPage(w, r, "admin-translation.gohtml", AdminTranslationData{
+		UserInfo:           auth.GetUserInfoFromContext(ctx),
+		Language:           language,
+		TranslationHistory: history,
+		Tries:              newShownTranslationTries(history.Tries),
+	})
+}

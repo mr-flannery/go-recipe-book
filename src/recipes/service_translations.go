@@ -2,6 +2,7 @@ package recipes
 
 import (
 	"context"
+	"slices"
 
 	"github.com/mr-flannery/go-recipe-book/src/domain"
 )
@@ -145,6 +146,43 @@ func (s *Service) ListTranslationJobs(ctx context.Context, actor domain.Actor, p
 	}
 	jobs, err := s.repo.ListTranslationJobs(ctx, pageSize, (page-1)*pageSize)
 	return TranslationJobPage{Jobs: jobs, Total: total}, err
+}
+
+const maxShownTranslationTries = 50
+
+type TranslationHistory struct {
+	Recipe Recipe
+	// Translation is nil if none was saved.
+	Translation *Translation
+	// Tries are the latest ones, newest first.
+	Tries []TranslationTry
+}
+
+// GetTranslationHistory shows admins how a translation came about.
+func (s *Service) GetTranslationHistory(ctx context.Context, actor domain.Actor, recipeID int, language domain.Language) (TranslationHistory, error) {
+	if !actor.IsAdmin {
+		return TranslationHistory{}, domain.ErrForbidden
+	}
+	if !language.IsSupported() {
+		return TranslationHistory{}, domain.ErrNotFound
+	}
+	recipe, err := s.getRecipe(ctx, recipeID)
+	if err != nil {
+		return TranslationHistory{}, err
+	}
+	translations, err := s.repo.GetTranslations(ctx, recipeID)
+	if err != nil {
+		return TranslationHistory{}, err
+	}
+	tries, err := s.repo.GetTranslationTries(ctx, recipeID, language, maxShownTranslationTries)
+	return TranslationHistory{Recipe: recipe, Translation: findTranslation(translations, language), Tries: tries}, err
+}
+
+func findTranslation(translations []Translation, language domain.Language) *Translation {
+	if i := slices.IndexFunc(translations, func(t Translation) bool { return t.Language == language }); i >= 0 {
+		return &translations[i]
+	}
+	return nil
 }
 
 // GetEditedTranslationsByAuthor returns the translations of the author's recipes that are not
