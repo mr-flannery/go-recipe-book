@@ -26,7 +26,9 @@ func (c *Client) Translate(ctx context.Context, texts recipes.Texts, target doma
 	if err != nil {
 		return recipes.Texts{}, "", err
 	}
-	responseText, err := c.sendRequest(ctx, request(prompt))
+	translationRequest := request(prompt)
+	translationRequest.Model = translationModel
+	responseText, err := c.sendRequest(ctx, translationRequest)
 	if err != nil {
 		return recipes.Texts{}, "", err
 	}

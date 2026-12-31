@@ -20,6 +20,9 @@ const (
 	openRouterURL = "https://openrouter.ai/api/v1/chat/completions"
 	defaultModel  = "google/gemini-2.5-flash-lite"
 
+	// The default model converts units, drops quantities and mistranslates words.
+	translationModel = "openai/gpt-6-luna"
+
 	// The only Gemini provider that accepts YouTube URLs; Vertex AI does not.
 	youtubeURLProvider = "google-ai-studio"
 )
