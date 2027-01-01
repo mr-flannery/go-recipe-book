@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/mr-flannery/go-recipe-book/src/recipes"
@@ -345,4 +346,17 @@ func TestRecipeRepository_SearchRecipesByTitle_ReturnsMatchingRecipes(t *testing
 			t.Errorf("expected 0 recipes matching 'pizza', got %d", len(results))
 		}
 	})
+}
+
+func TestRecipeRepository_SearchIngredients_ListsNamesThatStartWithQueryFirst(t *testing.T) {
+	testDB := testutil.GetTestDatabase(t)
+	if _, err := testDB.DB.Exec("INSERT INTO ingredients (name) VALUES ('Aaxyz'), ('Xyz'), ('xyzzy') ON CONFLICT DO NOTHING"); err != nil {
+		t.Fatalf("failed to insert ingredients: %v", err)
+	}
+
+	names, err := NewRecipeRepository(testDB.DB).SearchIngredients(context.Background(), "Xyz", 2)
+
+	if err != nil || strings.Join(names, ",") != "Xyz,xyzzy" {
+		t.Errorf("expected Xyz and xyzzy, got %v, %v", names, err)
+	}
 }

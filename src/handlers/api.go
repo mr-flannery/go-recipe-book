@@ -113,6 +113,12 @@ func APIHealthHandlerWithReadiness(readiness ReadinessChecker) http.HandlerFunc 
 	}
 }
 
+// ingredientSuggestions are names that can replace the one at the end of an unfinished line.
+type ingredientSuggestions struct {
+	TypedName string   `json:"typed_name"`
+	Names     []string `json:"names"`
+}
+
 func (h *Handler) APISearchIngredientsHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	logging.Add(ctx, "action", "api.ingredients.search")
@@ -120,12 +126,20 @@ func (h *Handler) APISearchIngredientsHandler(w http.ResponseWriter, r *http.Req
 		sendJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	names, err := h.Recipes.SearchIngredients(ctx, r.URL.Query().Get("q"))
+	typedName := recipes.ParseIngredient(r.URL.Query().Get("line")).Name
+	names, err := h.Recipes.SearchIngredients(ctx, typedName)
 	if err != nil {
 		sendJSONFailure(w, r, err, errorMessages{failed: "Failed to search ingredients"})
 		return
 	}
-	sendSearchResults(w, r, names)
+	logging.Add(ctx, "result.count", len(names))
+	sendJSON(w, http.StatusOK, ingredientSuggestions{TypedName: typedName, Names: names})
+}
+
+// PreviewIngredientsHandler shows authors how their ingredients are understood while they write them.
+func (h *Handler) PreviewIngredientsHandler(w http.ResponseWriter, r *http.Request) {
+	logging.Add(r.Context(), "action", "ingredients.preview")
+	h.Renderer.RenderFragment(w, r, "ingredients-preview", r.FormValue("ingredients"))
 }
 
 func (h *Handler) APISearchRecipesHandler(w http.ResponseWriter, r *http.Request) {

@@ -118,11 +118,7 @@
                 {{template "tag-input-form" dict "ID" "tags" "InitialTags" (joinTagNames .Recipe.Tags)}}
                 {{end}}
 
-                <div class="form-group">
-                    <label for="ingredients">{{t "Ingredients *"}}</label>
-                    <textarea id="ingredients" name="ingredients" required>{{.Recipe.IngredientsMD}}</textarea>
-                    <div class="help-text">{{t "Use @ingredient{name|quantity} for ingredients, e.g. @ingredient{flour|2 cups}. Link recipes with [[Recipe Name]]."}}</div>
-                </div>
+                {{template "ingredients-field" .Recipe.IngredientsMD}}
 
                 <div class="form-group">
                     <label for="instructions">{{t "Instructions *"}}</label>
@@ -179,7 +175,8 @@
         document.addEventListener('DOMContentLoaded', function() {
             RecipeEditor.init('ingredients', {
                 minHeight: '200px',
-                placeholder: {{t "List ingredients using @ingredient{name|quantity} syntax..."}}
+                placeholder: {{t "One ingredient per line..."}},
+                previewId: 'ingredients-preview'
             });
             RecipeEditor.init('instructions', {
                 minHeight: '300px',

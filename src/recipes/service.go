@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/mr-flannery/go-recipe-book/src/domain"
 )
@@ -14,6 +15,7 @@ const (
 	maxTagSearchResults        = 20
 	maxRecipeSearchResults     = 10
 	maxIngredientSearchResults = 10
+	minIngredientSearchLength  = 2
 )
 
 // Service holds the use cases around recipes.
@@ -308,7 +310,7 @@ func (s *Service) SearchByTitle(ctx context.Context, query string) ([]RecipeSear
 }
 
 func (s *Service) SearchIngredients(ctx context.Context, query string) ([]string, error) {
-	if query == "" {
+	if utf8.RuneCountInString(query) < minIngredientSearchLength {
 		return nil, nil
 	}
 	return s.repo.SearchIngredients(ctx, query, maxIngredientSearchResults)

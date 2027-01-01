@@ -193,5 +193,5 @@ func (r *RecipeRepository) SearchRecipesByTitle(ctx context.Context, query strin
 
 func (r *RecipeRepository) SearchIngredients(ctx context.Context, query string, limit int) ([]string, error) {
 	return queryAll(ctx, r, "ingredients", scanValue[string],
-		"SELECT name FROM ingredients WHERE LOWER(name) LIKE $1 ORDER BY name LIMIT $2", containsPattern(query), limit)
+		"SELECT name FROM ingredients WHERE LOWER(name) LIKE $1 ORDER BY NOT starts_with(LOWER(name), LOWER($2)), name LIMIT $3", containsPattern(query), query, limit)
 }

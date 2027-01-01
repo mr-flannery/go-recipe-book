@@ -64,66 +64,6 @@ func TestRender_ConvertsMarkdownToHTML(t *testing.T) {
 	}
 }
 
-func TestRender_ProcessesIngredientSyntax(t *testing.T) {
-	tests := []struct {
-		name         string
-		input        string
-		wantContains []string
-	}{
-		{
-			name:  "single ingredient",
-			input: "@ingredient{flour|2 cups}",
-			wantContains: []string{
-				`<span class="ingredient" data-name="flour">2 cups flour</span>`,
-			},
-		},
-		{
-			name:  "ingredient with spaces in name",
-			input: "@ingredient{olive oil|3 tbsp}",
-			wantContains: []string{
-				`<span class="ingredient" data-name="olive oil">3 tbsp olive oil</span>`,
-			},
-		},
-		{
-			name:  "multiple ingredients",
-			input: "@ingredient{sugar|1 cup} and @ingredient{butter|2 tbsp}",
-			wantContains: []string{
-				`data-name="sugar">1 cup sugar</span>`,
-				`data-name="butter">2 tbsp butter</span>`,
-			},
-		},
-		{
-			name:  "ingredient in list",
-			input: "- @ingredient{eggs|3}",
-			wantContains: []string{
-				`<span class="ingredient" data-name="eggs">3 eggs</span>`,
-			},
-		},
-		{
-			name:  "trims whitespace in name and quantity",
-			input: "@ingredient{ salt | 1 tsp }",
-			wantContains: []string{
-				`data-name="salt">1 tsp salt</span>`,
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result, err := Render(tt.input)
-			if err != nil {
-				t.Fatalf("Render failed: %v", err)
-			}
-
-			for _, expected := range tt.wantContains {
-				if !strings.Contains(result, expected) {
-					t.Errorf("expected result to contain %q, got %q", expected, result)
-				}
-			}
-		})
-	}
-}
-
 func TestRender_ProcessesWikilinks(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -171,22 +111,6 @@ func TestRender_ProcessesWikilinks(t *testing.T) {
 	}
 }
 
-func TestRender_CombinesIngredientAndWikilink(t *testing.T) {
-	input := "Use @ingredient{butter|2 tbsp} from [[Homemade Butter]]"
-
-	result, err := Render(input)
-	if err != nil {
-		t.Fatalf("Render failed: %v", err)
-	}
-
-	if !strings.Contains(result, `data-name="butter">2 tbsp butter</span>`) {
-		t.Errorf("expected ingredient span, got %q", result)
-	}
-	if !strings.Contains(result, `href="/recipes/homemade-butter"`) {
-		t.Errorf("expected wikilink href, got %q", result)
-	}
-}
-
 func TestSlugify_ConvertsStringsToURLSlugs(t *testing.T) {
 	tests := []struct {
 		input string
@@ -209,59 +133,6 @@ func TestSlugify_ConvertsStringsToURLSlugs(t *testing.T) {
 			got := slugify(tt.input)
 			if got != tt.want {
 				t.Errorf("slugify(%q) = %q, want %q", tt.input, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestProcessIngredients_HandlesEdgeCases(t *testing.T) {
-	tests := []struct {
-		name  string
-		input string
-		want  string
-	}{
-		{
-			name:  "no ingredients",
-			input: "plain text",
-			want:  "plain text",
-		},
-		{
-			name:  "incomplete syntax - no closing brace",
-			input: "@ingredient{flour|2 cups",
-			want:  "@ingredient{flour|2 cups",
-		},
-		{
-			name:  "incomplete syntax - no pipe",
-			input: "@ingredient{flour}",
-			want:  "@ingredient{flour}",
-		},
-		{
-			name:  "incomplete syntax before a valid ingredient",
-			input: "- @ingredient{peter]enis}\n- @ingredient{Mehl|250 g}",
-			want:  "- @ingredient{peter]enis}\n- <span class=\"ingredient\" data-name=\"Mehl\">250 g Mehl</span>",
-		},
-		{
-			name:  "incomplete syntax before a valid ingredient on the same line",
-			input: "@ingredient{salt} and @ingredient{flour|2 cups}",
-			want:  `@ingredient{salt} and <span class="ingredient" data-name="flour">2 cups flour</span>`,
-		},
-		{
-			name:  "no closing brace before a valid ingredient",
-			input: "@ingredient{salt|1 tsp\n@ingredient{flour|2 cups}",
-			want:  "@ingredient{salt|1 tsp\n<span class=\"ingredient\" data-name=\"flour\">2 cups flour</span>",
-		},
-		{
-			name:  "valid syntax",
-			input: "@ingredient{flour|2 cups}",
-			want:  `<span class="ingredient" data-name="flour">2 cups flour</span>`,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := processIngredients(tt.input)
-			if got != tt.want {
-				t.Errorf("processIngredients(%q) = %q, want %q", tt.input, got, tt.want)
 			}
 		})
 	}
@@ -343,55 +214,6 @@ func TestRender_RemovesURLWhenSchemeIsUnsafe(t *testing.T) {
 	}
 }
 
-func TestRender_EscapesIngredientWhenItContainsHTML(t *testing.T) {
-	tests := []struct {
-		name  string
-		input string
-		want  string
-	}{
-		{
-			name:  "attribute breakout in name",
-			input: `@ingredient{x" onmouseover="alert(1)|1}`,
-			want:  `<p><span class="ingredient" data-name="x&#34; onmouseover=&#34;alert(1)">1 x&#34; onmouseover=&#34;alert(1)</span></p>`,
-		},
-		{
-			name:  "tag in name",
-			input: `@ingredient{"><script>alert(1)</script>|1}`,
-			want:  `<p><span class="ingredient" data-name="&#34;&gt;&lt;script&gt;alert(1)&lt;/script&gt;">1 &#34;&gt;&lt;script&gt;alert(1)&lt;/script&gt;</span></p>`,
-		},
-		{
-			name:  "tag in quantity",
-			input: `@ingredient{salt|<img src=x onerror=alert(1)>}`,
-			want:  `<p><span class="ingredient" data-name="salt">&lt;img src=x onerror=alert(1)&gt; salt</span></p>`,
-		},
-		{
-			name:  "ordinary punctuation",
-			input: `@ingredient{M&M's|< 1 cup}`,
-			want:  `<p><span class="ingredient" data-name="M&amp;M&#39;s">&lt; 1 cup M&amp;M&#39;s</span></p>`,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := Render(tt.input)
-			if err != nil {
-				t.Fatalf("Render failed: %v", err)
-			}
-			if strings.TrimSpace(got) != tt.want {
-				t.Errorf("Render(%q) = %q, want %q", tt.input, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestProcessIngredients_EscapesNameAndQuantityWhenTheyContainHTML(t *testing.T) {
-	got := processIngredients(`@ingredient{a"b|<i>}`)
-	want := `<span class="ingredient" data-name="a&#34;b">&lt;i&gt; a&#34;b</span>`
-	if got != want {
-		t.Errorf("processIngredients() = %q, want %q", got, want)
-	}
-}
-
 func TestRender_PreservesOutputWhenMarkdownIsLegitimate(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -425,6 +247,35 @@ func TestRender_PreservesOutputWhenMarkdownIsLegitimate(t *testing.T) {
 				if !strings.Contains(result, expected) {
 					t.Errorf("expected result to contain %q, got %q", expected, result)
 				}
+			}
+		})
+	}
+}
+
+func TestRenderIngredients_TurnsLinesIntoListWithBoldQuantities(t *testing.T) {
+	tests := map[string]struct{ input, want string }{
+		"plain lines":                 {"250 g flour\n2 eggs\nsalt", "<ul><li><strong>250 g</strong> flour</li><li><strong>2</strong> eggs</li><li>salt</li></ul>"},
+		"list markers":                {"- 250g flour\n* salt", "<ul><li><strong>250g</strong> flour</li></ul><ul><li>salt</li></ul>"},
+		"numbered list":               {"1. 250 g flour\n2. salt", "<ol><li><strong>250 g</strong> flour</li><li>salt</li></ol>"},
+		"task list":                   {"- [ ] 2 eggs", `<ul><li><input disabled="" type="checkbox"/> <strong>2</strong> eggs</li></ul>`},
+		"blank lines between items":   {"flour\r\n\r\neggs\r\n", "<ul><li>flour</li><li>eggs</li></ul>"},
+		"groups":                      {"Dough:\nflour\nSauce:\n2 tomatoes", "<p><strong>Dough:</strong></p><ul><li>flour</li></ul><p><strong>Sauce:</strong></p><ul><li><strong>2</strong> tomatoes</li></ul>"},
+		"heading after an item":       {"flour\n## Sauce\ntomatoes", `<ul><li>flour</li></ul><h2 id="sauce">Sauce</h2><ul><li>tomatoes</li></ul>`},
+		"nested item and note":        {"- flour\n  sifted\n- eggs\n  - whites", "<ul><li>flour<br/>sifted</li><li>eggs<ul><li>whites</li></ul></li></ul>"},
+		"abbreviated unit":            {"1 Pck. Vanillezucker", "<ul><li><strong>1 Pck.</strong> Vanillezucker</li></ul>"},
+		"wikilink":                    {"1 [[Pizza Dough]]", `<ul><li><strong>1</strong> <a href="/recipes/pizza-dough">Pizza Dough</a></li></ul>`},
+		"table":                       {"| a | b |\n|---|---|\n| 1 | 2 |", "<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>"},
+		"HTML is sanitized":           {"1 <script>alert(1)</script><b onclick=x>egg</b>", "<ul><li><strong>1</strong> <b>egg</b></li></ul>"},
+		"quantity with a comma after": {"2, maybe 3 eggs", "<ul><li><strong>2</strong>, maybe 3 eggs</li></ul>"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, err := RenderIngredients(tt.input)
+			if err != nil {
+				t.Fatalf("RenderIngredients failed: %v", err)
+			}
+			if got = strings.ReplaceAll(got, "\n", ""); got != tt.want {
+				t.Errorf("RenderIngredients(%q)\n got %s\nwant %s", tt.input, got, tt.want)
 			}
 		})
 	}

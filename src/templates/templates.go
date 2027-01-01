@@ -67,14 +67,8 @@ var funcMap = template.FuncMap{
 	"joinTagNames": func(tags []recipes.Tag) string {
 		return strings.Join(recipes.TagNames(tags), ",")
 	},
-	"renderMarkdown": func(source string) template.HTML {
-		html, err := markdown.Render(source)
-		if err != nil {
-			slog.Error("Failed to render markdown", "error", err)
-			return template.HTML(template.HTMLEscapeString(source))
-		}
-		return template.HTML(html)
-	},
+	"renderMarkdown":    markdownRenderer(markdown.Render),
+	"renderIngredients": markdownRenderer(markdown.RenderIngredients),
 	"add": func(a, b int) int {
 		return a + b
 	},
@@ -96,6 +90,17 @@ var funcMap = template.FuncMap{
 		}
 		return template.HTML(template.HTMLEscapeString(source))
 	},
+}
+
+func markdownRenderer(render func(source string) (string, error)) func(source string) template.HTML {
+	return func(source string) template.HTML {
+		html, err := render(source)
+		if err != nil {
+			slog.Error("Failed to render markdown", "error", err)
+			return template.HTML(template.HTMLEscapeString(source))
+		}
+		return template.HTML(html)
+	}
 }
 
 // translator accepts any string type, so that templates can translate statuses. Dates are

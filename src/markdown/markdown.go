@@ -2,11 +2,12 @@ package markdown
 
 import (
 	"bytes"
-	stdhtml "html"
+	"cmp"
 	"regexp"
 	"strings"
 
 	"github.com/microcosm-cc/bluemonday"
+	"github.com/mr-flannery/go-recipe-book/src/recipes"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
@@ -37,7 +38,7 @@ func init() {
 		goldmark.WithRendererOptions(
 			html.WithHardWraps(),
 			html.WithXHTML(),
-			// Needed for the ingredient spans; Render sanitizes the output.
+			// Recipes may contain HTML; Render sanitizes the output.
 			html.WithUnsafe(),
 		),
 	)
@@ -59,9 +60,6 @@ func newPolicy() *bluemonday.Policy {
 	)
 	p.AllowAttrs("id").Matching(regexp.MustCompile(`^[\p{L}\p{N}_-]+$`)).OnElements("h1", "h2", "h3", "h4", "h5", "h6")
 
-	p.AllowAttrs("class").Matching(regexp.MustCompile(`^ingredient$`)).OnElements("span")
-	p.AllowAttrs("data-name").OnElements("span")
-
 	p.AllowLists()
 	p.AllowAttrs("start").Matching(bluemonday.Integer).OnElements("ol")
 	p.AllowTables()
@@ -79,28 +77,61 @@ func newPolicy() *bluemonday.Policy {
 }
 
 func Render(source string) (string, error) {
-	processed := processIngredients(source)
-
 	var buf bytes.Buffer
-	if err := md.Convert([]byte(processed), &buf); err != nil {
+	if err := md.Convert([]byte(source), &buf); err != nil {
 		return "", err
 	}
 
 	return policy.SanitizeReader(&buf).String(), nil
 }
 
-var ingredientRegex = regexp.MustCompile(`@ingredient\{([^|{}\n]+)\|([^}\n]+)\}`)
+// RenderIngredients renders each ingredient as a list item with a bold quantity, so that readers
+// and authors see how it was understood.
+func RenderIngredients(source string) (string, error) {
+	return Render(ingredientsToMarkdown(source))
+}
 
-func processIngredients(source string) string {
-	return ingredientRegex.ReplaceAllStringFunc(source, func(match string) string {
-		parts := ingredientRegex.FindStringSubmatch(match)
-		if len(parts) != 3 {
-			return match
+func ingredientsToMarkdown(source string) string {
+	var out strings.Builder
+	previous := recipes.BlankLine
+	isAfterBlankLine := false
+	for _, line := range recipes.ParseIngredientLines(source) {
+		if line.Kind == recipes.BlankLine {
+			isAfterBlankLine = true
+			continue
 		}
-		name := stdhtml.EscapeString(strings.TrimSpace(parts[1]))
-		quantity := stdhtml.EscapeString(strings.TrimSpace(parts[2]))
-		return `<span class="ingredient" data-name="` + name + `">` + quantity + " " + name + `</span>`
-	})
+		isNote := line.Kind == recipes.IngredientNote
+		// Blank lines between list items would add space to each item of the list. Before other
+		// lines they are needed, or these would become part of the last item.
+		continuesList := line.Kind == recipes.IngredientItem && previous == recipes.IngredientItem
+		if !continuesList && (isAfterBlankLine || line.Kind != previous && !isNote) {
+			out.WriteString("\n")
+		}
+		out.WriteString(ingredientLineToMarkdown(line) + "\n")
+		isAfterBlankLine = false
+		if !isNote {
+			previous = line.Kind
+		}
+	}
+	return out.String()
+}
+
+func ingredientLineToMarkdown(line recipes.IngredientLine) string {
+	switch line.Kind {
+	case recipes.IngredientItem:
+		text := line.Text
+		if quantity := recipes.ParseIngredient(text).Quantity; quantity != "" {
+			text = "**" + quantity + "**" + strings.TrimPrefix(text, quantity)
+		}
+		return cmp.Or(line.Marker, "- ") + text
+	case recipes.IngredientGroup:
+		if strings.ContainsAny(line.Text, "*_") {
+			return line.Text
+		}
+		return "**" + line.Text + "**"
+	default:
+		return line.Text
+	}
 }
 
 var nonAlphanumericRegex = regexp.MustCompile(`[^a-z0-9]+`)

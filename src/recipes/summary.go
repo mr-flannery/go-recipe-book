@@ -37,15 +37,3 @@ func Summarize(instructionsMD string) string {
 	}
 	return truncated + "..."
 }
-
-// CountIngredients counts the lines that start with a list marker or a digit.
-func CountIngredients(ingredientsMD string) int {
-	count := 0
-	for line := range strings.Lines(ingredientsMD) {
-		line = strings.TrimSpace(line)
-		if line != "" && strings.ContainsRune("-*0123456789", rune(line[0])) {
-			count++
-		}
-	}
-	return count
-}

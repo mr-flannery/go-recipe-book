@@ -573,6 +573,10 @@ func main() {
 		userContext(
 			requireAuth(
 				http.HandlerFunc(h.APISearchIngredientsHandler))))
+	mux.Handle("POST /ingredients/preview",
+		userContext(
+			requireAuth(
+				http.HandlerFunc(h.PreviewIngredientsHandler))))
 	mux.Handle("GET /api/recipes/search",
 		userContext(
 			requireAuth(
