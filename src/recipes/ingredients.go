@@ -45,9 +45,11 @@ const (
 
 var (
 	amountPattern = regexp.MustCompile(`(?i)^(?:(?:ca\.?|circa|etwa|ungefähr|about|around|approx\.?|approximately|~)\s*)?` +
-		`(` + amountNumber + `(?:\s*(?:[-–—/x×]|bis|to|or|oder)\s*` + amountNumber + `)?)(?:\s?x\b)?`)
+		`(` + amountNumber + `(?:\s*(?:[-–—/x×]|bis|to|or|oder)\s*` + amountNumber + `)?)(?:\s?x\b|\s*\+)?`)
 	unitPattern = regexp.MustCompile(`(?i)^\s*(?:(?:gehäufte[rns]?|geh\.|gestrichene[rns]?|gestr\.|heaped|heaping|level|scant)\s+)?` +
 		`(fl\.?\s*oz\.?|fluid\s+ounces?|` + unitWord + `)`)
+	// Without a space, it belongs to the name, like in "2% milk".
+	percentPattern    = regexp.MustCompile(`^\s+(%)`)
 	unitSuffixPattern = regexp.MustCompile(`[/(].*$`)
 
 	// Copied lists have bullets that markdown doesn't know, and on phones the space is easily forgotten.
@@ -69,11 +71,12 @@ var units = newUnits(
 	"zehe zehen clove cloves knolle knollen kopf köpfe head heads blatt blätter leaf leaves",
 	"scheibe scheiben slice slices stück stücke stk st piece pieces würfel kugel kugeln rolle rollen",
 	"dose dosen can cans tin tins glas gläser jar jars becher flasche flaschen bottle bottles beutel bag bags tube tuben",
-	"packung packungen päckchen pck pkg pkt pack packs package packages packet packets",
+	"teil teile part parts topf töpfe tüte tüten bulb bulbs",
+	"p pr paket pakete packung packungen päckchen päcken pck pkg pkt pack packs package packages packet packets",
 )
 
 func newUnits(lines ...string) map[string]bool {
-	units := map[string]bool{"fl oz": true, "fluid ounce": true, "fluid ounces": true}
+	units := map[string]bool{"%": true, "fl oz": true, "fluid ounce": true, "fluid ounces": true}
 	for _, line := range lines {
 		for _, unit := range strings.Fields(line) {
 			units[unit] = true
@@ -103,7 +106,11 @@ func ParseIngredient(text string) Ingredient {
 	ingredient := Ingredient{Amount: text[amount[2]:amount[3]]}
 	end := amount[1]
 	rest := text[end:]
-	if unit := unitPattern.FindStringSubmatchIndex(rest); unit != nil && isUnit(rest[unit[2]:unit[3]]) {
+	unit := percentPattern.FindStringSubmatchIndex(rest)
+	if unit == nil {
+		unit = unitPattern.FindStringSubmatchIndex(rest)
+	}
+	if unit != nil && isUnit(rest[unit[2]:unit[3]]) {
 		ingredient.Unit = rest[unit[2]:unit[3]]
 		end += unit[1]
 	} else if rest != "" && !strings.ContainsAny(rest[:1], " \t,(") {
@@ -139,7 +146,11 @@ func parseIngredientLine(line string, canHaveNotes bool) IngredientLine {
 		return IngredientLine{Kind: OtherMarkdown, Text: line}
 	}
 	if marked := listMarkerPattern.FindStringSubmatch(looseMarkerPattern.ReplaceAllString(line, "- $1")); marked != nil {
-		return IngredientLine{Kind: IngredientItem, Marker: marked[1], Text: strings.TrimSpace(marked[2])}
+		markedText := strings.TrimSpace(marked[2])
+		if boldLinePattern.MatchString(markedText) {
+			return IngredientLine{Kind: IngredientGroup, Text: markedText}
+		}
+		return IngredientLine{Kind: IngredientItem, Marker: marked[1], Text: markedText}
 	}
 	switch {
 	case canHaveNotes && text[0] != line[0]:
