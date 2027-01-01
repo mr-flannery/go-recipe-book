@@ -2,6 +2,7 @@
 <strong>{{if .Line}}{{t "%s, line %d" (t .Part.Name) .Line}}{{else}}{{t .Part.Name}}{{end}}:</strong>
 {{if .IsLost}}{{t "The text is missing."}}{{end}}
 {{if .Missing}}{{t "Missing: %s" .MissingNumbers}}{{end}}{{if and .Missing .Added}}; {{end}}{{if .Added}}{{t "Not in the original: %s" .AddedNumbers}}{{end}}
+{{if .BrokenReferences}}{{t "These references don't fit to exactly one ingredient: %s" .BrokenReferencesText}}{{end}}
 {{end}}
 
 {{define "translation-mistakes"}}

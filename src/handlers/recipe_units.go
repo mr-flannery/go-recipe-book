@@ -38,7 +38,7 @@ func newRecipeTextsData(view recipes.View, units recipes.UnitSystems) recipeText
 		Language:       view.Translation.Language,
 		ShownLanguage:  view.Translation.ShownLanguage(),
 		IngredientsMD:  conversion.Apply(view.Recipe.IngredientsMD),
-		InstructionsMD: conversion.Apply(view.Recipe.InstructionsMD),
+		InstructionsMD: conversion.InlineAmounts(view.Recipe.IngredientsMD, view.Recipe.InstructionsMD).Markdown,
 		Units:          units,
 	}
 }

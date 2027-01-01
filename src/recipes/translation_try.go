@@ -48,12 +48,18 @@ type TranslationMistake struct {
 	Translated string
 	Missing    []string
 	Added      []string
+	// BrokenReferences are those like "{Mehl|Teig}" that fit to no ingredient, or to several.
+	BrokenReferences []string `json:",omitempty"`
 	// IsLost is true if the whole part is missing.
 	IsLost bool
 }
 
 func (m TranslationMistake) MissingNumbers() string { return strings.Join(m.Missing, ", ") }
 func (m TranslationMistake) AddedNumbers() string   { return strings.Join(m.Added, ", ") }
+
+func (m TranslationMistake) BrokenReferencesText() string {
+	return strings.Join(m.BrokenReferences, ", ")
+}
 
 func (m TranslationMistake) String() string {
 	place := string(m.Part)
@@ -69,6 +75,9 @@ func (m TranslationMistake) String() string {
 	}
 	if len(m.Added) > 0 {
 		problems = append(problems, "numbers that are not in the original: "+m.AddedNumbers())
+	}
+	if len(m.BrokenReferences) > 0 {
+		problems = append(problems, "references that don't fit to exactly one translated ingredient: "+m.BrokenReferencesText())
 	}
 	return place + ": " + strings.Join(problems, "; ")
 }
@@ -87,7 +96,7 @@ func (m TranslationMistakes) hasLostText() bool {
 func (m TranslationMistakes) weight() int {
 	weight := 0
 	for _, mistake := range m {
-		weight += len(mistake.Missing) + len(mistake.Added)
+		weight += len(mistake.Missing) + len(mistake.Added) + len(mistake.BrokenReferences)
 	}
 	return weight
 }
@@ -126,7 +135,23 @@ func (t Texts) findMistakes(translated Texts) TranslationMistakes {
 			}
 		}
 	}
-	return mistakes
+	return append(mistakes, t.findBrokenReferences(translated)...)
+}
+
+// findBrokenReferences ignores the number of a reference that is already broken in the original.
+func (t Texts) findBrokenReferences(translated Texts) TranslationMistakes {
+	brokenReferences := func(texts Texts) []string {
+		var broken []string
+		for _, reference := range (Conversion{}).InlineAmounts(texts.IngredientsMD, texts.InstructionsMD).Broken {
+			broken = append(broken, reference.Text)
+		}
+		return broken
+	}
+	broken := brokenReferences(translated)
+	if len(broken) <= len(brokenReferences(t)) {
+		return nil
+	}
+	return TranslationMistakes{{Part: InstructionsPart, BrokenReferences: broken}}
 }
 
 // correctedBy takes over only the parts that had mistakes and now have fewer. A correction must not

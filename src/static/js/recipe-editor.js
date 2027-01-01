@@ -48,12 +48,12 @@
         editors[textareaId] = editor;
 
         if (options.previewId) {
-            setupIngredientsPreview(editor, document.getElementById(options.previewId));
+            setupPreview(editor, document.getElementById(options.previewId), options.previewURL);
         }
 
         // Set up autocomplete after a short delay to ensure DOM is ready
         setTimeout(function() {
-            setupAutocomplete(editor, textareaId, Boolean(options.previewId));
+            setupAutocomplete(editor, textareaId, Boolean(options.suggestsIngredients));
         }, 100);
 
         // Hide sticky actions when editor is focused on mobile
@@ -76,17 +76,17 @@
     }
 
     // The server renders the preview, so that it always matches the recipe page.
-    function setupIngredientsPreview(editor, preview) {
+    function setupPreview(editor, preview, url) {
         let debounceTimer = null;
         let latestRequest = 0;
 
         async function update() {
             const request = ++latestRequest;
+            const languageSelect = document.getElementById('language');
+            const fields = { language: languageSelect ? languageSelect.value : preview.dataset.language || '' };
+            Object.keys(editors).forEach(function(id) { fields[id] = editors[id].value(); });
             try {
-                const response = await fetch('/ingredients/preview', {
-                    method: 'POST',
-                    body: new URLSearchParams({ ingredients: editor.value() })
-                });
+                const response = await fetch(url, { method: 'POST', body: new URLSearchParams(fields) });
                 const html = await response.text();
                 if (response.ok && !response.redirected && request === latestRequest) {
                     preview.innerHTML = html;
@@ -96,10 +96,35 @@
             }
         }
 
-        editor.codemirror.on('change', function() {
+        function scheduleUpdate() {
             clearTimeout(debounceTimer);
             debounceTimer = setTimeout(update, 300);
+        }
+
+        editor.codemirror.on('change', scheduleUpdate);
+        // The amounts in the instructions come from the ingredients, which are initialized first.
+        const ingredients = editors.ingredients;
+        if (ingredients && ingredients !== editor) {
+            ingredients.codemirror.on('change', scheduleUpdate);
+            document.getElementById('language')?.addEventListener('change', scheduleUpdate);
+        }
+
+        preview.addEventListener('click', function(event) {
+            const option = event.target.closest('[data-reference]');
+            if (option) {
+                insertReference(editor.codemirror, option.closest('.unclear-mention').dataset, option.dataset.reference);
+            }
         });
+    }
+
+    function insertReference(codemirror, mention, reference) {
+        const line = Number(mention.line) - 1;
+        const start = { line: line, ch: Number(mention.start) };
+        const end = { line: line, ch: Number(mention.end) };
+        // The text may have changed since the preview was rendered.
+        if (codemirror.getRange(start, end) === mention.text) {
+            codemirror.replaceRange(reference, start, end);
+        }
     }
 
     function setupAutocomplete(editor, editorId, suggestsIngredients) {

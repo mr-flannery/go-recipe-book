@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/mr-flannery/go-recipe-book/src/auth"
+	"github.com/mr-flannery/go-recipe-book/src/domain"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
 	"github.com/mr-flannery/go-recipe-book/src/recipes"
 	"github.com/mr-flannery/go-recipe-book/src/utils"
@@ -140,6 +141,15 @@ func (h *Handler) APISearchIngredientsHandler(w http.ResponseWriter, r *http.Req
 func (h *Handler) PreviewIngredientsHandler(w http.ResponseWriter, r *http.Request) {
 	logging.Add(r.Context(), "action", "ingredients.preview")
 	h.Renderer.RenderFragment(w, r, "ingredients-preview", r.FormValue("ingredients"))
+}
+
+// PreviewInstructionsHandler shows authors which amounts are added to their instructions, and where
+// it is unclear which ingredient they mean.
+func (h *Handler) PreviewInstructionsHandler(w http.ResponseWriter, r *http.Request) {
+	logging.Add(r.Context(), "action", "instructions.preview")
+	h.Renderer.RenderFragment(w, r, "instructions-preview", recipes.Recipe{
+		Language: domain.Language(r.FormValue("language")), IngredientsMD: r.FormValue("ingredients"), InstructionsMD: r.FormValue("instructions"),
+	}.PreviewInstructions())
 }
 
 func (h *Handler) APISearchRecipesHandler(w http.ResponseWriter, r *http.Request) {
