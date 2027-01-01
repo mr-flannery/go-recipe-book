@@ -14,7 +14,7 @@ func TestFindMistakes_AcceptsOtherNotations(t *testing.T) {
 		"Add two eggs, fold twice":       "2 Eier dazugeben, 2 Mal falten",
 		"Add 1 egg":                      "Ein Ei dazugeben",
 		"1. Mix\n2. Bake at 350F (180C)": "1. Mischen\n2. Bei 350F (180C) backen",
-		"- @ingredient{flour|2 tbsp}":    "- @ingredient{Mehl|2 EL}",
+		"- 2 tbsp flour":                 "- 2 EL Mehl",
 	} {
 		if mistakes := (Texts{IngredientsMD: original}).findMistakes(Texts{IngredientsMD: translated}); len(mistakes) > 0 {
 			t.Errorf("%q -> %q: %v", original, translated, mistakes)

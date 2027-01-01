@@ -903,6 +903,29 @@ a.language-option {
     margin-bottom: 25px;
 }
 
+.unit-toggle {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 15px;
+    margin-bottom: 25px;
+}
+
+.unit-toggle .language-options {
+    gap: 8px;
+}
+
+.unit-toggle .language-option {
+    margin-left: 0;
+    border-radius: 4px;
+}
+
+.unit-toggle-label {
+    font-size: 15px;
+    font-style: italic;
+    color: var(--muted);
+}
+
 .recipe-section .content {
     font-size: 18px;
     line-height: 2;
@@ -2309,10 +2332,16 @@ a.language-option {
     color: var(--ink);
 }
 
-/* Ingredient highlighting */
-.ingredient {
-    background: linear-gradient(to bottom, transparent 60%, rgba(139, 0, 0, 0.15) 60%);
-    padding: 0 2px;
+.ingredients-preview .markdown-content {
+    margin-top: 12px;
+    padding-left: 16px;
+    border-left: 2px solid var(--rule);
+    font-size: 1rem;
+    line-height: 1.5;
+}
+
+.ingredients-preview li {
+    margin-bottom: 0.2em;
 }
 
 /* Recipe wikilinks */
@@ -2462,11 +2491,6 @@ a.wikilink:hover {
     color: var(--ink);
     background: var(--paper);
     padding: 20px;
-}
-
-.EasyMDEContainer .editor-preview .ingredient {
-    font-weight: 600;
-    color: var(--accent);
 }
 
 .form-group.has-error .EasyMDEContainer .CodeMirror {

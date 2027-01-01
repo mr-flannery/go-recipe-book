@@ -459,6 +459,9 @@ func main() {
 		userContext(
 			http.HandlerFunc(h.ViewRecipeHandler)))
 
+	mux.Handle("POST /recipes/{id}/units",
+		userContext(
+			http.HandlerFunc(h.SetRecipeUnitsHandler)))
 	mux.Handle("GET /recipes/{id}/translations/{language}",
 		userContext(
 			http.HandlerFunc(h.GetTranslationStatusHandler)))
@@ -573,6 +576,10 @@ func main() {
 		userContext(
 			requireAuth(
 				http.HandlerFunc(h.APISearchIngredientsHandler))))
+	mux.Handle("POST /ingredients/preview",
+		userContext(
+			requireAuth(
+				http.HandlerFunc(h.PreviewIngredientsHandler))))
 	mux.Handle("GET /api/recipes/search",
 		userContext(
 			requireAuth(

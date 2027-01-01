@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/mr-flannery/go-recipe-book/src/domain"
+	"github.com/mr-flannery/go-recipe-book/src/recipes"
 )
 
 type Preferences struct {
@@ -13,6 +14,8 @@ type Preferences struct {
 	PageSize int
 	ViewMode string
 	Theme    string
+	// Units are those that quantities in recipes are converted to.
+	Units recipes.UnitSystems
 }
 
 const (
@@ -112,6 +115,12 @@ func (s *Service) SaveTheme(ctx context.Context, actor domain.Actor, theme strin
 	}
 	return s.savePreference(ctx, actor, func(tx Repository) error {
 		return tx.SetTheme(ctx, actor.UserID, theme)
+	})
+}
+
+func (s *Service) SaveUnits(ctx context.Context, actor domain.Actor, units recipes.UnitSystems) error {
+	return s.savePreference(ctx, actor, func(tx Repository) error {
+		return tx.SetUnits(ctx, actor.UserID, units)
 	})
 }
 

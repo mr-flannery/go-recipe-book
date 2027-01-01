@@ -61,6 +61,7 @@ func TestRecipeTemplates_LinkToImageEndpointWhenRecipeHasImage(t *testing.T) {
 		"IsLoggedIn": false,
 		"Comments":   []string{},
 		"UserTags":   nil,
+		"Texts":      map[string]any{"IngredientsMD": "", "InstructionsMD": "", "Units": recipes.UnitSystems{}},
 	}
 
 	tests := []struct {

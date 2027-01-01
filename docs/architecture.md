@@ -86,6 +86,28 @@ The language of a request is the first of these: the one saved in the account, t
 
 To add a language, add it to `domain.Languages`, `i18n.Translations`, the matcher in `i18n/request.go`, the options in `account-settings.gohtml`, `privacy-text.gohtml` and `typicalWords` in `recipes/language.go`.
 
+## Ingredients
+
+Ingredients are written as plain text, one per line: `250 g flour`. There is no special syntax, so that they are easy to type on a phone and to paste from elsewhere. `recipes/ingredients.go` is the only place that interprets them.
+
+- **Lines.** `ParseIngredientLines` treats each line as an ingredient. List markers are optional. Exceptions are groups, which are bold or end with a colon (`For the dough:`), indented notes below a list item, and other markdown like headings and tables.
+- **Quantities.** `ParseIngredient` separates the amount, the unit and the name. Units are only recognized if they are in the list `units`, in English or German. If there is no quantity at the beginning, the whole line is the name and is shown as written.
+- **Storage.** Only the text is stored. It is parsed whenever it is needed, so a better parser improves all recipes.
+- **Display.** `markdown.RenderIngredients` makes quantities bold, on the recipe page and in the preview below the input field. That's how authors see if a line was understood.
+- **Suggestions.** The editor sends the line up to the cursor. The server finds the name in it, so the browser doesn't need to know about units.
+
+## Units
+
+Readers can have quantities converted to metric units, imperial units or both. What the author has written is never replaced, only extended: `2 cups (240 g / 8.5 oz) flour`.
+
+- **Where.** `recipes.Conversion` adds the quantities to the text of the ingredients and the instructions before it is rendered. They are not stored.
+- **Systems.** `units` in `recipes/units.go` assigns each unit to a system. Nothing is added for a system that the author already uses. Cups and spoons belong to neither, so they are converted to both.
+- **Weight or volume.** Cups and spoons become a weight if the ingredient is in `recipes/ingredient_weights.go`. All others, like liquids, become ml and fl oz. The last word of the name decides, because "rice vinegar" is not rice.
+- **Several quantities.** A conversion by the author, like `1 cup (120 g) flour`, is kept and is the source for the other system. Sums like `1 cup plus 2 tbsp` are added up, and alternatives like `300 g / 450 g` are converted one by one.
+- **Small quantities.** Nothing is added below 1 g, 4 ml or a quarter of an ounce, because that can't be measured.
+- **Temperatures.** `200°` without a scale is only read as Celsius if the original is German.
+- **Preference.** It applies to all recipes and is saved in the account, or in the cookie `units` for visitors.
+
 ## Translated recipes
 
 Recipes are shown in the language of the request if there is a translation, or else in the original. `?lang=` chooses another language for a single recipe, without affecting the rest of the page. The recipe list uses translations as well, and the search looks at all of them.

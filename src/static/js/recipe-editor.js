@@ -8,20 +8,12 @@
     let popups = {};
 
     function customPreviewRender(plainText) {
-        // First, use the default markdown renderer. It reads this.options, which the bare prototype lacks.
-        let html = EasyMDE.prototype.markdown.call({ options: {} }, plainText);
-
-        // Then process our custom @ingredient{name|quantity} syntax
-        html = html.replace(
-            /@ingredient\{([^|{}\n]+)\|([^}\n]+)\}/g,
-            '<span class="ingredient" data-name="$1">$2 $1</span>'
-        );
-
-        // Must stay the last step: the ingredient replacement above can introduce markup.
+        // The default renderer reads this.options, which the bare prototype lacks.
+        const html = EasyMDE.prototype.markdown.call({ options: {} }, plainText);
         return DOMPurify.sanitize(html, {
             USE_PROFILES: { html: true },
             ALLOW_DATA_ATTR: false,
-            ADD_ATTR: ['data-name', 'target'],
+            ADD_ATTR: ['target'],
             FORBID_TAGS: ['style', 'form'],
             FORBID_ATTR: ['style']
         });
@@ -45,7 +37,7 @@
                 'bold', 'italic', 'heading', '|',
                 'quote', 'unordered-list', 'ordered-list', '|',
                 'link', 'table', '|',
-                'preview', 'guide'
+                ...(options.previewId ? [] : ['preview']), 'guide'
             ],
             previewRender: customPreviewRender,
             forceSync: true,
@@ -55,9 +47,13 @@
 
         editors[textareaId] = editor;
 
+        if (options.previewId) {
+            setupIngredientsPreview(editor, document.getElementById(options.previewId));
+        }
+
         // Set up autocomplete after a short delay to ensure DOM is ready
         setTimeout(function() {
-            setupAutocomplete(editor, textareaId);
+            setupAutocomplete(editor, textareaId, Boolean(options.previewId));
         }, 100);
 
         // Hide sticky actions when editor is focused on mobile
@@ -79,44 +75,65 @@
         return editor;
     }
 
-    function setupAutocomplete(editor, editorId) {
+    // The server renders the preview, so that it always matches the recipe page.
+    function setupIngredientsPreview(editor, preview) {
+        let debounceTimer = null;
+        let latestRequest = 0;
+
+        async function update() {
+            const request = ++latestRequest;
+            try {
+                const response = await fetch('/ingredients/preview', {
+                    method: 'POST',
+                    body: new URLSearchParams({ ingredients: editor.value() })
+                });
+                const html = await response.text();
+                if (response.ok && !response.redirected && request === latestRequest) {
+                    preview.innerHTML = html;
+                }
+            } catch (error) {
+                console.error('RecipeEditor: Preview failed:', error);
+            }
+        }
+
+        editor.codemirror.on('change', function() {
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(update, 300);
+        });
+    }
+
+    function setupAutocomplete(editor, editorId, suggestsIngredients) {
         const popup = document.createElement('div');
         popup.className = 'autocomplete-popup';
         popup.id = 'autocomplete-' + editorId;
         popup.innerHTML = '<div class="autocomplete-list"></div>';
         document.body.appendChild(popup);
+
+        let debounceTimer = null;
         popups[editorId] = popup;
 
-        let currentTrigger = null;
-        let debounceTimer = null;
-
         function checkForTriggers() {
-            const markdown = editor.value();
+            const cursor = editor.codemirror.getCursor();
+            const line = editor.codemirror.getLine(cursor.line).slice(0, cursor.ch);
 
-            // Check for @ingredient{ trigger (incomplete - no closing })
-            const ingredientMatch = markdown.match(/@ingredient\{([^|}]*)$/);
-            if (ingredientMatch) {
-                currentTrigger = 'ingredient';
-                showAutocomplete(popup, ingredientMatch[1], 'ingredient', editor, editorId);
-                return;
-            }
-
-            // Check for [[ trigger (incomplete - no closing ]])
-            const recipeMatch = markdown.match(/\[\[([^\]|]*)$/);
+            const recipeMatch = line.match(/\[\[([^\]|]*)$/);
             if (recipeMatch) {
-                currentTrigger = 'recipe';
-                showAutocomplete(popup, recipeMatch[1], 'recipe', editor, editorId);
-                return;
+                suggestRecipes(popup, editor, recipeMatch[1]);
+            } else if (suggestsIngredients) {
+                suggestIngredients(popup, editor, line.replace(/^\s*(?:[-+*]|\d+[.)])\s+/, ''));
+            } else {
+                hideAutocomplete(popup);
             }
-
-            hideAutocomplete(popup);
-            currentTrigger = null;
         }
 
-        // Listen to CodeMirror's change event
-        editor.codemirror.on('change', function() {
+        editor.codemirror.on('change', function(_, change) {
             clearTimeout(debounceTimer);
-            debounceTimer = setTimeout(checkForTriggers, 150);
+            // Phones compose words instead of typing single letters. Everything else, like pasting, needs no suggestions.
+            if (/^[+*]/.test(change.origin || '')) {
+                debounceTimer = setTimeout(checkForTriggers, 150);
+            } else {
+                hideAutocomplete(popup);
+            }
         });
 
         // Handle keyboard navigation
@@ -151,8 +168,7 @@
                     if (selected && popup.classList.contains('visible')) {
                         event.preventDefault();
                         event.stopPropagation();
-                        insertSelection(editor, currentTrigger, selected.dataset.value);
-                        hideAutocomplete(popup);
+                        selected.click();
                     }
                     break;
                 case 'Escape':
@@ -173,101 +189,92 @@
         });
     }
 
-    async function showAutocomplete(popup, query, type, editor, editorId) {
-        if (!query || query.length < 1) {
+    async function fetchJSON(url) {
+        const response = await fetch(url);
+        if (!response.ok) {
+            throw new Error('Search failed: ' + response.status);
+        }
+        return response.json();
+    }
+
+    async function suggestRecipes(popup, editor, query) {
+        if (!query) {
+            hideAutocomplete(popup);
+            return;
+        }
+        await showSuggestions(popup, editor, async function() {
+            const recipes = await fetchJSON('/api/recipes/search?q=' + encodeURIComponent(query));
+            return recipes.map(recipe => ({ label: recipe.Title, text: recipe.Title + ']]', replaces: query }));
+        }, true);
+    }
+
+    async function suggestIngredients(popup, editor, line) {
+        if (!line.trim()) {
+            hideAutocomplete(popup);
+            return;
+        }
+        await showSuggestions(popup, editor, async function() {
+            const found = await fetchJSON('/api/ingredients/search?line=' + encodeURIComponent(line));
+            return (found.names || [])
+                .filter(name => name !== found.typed_name)
+                .map(name => ({ label: name, text: name, replaces: line.slice(line.lastIndexOf(found.typed_name)) }));
+        }, false);
+    }
+
+    // preselects decides if Enter inserts the first suggestion. For ingredients it has to start a new line.
+    async function showSuggestions(popup, editor, load, preselects) {
+        const codemirror = editor.codemirror;
+        const cursor = codemirror.getCursor();
+        const isOutdated = function() {
+            const current = codemirror.getCursor();
+            return !codemirror.hasFocus() || current.line !== cursor.line || current.ch !== cursor.ch;
+        };
+
+        let suggestions = [];
+        try {
+            suggestions = await load();
+        } catch (error) {
+            console.error('RecipeEditor:', error);
+        }
+        if (suggestions.length === 0 || isOutdated()) {
             hideAutocomplete(popup);
             return;
         }
 
-        const endpoint = type === 'ingredient' 
-            ? '/api/ingredients/search?q=' + encodeURIComponent(query)
-            : '/api/recipes/search?q=' + encodeURIComponent(query);
+        const list = popup.querySelector('.autocomplete-list');
+        list.innerHTML = '';
+        suggestions.forEach(function(suggestion, index) {
+            const item = document.createElement('div');
+            item.className = 'autocomplete-item' + (preselects && index === 0 ? ' selected' : '');
+            item.textContent = suggestion.label;
 
-        try {
-            const response = await fetch(endpoint);
-            
-            if (!response.ok) {
-                console.error('RecipeEditor: Search failed:', response.status);
+            // Otherwise the editor loses the focus, which closes the keyboard on phones.
+            item.addEventListener('mousedown', e => e.preventDefault());
+            item.addEventListener('click', function(e) {
+                e.stopPropagation();
+                const end = codemirror.getCursor();
+                codemirror.replaceRange(suggestion.text, { line: end.line, ch: end.ch - suggestion.replaces.length }, end, 'complete');
                 hideAutocomplete(popup);
-                return;
-            }
-            
-            const results = await response.json();
-            
-            if (!results || results.length === 0) {
-                hideAutocomplete(popup);
-                return;
-            }
-
-            const list = popup.querySelector('.autocomplete-list');
-            list.innerHTML = '';
-
-            results.forEach((item, index) => {
-                const div = document.createElement('div');
-                div.className = 'autocomplete-item' + (index === 0 ? ' selected' : '');
-                
-                if (type === 'ingredient') {
-                    div.textContent = item;
-                    div.dataset.value = item;
-                } else {
-                    div.textContent = item.Title;
-                    div.dataset.value = item.Title;
-                }
-
-                div.addEventListener('click', function(e) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    insertSelection(editor, type, this.dataset.value);
-                    hideAutocomplete(popup);
-                });
-
-                div.addEventListener('mouseenter', function() {
-                    list.querySelectorAll('.autocomplete-item').forEach(i => i.classList.remove('selected'));
-                    this.classList.add('selected');
-                });
-
-                list.appendChild(div);
+                codemirror.focus();
             });
+            list.appendChild(item);
+        });
+        positionAtCursor(popup, codemirror);
+    }
 
-            // Position popup near the editor
-            const editorWrapper = editor.codemirror.getWrapperElement();
-            const editorRect = editorWrapper.getBoundingClientRect();
-            popup.style.left = (editorRect.left + 20) + 'px';
-            popup.style.top = (editorRect.top + 60) + 'px';
-            popup.classList.add('visible');
-
-        } catch (error) {
-            console.error('RecipeEditor: Fetch error:', error);
-            hideAutocomplete(popup);
-        }
+    function positionAtCursor(popup, codemirror) {
+        popup.classList.add('visible');
+        const cursor = codemirror.cursorCoords(true, 'window');
+        // On phones, the keyboard covers a part of the window.
+        const viewport = window.visualViewport;
+        const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+        const fitsBelow = cursor.bottom + popup.offsetHeight + 8 <= bottom;
+        popup.style.top = (fitsBelow ? cursor.bottom + 4 : Math.max(0, cursor.top - popup.offsetHeight - 4)) + 'px';
+        popup.style.left = Math.max(0, Math.min(cursor.left, window.innerWidth - popup.offsetWidth - 8)) + 'px';
     }
 
     function hideAutocomplete(popup) {
         popup.classList.remove('visible');
-    }
-
-    function insertSelection(editor, type, value) {
-        const markdown = editor.value();
-        let newMarkdown = markdown;
-
-        if (type === 'ingredient') {
-            newMarkdown = markdown.replace(
-                /@ingredient\{([^|}]*)$/,
-                '@ingredient{' + value + '|}'
-            );
-        } else if (type === 'recipe') {
-            newMarkdown = markdown.replace(
-                /\[\[([^\]|]*)$/,
-                '[[' + value + ']]'
-            );
-        }
-
-        if (newMarkdown !== markdown) {
-            editor.value(newMarkdown);
-            editor.codemirror.focus();
-            // Move cursor to end
-            editor.codemirror.setCursor(editor.codemirror.lineCount(), 0);
-        }
     }
 
     function getEditor(textareaId) {

@@ -254,6 +254,7 @@ func (h *Handler) ViewRecipeHandler(w http.ResponseWriter, r *http.Request) {
 	h.Renderer.RenderPage(w, r, "view.gohtml", struct {
 		Recipe        recipes.Recipe
 		Translation   translationStatusData
+		Texts         recipeTextsData
 		UserTags      []recipes.UserTag
 		Comments      []CommentTemplateData
 		IsLoggedIn    bool
@@ -265,6 +266,7 @@ func (h *Handler) ViewRecipeHandler(w http.ResponseWriter, r *http.Request) {
 	}{
 		Recipe:        view.Recipe,
 		Translation:   newTranslationStatusData(r, view.Translation),
+		Texts:         newRecipeTextsData(view, chosenUnits(r)),
 		UserTags:      view.Recipe.UserTags,
 		Comments:      comments,
 		IsLoggedIn:    currentUser != nil,

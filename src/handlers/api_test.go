@@ -7,12 +7,15 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/mr-flannery/go-recipe-book/src/adapters/fakes"
 	"github.com/mr-flannery/go-recipe-book/src/auth"
 	"github.com/mr-flannery/go-recipe-book/src/recipes"
+	"github.com/mr-flannery/go-recipe-book/src/templates"
 )
 
 const pngSignature = "\x89PNG\r\n\x1a\n"
@@ -111,7 +114,7 @@ func TestAPIHealthHandler_RespondsBasedOnHttpMethod(t *testing.T) {
 func TestAPISearchIngredientsHandler_ReturnsMatchingIngredients(t *testing.T) {
 	t.Run("returns method not allowed when method is not GET", func(t *testing.T) {
 		h := &Handler{}
-		req := httptest.NewRequest(http.MethodPost, "/api/ingredients/search?q=flour", nil)
+		req := httptest.NewRequest(http.MethodPost, "/api/ingredients/search?line=250+g+flour", nil)
 		rec := httptest.NewRecorder()
 
 		h.APISearchIngredientsHandler(rec, req)
@@ -121,7 +124,7 @@ func TestAPISearchIngredientsHandler_ReturnsMatchingIngredients(t *testing.T) {
 		}
 	})
 
-	t.Run("returns empty array when query is empty", func(t *testing.T) {
+	t.Run("returns no names when line is empty", func(t *testing.T) {
 		h := &Handler{}
 		req := httptest.NewRequest(http.MethodGet, "/api/ingredients/search", nil)
 		rec := httptest.NewRecorder()
@@ -132,10 +135,10 @@ func TestAPISearchIngredientsHandler_ReturnsMatchingIngredients(t *testing.T) {
 			t.Errorf("expected status %d, got %d", http.StatusOK, rec.Code)
 		}
 
-		var results []string
+		var results ingredientSuggestions
 		json.NewDecoder(rec.Body).Decode(&results)
-		if len(results) != 0 {
-			t.Errorf("expected empty array, got %v", results)
+		if len(results.Names) != 0 {
+			t.Errorf("expected no names, got %v", results.Names)
 		}
 	})
 
@@ -153,7 +156,7 @@ func TestAPISearchIngredientsHandler_ReturnsMatchingIngredients(t *testing.T) {
 			Recipes: newRecipeService(repo),
 		}
 
-		req := httptest.NewRequest(http.MethodGet, "/api/ingredients/search?q=flou", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/ingredients/search?line=250+g+flou", nil)
 		rec := httptest.NewRecorder()
 
 		h.APISearchIngredientsHandler(rec, req)
@@ -162,10 +165,10 @@ func TestAPISearchIngredientsHandler_ReturnsMatchingIngredients(t *testing.T) {
 			t.Errorf("expected status %d, got %d", http.StatusOK, rec.Code)
 		}
 
-		var results []string
+		var results ingredientSuggestions
 		json.NewDecoder(rec.Body).Decode(&results)
-		if len(results) != 3 {
-			t.Errorf("expected 3 results, got %d", len(results))
+		if len(results.Names) != 3 || results.TypedName != "flou" {
+			t.Errorf("expected 3 names for flou, got %+v", results)
 		}
 	})
 
@@ -180,7 +183,7 @@ func TestAPISearchIngredientsHandler_ReturnsMatchingIngredients(t *testing.T) {
 			Recipes: newRecipeService(repo),
 		}
 
-		req := httptest.NewRequest(http.MethodGet, "/api/ingredients/search?q=test", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/ingredients/search?line=test", nil)
 		rec := httptest.NewRecorder()
 
 		h.APISearchIngredientsHandler(rec, req)
@@ -189,6 +192,22 @@ func TestAPISearchIngredientsHandler_ReturnsMatchingIngredients(t *testing.T) {
 			t.Errorf("expected status %d, got %d", http.StatusInternalServerError, rec.Code)
 		}
 	})
+}
+
+func TestPreviewIngredientsHandler_RendersIngredientsLikeRecipePage(t *testing.T) {
+	h := &Handler{Renderer: templates.NewRenderer(templates.Templates)}
+	form := url.Values{"ingredients": {"Dough:\n250 g flour"}}
+	req := httptest.NewRequest(http.MethodPost, "/ingredients/preview", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+
+	h.PreviewIngredientsHandler(rec, req)
+
+	for _, want := range []string{"<strong>Dough:</strong>", "<li><strong>250 g</strong> flour</li>"} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("expected preview to contain %q, got %q", want, rec.Body.String())
+		}
+	}
 }
 
 func TestAPISearchRecipesHandler_ReturnsMatchingRecipes(t *testing.T) {

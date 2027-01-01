@@ -1,0 +1,10 @@
+{{define "ingredients-field"}}
+<div class="form-group">
+    <label for="ingredients">{{t "Ingredients *"}}</label>
+    <textarea id="ingredients" name="ingredients" required>{{.}}</textarea>
+    <div class="help-text">{{t "One ingredient per line, starting with the quantity, like \"250 g flour\". A line that ends with a colon starts a group, like \"For the dough:\". Link recipes with [[Recipe Name]]."}}</div>
+    <div id="ingredients-preview" class="ingredients-preview" aria-label="{{t "Preview of the ingredients"}}">{{template "ingredients-preview" .}}</div>
+</div>
+{{end}}
+
+{{define "ingredients-preview"}}{{if .}}<div class="markdown-content">{{renderIngredients .}}</div>{{end}}{{end}}

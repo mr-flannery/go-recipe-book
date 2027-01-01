@@ -60,24 +60,6 @@ func TestSummarize_ReturnsFirstLineOfInstructions(t *testing.T) {
 	}
 }
 
-func TestCountIngredients_CountsLinesStartingWithListMarkerOrDigit(t *testing.T) {
-	tests := map[string]int{
-		"":                                0,
-		" \n ":                            0,
-		"- 1 cup flour\n- 2 eggs\n- salt": 3,
-		"* flour\n2 eggs\n3. salt":        3,
-		"## Dough\n\n  - flour\n\t- eggs": 2,
-		"- flour\r\n\r\n- eggs\r\n":       2,
-		"flour\neggs":                     0,
-		"\u00bd cup flour":                0,
-	}
-	for ingredients, want := range tests {
-		if got := CountIngredients(ingredients); got != want {
-			t.Errorf("CountIngredients(%q) = %d, want %d", ingredients, got, want)
-		}
-	}
-}
-
 func TestParseComparison_AcceptsOnlyKnownComparisons(t *testing.T) {
 	for _, value := range []string{"eq", "gt", "gte", "lt", "lte"} {
 		if got, ok := ParseComparison(value); !ok || string(got) != value {

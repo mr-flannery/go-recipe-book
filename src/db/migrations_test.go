@@ -8,6 +8,7 @@ import (
 	"github.com/golang-migrate/migrate/v4"
 	"github.com/golang-migrate/migrate/v4/database/postgres"
 	_ "github.com/golang-migrate/migrate/v4/source/file"
+	"github.com/mr-flannery/go-recipe-book/src/recipes"
 	"github.com/mr-flannery/go-recipe-book/src/testutil"
 )
 
@@ -20,6 +21,7 @@ const (
 
 	beforeProposalLimit = 20261231125835
 	proposalLimit       = 20261231145903
+	plainIngredients    = 20270101103342
 )
 
 func newDatabaseAtVersion(t *testing.T, version uint) (*sql.DB, *migrate.Migrate) {
@@ -164,5 +166,58 @@ func TestProposalLimitMigration_KeepsOnlyNewestOpenProposal(t *testing.T) {
 	}
 	if got := queryNullInt(t, database, "SELECT id FROM recipe_proposals WHERE status = 'withdrawn' AND closed_at IS NOT NULL"); got != 1 {
 		t.Errorf("expected proposal 1 to be withdrawn, got %d", got)
+	}
+}
+
+func queryString(t *testing.T, database *sql.DB, query string) string {
+	t.Helper()
+	var value string
+	if err := database.QueryRow(query).Scan(&value); err != nil {
+		t.Fatalf("failed to query %q: %v", query, err)
+	}
+	return value
+}
+
+func TestPlainIngredientsMigration_ReplacesSyntaxAndKeepsTranslationsUpToDate(t *testing.T) {
+	database, migrations := newDatabaseAtVersion(t, proposalLimit)
+	before := recipes.Texts{
+		Title:          "Käsekuchen",
+		IngredientsMD:  "- @ingredient{ cream cheese | 1 1/2 cups }\r\n- @ingredient{salt|1 tsp\r\n- @ingredient{eggs|3} and @ingredient{flour|2 tbsp}\r\n- 1 lemon",
+		InstructionsMD: "Mix",
+	}
+	after := before
+	after.IngredientsMD = "- 1 1/2 cups cream cheese\r\n- @ingredient{salt|1 tsp\r\n- 3 eggs and 2 tbsp flour\r\n- 1 lemon"
+
+	mustExec(t, database, "INSERT INTO users (id, username, email, password_hash) VALUES (1, 'a', 'a@example.com', 'h')")
+	if _, err := database.Exec("INSERT INTO recipes (id, title, ingredients_md, instructions_md, author_id) VALUES (1, $1, $2, $3, 1)", before.Title, before.IngredientsMD, before.InstructionsMD); err != nil {
+		t.Fatalf("failed to insert recipe: %v", err)
+	}
+	for language, fingerprint := range map[string]string{"de": before.Fingerprint(), "en": "outdated"} {
+		if _, err := database.Exec(`
+			INSERT INTO recipe_translations (recipe_id, language, title, description, ingredients_md, instructions_md, source_fingerprint, is_edited, updated_at)
+			VALUES (1, $1, '', '', '- @ingredient{Mehl|2 EL}', '', $2, false, NOW())`, language, fingerprint); err != nil {
+			t.Fatalf("failed to insert translation: %v", err)
+		}
+	}
+	mustExec(t, database, `
+		INSERT INTO recipe_proposals (recipe_id, proposer_id, status, base, proposed, image_change, message, answer, created_at)
+		VALUES (1, 1, 'open', '{"Title": "Cake", "PrepTime": 5, "IngredientsMD": "@ingredient{eggs|3}\n\"fresh\" milk"}', '{"IngredientsMD": "4 eggs"}', 'kept', '', '', NOW())`)
+
+	if err := migrations.Migrate(plainIngredients); err != nil {
+		t.Fatalf("failed to migrate: %v", err)
+	}
+
+	for query, want := range map[string]string{
+		"SELECT ingredients_md FROM recipes":                                       after.IngredientsMD,
+		"SELECT source_fingerprint FROM recipe_translations WHERE language = 'de'": after.Fingerprint(),
+		"SELECT source_fingerprint FROM recipe_translations WHERE language = 'en'": "outdated",
+		"SELECT ingredients_md FROM recipe_translations WHERE language = 'de'":     "- 2 EL Mehl",
+		"SELECT base->>'IngredientsMD' FROM recipe_proposals":                      "3 eggs\n\"fresh\" milk",
+		"SELECT concat(base->>'Title', base->'PrepTime') FROM recipe_proposals":    "Cake5",
+		"SELECT proposed::text FROM recipe_proposals":                              `{"IngredientsMD": "4 eggs"}`,
+	} {
+		if got := queryString(t, database, query); got != want {
+			t.Errorf("%s: got %q, want %q", query, got, want)
+		}
 	}
 }

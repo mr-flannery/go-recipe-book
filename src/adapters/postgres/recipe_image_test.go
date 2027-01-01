@@ -234,7 +234,7 @@ func TestRecipeRepository_ListRecipes_DerivesSummaryAndIngredientCountFromMarkdo
 		{"asterisks and numbers", "* flour\n2 eggs\n3. salt", "1. Preheat the oven.\n2. Bake.", 3, "Preheat the oven."},
 		{"header, blank lines and indentation", "## Dough\n\n  - flour\n\t- eggs", "\n\n# Steps\nMix", 2, "Steps"},
 		{"windows line endings", "- flour\r\n\r\n- eggs\r\n", "- Mix the flour\r\n- Bake", 2, "Mix the flour"},
-		{"plain text", "flour\neggs", "Mix", 0, "Mix"},
+		{"plain text", "flour\neggs", "Mix", 2, "Mix"},
 	}
 
 	for _, tt := range tests {
