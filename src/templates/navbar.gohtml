@@ -7,6 +7,7 @@
             <a href="/recipes/random" class="nav-link">{{t "Random"}}</a>
             {{if .IsLoggedIn}}
                 <a href="/extract" class="nav-link">{{t "Extract"}}</a>
+                <a href="/proposals" class="nav-link">{{t "Proposals"}}{{with .ProposalsToReview}} ({{.}}){{end}}</a>
                 {{if .IsAdmin}}
                     <a href="/admin" class="nav-link">{{t "Admin"}}</a>
                 {{end}}

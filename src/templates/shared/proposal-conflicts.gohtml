@@ -1,0 +1,5 @@
+{{define "proposal-conflicts"}}
+{{t "These parts of the recipe were changed after the proposal was made:"}}
+{{range $index, $field := .}}{{if $index}}, {{end}}{{t $field}}{{end}}.
+{{t "Accepting the proposal as it is would undo those changes."}}
+{{end}}

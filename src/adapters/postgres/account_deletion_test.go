@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -24,6 +25,8 @@ func TestAccountRepository_DeleteUser_DeletesWhatBelongsToUser(t *testing.T) {
 	for _, statement := range []string{
 		"INSERT INTO user_preferences (user_id) VALUES ($1)",
 		"INSERT INTO api_keys (user_id, name, key_hash, key_prefix) VALUES ($1, 'key', 'hash', 'rb_')",
+		fmt.Sprintf(`INSERT INTO recipe_proposals (recipe_id, proposer_id, status, base, proposed, image_change, message, answer, created_at)
+			VALUES (%d, $1, 'open', '{}', '{}', 'kept', '', '', now())`, recipeID),
 		"INSERT INTO extraction_jobs (user_id, job_type, status) VALUES ($1, 'website', 'pending')",
 	} {
 		if _, err := testDB.DB.Exec(statement, userID); err != nil {
@@ -35,7 +38,7 @@ func TestAccountRepository_DeleteUser_DeletesWhatBelongsToUser(t *testing.T) {
 		t.Fatalf("failed to delete user: %v", err)
 	}
 
-	for _, table := range []string{"sessions", "password_reset_tokens", "user_tags", "user_preferences", "api_keys", "extraction_jobs"} {
+	for _, table := range []string{"sessions", "password_reset_tokens", "user_tags", "user_preferences", "api_keys", "extraction_jobs", "recipe_proposals"} {
 		if count := countRows(t, testDB, "SELECT COUNT(*) FROM "+table); count != 0 {
 			t.Errorf("expected nothing to remain in %s, got %d rows", table, count)
 		}
@@ -65,7 +68,7 @@ func TestAccountService_DeleteUser_OrphansRecipesAndComments(t *testing.T) {
 		t.Error("expected user to be deleted")
 	}
 
-	service := recipes.NewService(NewRecipeRepository(testDB.DB), nil, time.Now)
+	service := recipes.NewService(NewRecipeRepository(testDB.DB), nil, nil, time.Now)
 	orphaned, err := service.View(ctx, admin, recipeID, domain.English)
 	if err != nil {
 		t.Fatalf("failed to view orphaned recipe: %v", err)
@@ -102,7 +105,7 @@ func TestRecipeService_Delete_DeletesOnlyCommentsOnTheRecipe(t *testing.T) {
 	testDB.SeedComment(t, recipeID, authorID, "Tasty")
 	testDB.SeedComment(t, recipeID, otherID, "Salty")
 	testDB.SeedComment(t, keptRecipeID, otherID, "Sweet")
-	service := recipes.NewService(NewRecipeRepository(testDB.DB), nil, time.Now)
+	service := recipes.NewService(NewRecipeRepository(testDB.DB), nil, nil, time.Now)
 
 	if _, err := service.Delete(context.Background(), domain.Actor{UserID: authorID}, recipeID); err != nil {
 		t.Fatalf("failed to delete recipe: %v", err)

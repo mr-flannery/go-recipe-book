@@ -11,6 +11,7 @@ import (
 	"github.com/mr-flannery/go-recipe-book/src/auth"
 	"github.com/mr-flannery/go-recipe-book/src/i18n"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
+	"github.com/mr-flannery/go-recipe-book/src/recipes"
 )
 
 type AccountSettingsData struct {
@@ -75,6 +76,9 @@ type UserDataExport struct {
 	Translations []UserDataTranslation `json:"translations"`
 	Comments     []UserDataComment     `json:"comments"`
 	UserTags     []UserDataUserTag     `json:"user_tags"`
+	Proposals    []UserDataProposal    `json:"proposals"`
+	// ProposalAnswers are what the user has written about the proposals of others.
+	ProposalAnswers []UserDataProposalAnswer `json:"proposal_answers"`
 }
 
 type UserDataAccount struct {
@@ -123,6 +127,30 @@ type UserDataUserTag struct {
 	Name     string `json:"name"`
 }
 
+type UserDataProposal struct {
+	RecipeID     int      `json:"recipe_id"`
+	Translation  string   `json:"translation,omitempty"`
+	Status       string   `json:"status"`
+	Message      string   `json:"message"`
+	Title        string   `json:"title"`
+	Description  string   `json:"description"`
+	Source       string   `json:"source"`
+	Language     string   `json:"language,omitempty"`
+	Ingredients  string   `json:"ingredients"`
+	Instructions string   `json:"instructions"`
+	PrepTime     int      `json:"prep_time_minutes"`
+	CookTime     int      `json:"cook_time_minutes"`
+	Calories     int      `json:"calories"`
+	Tags         []string `json:"tags"`
+	CreatedAt    string   `json:"created_at"`
+}
+
+type UserDataProposalAnswer struct {
+	RecipeID  int    `json:"recipe_id"`
+	Answer    string `json:"answer"`
+	CreatedAt string `json:"created_at"`
+}
+
 func newUserDataExport(data accounts.DataExport) UserDataExport {
 	export := UserDataExport{
 		ExportedAt: data.ExportedAt.UTC().Format(time.RFC3339),
@@ -137,6 +165,9 @@ func newUserDataExport(data accounts.DataExport) UserDataExport {
 		Translations: []UserDataTranslation{},
 		Comments:     []UserDataComment{},
 		UserTags:     []UserDataUserTag{},
+		Proposals:    []UserDataProposal{},
+
+		ProposalAnswers: []UserDataProposalAnswer{},
 	}
 	if data.User.LastLogin != nil {
 		formatted := data.User.LastLogin.Format(time.RFC3339)
@@ -154,10 +185,6 @@ func newUserDataExport(data accounts.DataExport) UserDataExport {
 		})
 	}
 	for _, recipe := range data.Recipes {
-		tags := make([]string, len(recipe.Tags))
-		for i, t := range recipe.Tags {
-			tags[i] = t.Name
-		}
 		export.Recipes = append(export.Recipes, UserDataRecipe{
 			ID:           recipe.ID,
 			Title:        recipe.Title,
@@ -169,7 +196,7 @@ func newUserDataExport(data accounts.DataExport) UserDataExport {
 			PrepTime:     recipe.PrepTime,
 			CookTime:     recipe.CookTime,
 			Calories:     recipe.Calories,
-			Tags:         tags,
+			Tags:         recipes.TagNames(recipe.Tags),
 			CreatedAt:    recipe.CreatedAt.Format(time.RFC3339),
 			UpdatedAt:    recipe.UpdatedAt.Format(time.RFC3339),
 		})
@@ -184,6 +211,34 @@ func newUserDataExport(data accounts.DataExport) UserDataExport {
 	}
 	for _, tag := range data.UserTags {
 		export.UserTags = append(export.UserTags, UserDataUserTag{RecipeID: tag.RecipeID, Name: tag.Name})
+	}
+	for _, proposal := range data.Proposals {
+		if proposal.ProposerID != data.User.ID {
+			answer := UserDataProposalAnswer{RecipeID: proposal.RecipeID, Answer: proposal.Answer}
+			if proposal.ClosedAt != nil {
+				answer.CreatedAt = proposal.ClosedAt.Format(time.RFC3339)
+			}
+			export.ProposalAnswers = append(export.ProposalAnswers, answer)
+			continue
+		}
+		proposed := proposal.Proposed
+		export.Proposals = append(export.Proposals, UserDataProposal{
+			RecipeID:     proposal.RecipeID,
+			Translation:  string(proposal.Translation),
+			Status:       string(proposal.Status),
+			Message:      proposal.Message,
+			Title:        proposed.Title,
+			Description:  proposed.Description,
+			Source:       proposed.Source,
+			Language:     string(proposed.Language),
+			Ingredients:  proposed.IngredientsMD,
+			Instructions: proposed.InstructionsMD,
+			PrepTime:     proposed.PrepTime,
+			CookTime:     proposed.CookTime,
+			Calories:     proposed.Calories,
+			Tags:         append([]string{}, proposed.TagNames...),
+			CreatedAt:    proposal.CreatedAt.Format(time.RFC3339),
+		})
 	}
 	return export
 }

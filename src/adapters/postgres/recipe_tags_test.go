@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mr-flannery/go-recipe-book/src/adapters/fakes"
 	"github.com/mr-flannery/go-recipe-book/src/adapters/imaging"
 	"github.com/mr-flannery/go-recipe-book/src/domain"
 	"github.com/mr-flannery/go-recipe-book/src/recipes"
@@ -43,11 +44,11 @@ func (r failingTagRepository) AssignTag(ctx context.Context, recipeID, _ int) er
 }
 
 func newRecipeService(db *sql.DB) *recipes.Service {
-	return recipes.NewService(NewRecipeRepository(db), imaging.NewProcessor(), time.Now)
+	return recipes.NewService(NewRecipeRepository(db), imaging.NewProcessor(), &fakes.RecipeNotifier{}, time.Now)
 }
 
 func newFailingRecipeService(db *sql.DB) *recipes.Service {
-	return recipes.NewService(failingTagRepository{NewRecipeRepository(db)}, imaging.NewProcessor(), time.Now)
+	return recipes.NewService(failingTagRepository{NewRecipeRepository(db)}, imaging.NewProcessor(), &fakes.RecipeNotifier{}, time.Now)
 }
 
 func testDraft(title string, tagNames ...string) recipes.Draft {

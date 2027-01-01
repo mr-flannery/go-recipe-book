@@ -106,7 +106,7 @@ func (h *Handler) GetUpdateTranslationHandler(w http.ResponseWriter, r *http.Req
 		forbidden: "You can only edit your own recipes.",
 		failed:    "Failed to load the translation. Please try again.",
 	}
-	recipeID, err := parseRecipePageID(r)
+	recipeID, err := parsePageID(r)
 	if err != nil {
 		h.renderErrorPage(w, r, err, messages)
 		return
@@ -223,7 +223,7 @@ func newShownTranslationTries(newestFirst []recipes.TranslationTry) []shownTrans
 func (h *Handler) GetAdminTranslationHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	messages := errorMessages{notFound: recipeNotFoundMessage, forbidden: "Forbidden", failed: "Failed to load the translation. Please try again."}
-	recipeID, err := parseRecipePageID(r)
+	recipeID, err := parsePageID(r)
 	if err != nil {
 		h.renderErrorPage(w, r, err, messages)
 		return

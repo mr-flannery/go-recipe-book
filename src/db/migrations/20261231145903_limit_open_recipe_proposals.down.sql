@@ -1,0 +1,1 @@
+DROP INDEX idx_recipe_proposals_one_open;

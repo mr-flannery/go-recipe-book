@@ -29,6 +29,17 @@ type UserInfo struct {
 	// Language is empty for visitors and users who haven't chosen one. Use i18n.FromContext for
 	// the language of a request.
 	Language domain.Language
+	// countProposals is nil for visitors.
+	countProposals func() int
+}
+
+// ProposalsToReview counts the open proposals that are waiting for the user. It is only loaded when
+// a page shows it, because images and htmx fragments don't.
+func (u *UserInfo) ProposalsToReview() int {
+	if u.countProposals == nil {
+		return 0
+	}
+	return u.countProposals()
 }
 
 // UserContextMiddleware also keeps sessions alive that are in use. If a session can't be checked,
@@ -99,6 +110,13 @@ func loadUserInfo(w http.ResponseWriter, r *http.Request, service *accounts.Serv
 		PageSize:   preferences.PageSize,
 		ViewMode:   preferences.ViewMode,
 		Language:   user.Language,
+		countProposals: func() int {
+			count, err := service.Recipes.CountProposalsToReview(ctx, domain.Actor{UserID: user.ID, IsAdmin: user.IsAdmin})
+			if err != nil {
+				logging.AddError(ctx, err, "Failed to count proposals")
+			}
+			return count
+		},
 	}, nil
 }
 

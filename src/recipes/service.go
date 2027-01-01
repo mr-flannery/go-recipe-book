@@ -18,13 +18,14 @@ const (
 
 // Service holds the use cases around recipes.
 type Service struct {
-	repo   Repository
-	images ImageProcessor
-	now    domain.Clock
+	repo     Repository
+	images   ImageProcessor
+	notifier Notifier
+	now      domain.Clock
 }
 
-func NewService(repo Repository, images ImageProcessor, now domain.Clock) *Service {
-	return &Service{repo: repo, images: images, now: now}
+func NewService(repo Repository, images ImageProcessor, notifier Notifier, now domain.Clock) *Service {
+	return &Service{repo: repo, images: images, notifier: notifier, now: now}
 }
 
 // Create saves nothing if any of the tags can't be created. Tags are shared between
@@ -117,6 +118,11 @@ func (s *Service) Update(ctx context.Context, actor domain.Actor, recipeID int, 
 	if err != nil {
 		return err
 	}
+	return s.update(ctx, recipe, draft, func(Repository) error { return nil })
+}
+
+// update saves the draft only if alongside succeeds, which runs in the same transaction.
+func (s *Service) update(ctx context.Context, recipe Recipe, draft Draft, alongside func(tx Repository) error) error {
 	draft = draft.trimmed()
 	if err := s.validateDraft(draft); err != nil {
 		return err
@@ -134,6 +140,9 @@ func (s *Service) Update(ctx context.Context, actor domain.Actor, recipeID int, 
 	recipe.UpdatedAt = s.now()
 
 	return s.repo.Atomically(ctx, func(tx Repository) error {
+		if err := alongside(tx); err != nil {
+			return err
+		}
 		// Updating the recipe first locks it. Otherwise, concurrent updates could mix their tags.
 		if err := tx.UpdateRecipe(ctx, recipe); err != nil {
 			return err
@@ -205,6 +214,10 @@ type View struct {
 	Recipe      Recipe
 	Translation TranslationState
 	Comments    []Comment
+	// Proposals are the open ones that the actor may see.
+	Proposals []ProposalListItem
+	// OwnProposalID is the actor's open proposal for the shown original or translation, or 0.
+	OwnProposalID int
 }
 
 // View returns the recipe with its tags, the actor's personal tags and the comments. It shows the
@@ -235,10 +248,17 @@ func (s *Service) View(ctx context.Context, actor domain.Actor, recipeID int, la
 	if translationErr != nil {
 		slog.ErrorContext(ctx, "Failed to load translations, showing the original", "recipe_id", recipeID, "error", translationErr)
 	}
+	var proposalsErr error
+	if view.Proposals, proposalsErr = s.listOpenProposals(ctx, actor, view.Recipe); proposalsErr != nil {
+		slog.ErrorContext(ctx, "Failed to load proposals", "recipe_id", recipeID, "error", proposalsErr)
+	}
 	view.Translation = newTranslationState(view.Recipe, translations, jobs, language)
+	var shownTranslation domain.Language
 	if view.Translation.IsAvailable() {
+		shownTranslation = view.Translation.Translation.Language
 		view.Recipe = view.Recipe.withTexts(view.Translation.Translation.Texts)
 	}
+	view.OwnProposalID = openProposalOf(actor, view.Proposals, shownTranslation)
 	view.Recipe.Tags = tags
 	view.Recipe.UserTags = userTags
 	return view, nil

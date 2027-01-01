@@ -1,0 +1,118 @@
+{{define "proposal.gohtml"}}
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{t "Proposed changes: %s" .Recipe.Title}} - Schmecken musset!</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicons/sm-text.svg">
+    <link rel="stylesheet" href="{{stylesheet .UserInfo.Theme}}">
+    {{template "job-status-style"}}
+    <style>
+        .proposal { max-width: 900px; margin: 0 auto; }
+        .proposal .card { margin-bottom: 20px; }
+        .proposal h2 { font-size: 1.3rem; }
+        .proposal .note { white-space: pre-wrap; overflow-wrap: anywhere; }
+        .diff-line { display: block; min-height: 1.7em; padding: 1px 8px 1px 24px; text-indent: -16px; text-decoration: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+        .diff-line::before { content: "\00a0"; display: inline-block; width: 16px; text-indent: 0; }
+        ins.diff-line { background: #e6f4ea; color: #155724; }
+        ins.diff-line::before { content: "+"; }
+        del.diff-line { background: #fdecea; color: #721c24; }
+        del.diff-line::before { content: "\2212"; }
+        .proposal-images { display: flex; flex-wrap: wrap; gap: 20px; }
+        .proposal-images figure { flex: 1 1 280px; }
+        .proposal-images img { width: 100%; height: auto; display: block; }
+        .proposal-actions { display: flex; flex-wrap: wrap; gap: 15px; }
+    </style>
+</head>
+<body>
+    {{template "navbar" .UserInfo}}
+
+    <main class="main-content">
+        <div class="page-header">
+            <nav style="margin-bottom: 10px;">
+                <a href="/proposals{{if eq .UserInfo.UserID .ProposerID}}/own{{end}}" style="color: var(--muted);">{{t "Proposals"}}</a>
+            </nav>
+            <h1><a href="/recipes/{{.Recipe.ID}}{{if .Translation}}?lang={{.Translation}}{{end}}">{{.Recipe.Title}}</a></h1>
+            <p>
+                {{t "Proposed by %s on %s" .ProposerName (.CreatedAt.Format (t "Jan 2, 2006"))}}
+                <span class="job-status {{.Status}}">{{t .Status}}</span>
+            </p>
+            {{if .Translation}}<p>{{t "Changes to the translation: %s" (t .Translation.Name)}}</p>{{end}}
+        </div>
+
+        <div class="proposal">
+            {{if .IsObsolete}}<div class="error">{{t "The translation that this proposal is for doesn't exist anymore, so it can't be accepted."}}</div>{{end}}
+            {{if .Conflicts}}<div class="error">{{template "proposal-conflicts" .Conflicts}}</div>{{end}}
+
+            {{if .Message}}
+            <section class="card">
+                <h2>{{t "Message to the author"}}</h2>
+                <p class="note">{{.Message}}</p>
+            </section>
+            {{end}}
+            {{if .Answer}}
+            <section class="card">
+                <h2>{{t "Message to the proposer"}}</h2>
+                <p class="note">{{.Answer}}</p>
+            </section>
+            {{end}}
+
+            {{if not .ImageChange.IsKept}}
+            <section class="card">
+                <h2>{{t "Recipe Image"}}</h2>
+                {{if .RemovesImage}}<p>{{t "The image should be removed."}}</p>{{end}}
+                <div class="proposal-images">
+                    {{if and .IsOpen .Recipe.ImageUpdatedAt}}
+                    <figure><figcaption>{{t "Current recipe image"}}</figcaption><img src="{{imageURL .Recipe.ID .Recipe.ImageUpdatedAt}}" alt=""></figure>
+                    {{end}}
+                    {{if .ReplacesImage}}
+                    <figure><figcaption>{{t "Proposed image"}}</figcaption><img src="/proposals/{{.ID}}/image" alt=""></figure>
+                    {{end}}
+                </div>
+            </section>
+            {{end}}
+
+            {{range .Changes}}
+            {{$isLanguage := .Field.IsLanguage}}
+            <section class="card">
+                <h2>{{t .Field}}</h2>
+                {{range .Lines}}{{if .IsAdded}}<ins class="diff-line">{{if $isLanguage}}{{t .Text}}{{else}}{{.Text}}{{end}}</ins>{{else if .IsRemoved}}<del class="diff-line">{{if $isLanguage}}{{t .Text}}{{else}}{{.Text}}{{end}}</del>{{else}}<span class="diff-line">{{.Text}}</span>{{end}}{{end}}
+            </section>
+            {{else}}
+            {{if .ImageChange.IsKept}}<div class="card"><p>{{t "The recipe already contains these changes."}}</p></div>{{end}}
+            {{end}}
+
+            {{if .CanReview}}
+            <section class="card">
+                {{if .CanAccept}}
+                <h2>{{t "Accept"}}</h2>
+                <p>{{t "You can still adjust the changes before they are saved."}}</p>
+                <div class="proposal-actions" style="margin: 15px 0 30px;">
+                    <a href="/proposals/{{.ID}}/accept" class="btn primary">{{t "Review and accept"}}</a>
+                </div>
+                {{end}}
+                <h2>{{t "Reject"}}</h2>
+                <form method="POST" action="/proposals/{{.ID}}/reject">
+                    <div class="form-group">
+                        <label for="note">{{t "Message to the proposer"}}</label>
+                        <textarea id="note" name="note" rows="3"></textarea>
+                        <div class="help-text">{{t "Optional."}}</div>
+                    </div>
+                    <button type="submit" class="btn danger">{{t "Reject"}}</button>
+                </form>
+            </section>
+            {{end}}
+            {{if .CanWithdraw}}
+            <form method="POST" action="/proposals/{{.ID}}/withdraw">
+                <p>{{t "You can only propose other changes once this proposal has been decided on or withdrawn."}}</p>
+                <button type="submit" class="btn">{{t "Withdraw proposal"}}</button>
+            </form>
+            {{end}}
+        </div>
+    </main>
+
+    {{template "footer" .UserInfo}}
+</body>
+</html>
+{{end}}

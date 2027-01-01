@@ -95,7 +95,7 @@ func main() {
 	defer db.ClosePool()
 
 	recipeRepository := postgres.NewRecipeRepository(database)
-	recipeService := recipes.NewService(recipeRepository, imaging.NewProcessor(), time.Now)
+	accountRepository := postgres.NewAccountRepository(database)
 	extractionRepository := postgres.NewExtractionRepository(database)
 	renderer := templates.NewRenderer(templates.Templates)
 
@@ -122,8 +122,10 @@ func main() {
 		apiKeyCipher = utils.NewCipher([]byte(config.Api.EncryptionKey))
 	}
 
+	recipeNotifier := mail.NewRecipeNotifier(mailClient, accountRepository, config.DB.Admin.Username, utils.GetAppBaseURL())
+	recipeService := recipes.NewService(recipeRepository, imaging.NewProcessor(), recipeNotifier, time.Now)
 	accountService := accounts.NewService(accounts.ServiceDeps{
-		Repo:          postgres.NewAccountRepository(database),
+		Repo:          accountRepository,
 		Recipes:       recipeService,
 		Notifier:      mail.NewAccountNotifier(mailClient, utils.GetAppBaseURL()),
 		Cipher:        apiKeyCipher,
@@ -472,6 +474,55 @@ func main() {
 		userContext(
 			requireAuth(
 				http.HandlerFunc(h.PostUpdateTranslationHandler))))
+
+	mux.Handle("GET /recipes/{id}/propose",
+		userContext(
+			requireAuth(
+				http.HandlerFunc(h.GetProposeHandler))))
+	mux.Handle("POST /recipes/{id}/propose",
+		userContext(
+			requireAuth(
+				http.HandlerFunc(h.PostProposeHandler))))
+	mux.Handle("GET /recipes/{id}/translations/{language}/propose",
+		userContext(
+			requireAuth(
+				http.HandlerFunc(h.GetProposeHandler))))
+	mux.Handle("POST /recipes/{id}/translations/{language}/propose",
+		userContext(
+			requireAuth(
+				http.HandlerFunc(h.PostProposeHandler))))
+	mux.Handle("GET /proposals",
+		userContext(
+			requireAuth(
+				http.HandlerFunc(h.ListProposalsHandler))))
+	mux.Handle("GET /proposals/own",
+		userContext(
+			requireAuth(
+				http.HandlerFunc(h.ListOwnProposalsHandler))))
+	mux.Handle("GET /proposals/{id}",
+		userContext(
+			requireAuth(
+				http.HandlerFunc(h.ViewProposalHandler))))
+	mux.Handle("GET /proposals/{id}/image",
+		userContext(
+			requireAuth(
+				http.HandlerFunc(h.ProposalImageHandler))))
+	mux.Handle("GET /proposals/{id}/accept",
+		userContext(
+			requireAuth(
+				http.HandlerFunc(h.GetAcceptProposalHandler))))
+	mux.Handle("POST /proposals/{id}/accept",
+		userContext(
+			requireAuth(
+				http.HandlerFunc(h.PostAcceptProposalHandler))))
+	mux.Handle("POST /proposals/{id}/reject",
+		userContext(
+			requireAuth(
+				http.HandlerFunc(h.RejectProposalHandler))))
+	mux.Handle("POST /proposals/{id}/withdraw",
+		userContext(
+			requireAuth(
+				http.HandlerFunc(h.WithdrawProposalHandler))))
 
 	mux.Handle("GET /recipes/{id}/image",
 		userContext(

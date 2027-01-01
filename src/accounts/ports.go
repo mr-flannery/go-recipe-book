@@ -26,7 +26,7 @@ type Repository interface {
 	// OrphanContent leaves the user's recipes and comments without an author.
 	OrphanContent(ctx context.Context, userID int) error
 	// DeleteUser also deletes the user's sessions, API keys, preferences, personal tags,
-	// reset tokens and extraction jobs. It fails if the user still has recipes or comments.
+	// reset tokens, extraction jobs and proposals. It fails if the user still has recipes or comments.
 	DeleteUser(ctx context.Context, id int) error
 
 	InsertSession(ctx context.Context, session Session) error
@@ -99,4 +99,6 @@ type RecipeData interface {
 	GetEditedTranslationsByAuthor(ctx context.Context, authorID int) ([]recipes.Translation, error)
 	GetCommentsByAuthor(ctx context.Context, userID int) ([]recipes.Comment, error)
 	GetAllUserTags(ctx context.Context, userID int) ([]recipes.UserTag, error)
+	GetProposalsInvolving(ctx context.Context, userID int) ([]recipes.Proposal, error)
+	CountProposalsToReview(ctx context.Context, actor domain.Actor) (int, error)
 }

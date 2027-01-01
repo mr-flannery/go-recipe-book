@@ -146,7 +146,7 @@ func (h *Handler) FilterRecipesHTMXHandler(w http.ResponseWriter, r *http.Reques
 func (h *Handler) GetUpdateRecipeHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	messages := errorMessages{notFound: recipeNotFoundMessage, forbidden: "You can only edit your own recipes."}
-	recipeID, err := parseRecipePageID(r)
+	recipeID, err := parsePageID(r)
 	if err != nil {
 		h.renderErrorPage(w, r, err, messages)
 		return
@@ -164,8 +164,8 @@ func (h *Handler) GetUpdateRecipeHandler(w http.ResponseWriter, r *http.Request)
 	h.renderRecipeForm(w, r, "update.gohtml", recipe)
 }
 
-// parseRecipePageID treats malformed IDs like those of recipes that don't exist.
-func parseRecipePageID(r *http.Request) (int, error) {
+// parsePageID treats malformed IDs like those of things that don't exist.
+func parsePageID(r *http.Request) (int, error) {
 	recipeID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
 		return 0, domain.ErrNotFound
@@ -231,7 +231,7 @@ func (h *Handler) ViewRecipeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	messages := errorMessages{notFound: recipeNotFoundMessage, failed: "Failed to load comments. Please try again later."}
-	recipeID, err := parseRecipePageID(r)
+	recipeID, err := parsePageID(r)
 	if err != nil {
 		h.renderErrorPage(w, r, err, messages)
 		return
@@ -252,23 +252,27 @@ func (h *Handler) ViewRecipeHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	currentUser := auth.GetUserFromContext(ctx)
 	h.Renderer.RenderPage(w, r, "view.gohtml", struct {
-		Recipe      recipes.Recipe
-		Translation translationStatusData
-		UserTags    []recipes.UserTag
-		Comments    []CommentTemplateData
-		IsLoggedIn  bool
-		CurrentUser *accounts.User
-		IsAuthor    bool
-		UserInfo    *auth.UserInfo
+		Recipe        recipes.Recipe
+		Translation   translationStatusData
+		UserTags      []recipes.UserTag
+		Comments      []CommentTemplateData
+		IsLoggedIn    bool
+		CurrentUser   *accounts.User
+		IsAuthor      bool
+		Proposals     []recipes.ProposalListItem
+		OwnProposalID int
+		UserInfo      *auth.UserInfo
 	}{
-		Recipe:      view.Recipe,
-		Translation: newTranslationStatusData(r, view.Translation),
-		UserTags:    view.Recipe.UserTags,
-		Comments:    comments,
-		IsLoggedIn:  currentUser != nil,
-		CurrentUser: currentUser,
-		IsAuthor:    view.Recipe.CanBeEditedBy(actor),
-		UserInfo:    auth.GetUserInfoFromContext(ctx),
+		Recipe:        view.Recipe,
+		Translation:   newTranslationStatusData(r, view.Translation),
+		UserTags:      view.Recipe.UserTags,
+		Comments:      comments,
+		IsLoggedIn:    currentUser != nil,
+		CurrentUser:   currentUser,
+		IsAuthor:      view.Recipe.CanBeEditedBy(actor),
+		Proposals:     view.Proposals,
+		OwnProposalID: view.OwnProposalID,
+		UserInfo:      auth.GetUserInfoFromContext(ctx),
 	})
 }
 
@@ -289,7 +293,7 @@ func (h *Handler) DeleteRecipeHandler(w http.ResponseWriter, r *http.Request) {
 		forbidden: "Forbidden: You can only delete your own recipes",
 		failed:    "Failed to delete recipe",
 	}
-	recipeID, err := parseRecipePageID(r)
+	recipeID, err := parsePageID(r)
 	if err != nil {
 		sendTextError(w, r, err, messages)
 		return

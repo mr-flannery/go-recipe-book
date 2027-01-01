@@ -60,7 +60,7 @@ func newTestWorkerWithYouTubeKey(t *testing.T, youtubeAPIKey string) (*testWorke
 	w := &testWorker{
 		recipeRepo: recipeRepo,
 		jobs:       postgres.NewExtractionRepository(testDB.DB),
-		recipes:    recipes.NewService(recipeRepo, imaging.NewProcessor(), time.Now),
+		recipes:    recipes.NewService(recipeRepo, imaging.NewProcessor(), nil, time.Now),
 		youtube:    youtube.NewSource(youtubeAPIKey),
 		llm:        llm.NewClient("unused"),
 		users:      accounts.NewService(accounts.ServiceDeps{Repo: postgres.NewAccountRepository(testDB.DB)}),
