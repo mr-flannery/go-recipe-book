@@ -86,11 +86,7 @@
 
                 {{template "ingredients-field" .Recipe.IngredientsMD}}
 
-                <div class="form-group">
-                    <label for="instructions">{{t "Instructions *"}}</label>
-                    <textarea id="instructions" name="instructions" required>{{.Recipe.InstructionsMD}}</textarea>
-                    <div class="help-text">{{t "Use numbered lists for steps. Link to other recipes with [[Recipe Name]]."}}</div>
-                </div>
+                {{template "instructions-field" .}}
 
                 <div class="form-group">
                     <label for="source">{{t "Source"}}</label>
@@ -113,11 +109,15 @@
             RecipeEditor.init('ingredients', {
                 minHeight: '200px',
                 placeholder: {{t "One ingredient per line..."}},
-                previewId: 'ingredients-preview'
+                previewId: 'ingredients-preview',
+                previewURL: '/ingredients/preview',
+                suggestsIngredients: true
             });
             RecipeEditor.init('instructions', {
                 minHeight: '300px',
-                placeholder: {{t "Write step-by-step instructions..."}}
+                placeholder: {{t "Write step-by-step instructions..."}},
+                previewId: 'instructions-preview',
+                previewURL: '/instructions/preview'
             });
             ImageCropper.init();
             FormValidation.init('#recipe-form');

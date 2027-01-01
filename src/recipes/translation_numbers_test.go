@@ -37,3 +37,20 @@ func TestFindMistakes_TellsWhereQuantitiesDiffer(t *testing.T) {
 		}
 	}
 }
+
+func TestFindMistakes_ReportsReferencesThatBrokeInTranslation(t *testing.T) {
+	original := Texts{IngredientsMD: "Dough:\n500 g flour\n\nSauce:\n50 g flour", InstructionsMD: "Use {flour|dough}."}
+	translated := Texts{IngredientsMD: "Teig:\n500 g Mehl\n\nSauce:\n50 g Mehl", InstructionsMD: "{Mehl|Teig} nehmen."}
+	if mistakes := original.findMistakes(translated); len(mistakes) > 0 {
+		t.Errorf("expected no mistakes, got %v", mistakes)
+	}
+
+	translated.InstructionsMD = "{Mehl|Hefeteigs} nehmen."
+	mistakes := original.findMistakes(translated)
+	if want := "instructions: references that don't fit to exactly one translated ingredient: {Mehl|Hefeteigs}"; len(mistakes) != 1 || mistakes[0].String() != want {
+		t.Errorf("got %v, want %q", mistakes, want)
+	}
+	if mistakes.weight() != 1 {
+		t.Errorf("expected the mistake to count, got %d", mistakes.weight())
+	}
+}

@@ -210,6 +210,24 @@ func TestPreviewIngredientsHandler_RendersIngredientsLikeRecipePage(t *testing.T
 	}
 }
 
+func TestPreviewInstructionsHandler_ShowsAmountsAndChoicesForUnclearIngredients(t *testing.T) {
+	h := &Handler{Renderer: templates.NewRenderer(templates.Templates)}
+	form := url.Values{"language": {"en"}, "ingredients": {"Dough:\n500 g flour\n2 eggs\nSauce:\n50 g flour"}, "instructions": {"1. Beat the eggs\n2. Add flour and {eggs|sugar}"}}
+	req := httptest.NewRequest(http.MethodPost, "/instructions/preview", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+
+	h.PreviewInstructionsHandler(rec, req)
+
+	expectBody(t, rec, []string{
+		`<li>Beat the eggs <span class="inline-amount">(2)</span></li>`,
+		`data-line="2" data-start="7" data-end="12" data-text="flour"`,
+		`data-reference="{flour|Dough}">500 g flour (Dough)</button>`,
+		`data-reference="{flour|-}"`,
+		"Line 2: {eggs|sugar} doesn&#39;t fit to exactly one ingredient.",
+	}, nil)
+}
+
 func TestAPISearchRecipesHandler_ReturnsMatchingRecipes(t *testing.T) {
 	t.Run("returns method not allowed when method is not GET", func(t *testing.T) {
 		h := &Handler{}

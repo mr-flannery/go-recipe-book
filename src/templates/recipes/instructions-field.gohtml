@@ -1,0 +1,21 @@
+{{define "instructions-field"}}
+<div class="form-group">
+    <label for="instructions">{{t "Instructions *"}}</label>
+    <textarea id="instructions" name="instructions" required>{{.Recipe.InstructionsMD}}</textarea>
+    <div class="help-text">{{t "Use numbered lists for steps. Link to other recipes with [[Recipe Name]]."}}</div>
+    <div class="help-text">{{t "Amounts are added to the ingredients automatically. If the wrong one is shown, write {flour|dough} for the flour from the group \"Dough\", or {flour|-} for no amount."}}</div>
+    <div id="instructions-preview" class="ingredients-preview" data-language="{{.TranslationLanguage}}" aria-label="{{t "Preview of the instructions"}}">{{template "instructions-preview" .InstructionsPreview}}</div>
+</div>
+{{end}}
+
+{{define "instructions-preview"}}
+{{range .Unclear}}
+<div class="unclear-mention" data-line="{{.Line}}" data-start="{{.Start}}" data-end="{{.End}}" data-text="{{.Text}}">
+    <span>{{t "Line %d: which ingredient is \"%s\"?" .Line .Text}}</span>
+    {{range .Ingredients}}<button type="button" class="unclear-mention-option" data-reference="{{.Reference}}">{{.Text}}{{if .Group}} ({{.Group}}){{end}}</button>{{end}}
+    <button type="button" class="unclear-mention-option" data-reference="{{print "{" .Text "|-}"}}">{{t "Show no amount"}}</button>
+</div>
+{{end}}
+{{range .Broken}}<div class="unclear-mention">{{t "Line %d: %s doesn't fit to exactly one ingredient." .Line .Text}}</div>{{end}}
+{{if .Markdown}}<div class="markdown-content">{{renderMarkdown .Markdown}}</div>{{end}}
+{{end}}

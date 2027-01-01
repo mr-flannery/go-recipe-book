@@ -65,13 +65,26 @@ func (c Conversion) Apply(text string) string {
 }
 
 func (c Conversion) applyToLine(line string) string {
+	return insertAdditions(line, c.additions(line))
+}
+
+func (c Conversion) additions(line string) []addition {
+	if !c.Metric && !c.Imperial {
+		return nil
+	}
+	var additions []addition
+	for _, group := range groupMeasurements(line, c.findMeasurements(line)) {
+		additions = append(additions, c.convertGroup(line, group)...)
+	}
+	return additions
+}
+
+func insertAdditions(line string, additions []addition) string {
 	var out strings.Builder
 	written := 0
-	for _, group := range groupMeasurements(line, c.findMeasurements(line)) {
-		for _, addition := range c.convertGroup(line, group) {
-			out.WriteString(line[written:addition.position] + addition.text)
-			written = addition.position
-		}
+	for _, addition := range additions {
+		out.WriteString(line[written:addition.position] + addition.text)
+		written = addition.position
 	}
 	return out.String() + line[written:]
 }

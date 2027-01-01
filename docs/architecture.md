@@ -96,6 +96,18 @@ Ingredients are written as plain text, one per line: `250 g flour`. There is no 
 - **Display.** `markdown.RenderIngredients` makes quantities bold, on the recipe page and in the preview below the input field. That's how authors see if a line was understood.
 - **Suggestions.** The editor sends the line up to the cursor. The server finds the name in it, so the browser doesn't need to know about units.
 
+## Amounts in the instructions
+
+Readers don't have to look up amounts, because they are added to the instructions: "half of the flour (250 g)". `recipes.Conversion.InlineAmounts` does this whenever a recipe is shown, so nothing is stored and translations work the same way.
+
+- **Principle.** A wrong amount is worse than none. If it's unclear which ingredient or how much of it is meant, nothing is added.
+- **Finding ingredients.** There is no grammar. `recipes/inline_ingredients.go` compares the words of the instructions with the names in the ingredients, and ignores plural and case. Lists of words decide when something else is meant, like in "flour mixture", "coconut milk" or "butter the pan". The lists were tuned with the recipes in production. Wrong matches should become a new line in `inline_amounts_test.go`.
+- **Groups.** Amounts of several lines are never added up. If an ingredient is listed more than once, the label decides, like "Filling: ..." or a heading, or else "for the filling" in the same sentence. A label applies until the next one.
+- **Shares.** "The remaining flour" only gets an amount if all uses before it were shares. If a part is used without a known share, like "a little flour", then "the flour" gets none anywhere, because it's unclear how much is left.
+- **Repetition.** The amount is added once per line, which is usually a step.
+- **References.** Authors can write `{flour|dough}` to choose the line. The second part are words from the line or the title of its group, not a line number, so that they survive changes of the order. `{flour|-}` adds no amount. The preview in the editor offers these references if an ingredient is unclear. A reference that fits to no line, or to several, is shown as normal text.
+- **Translations.** The LLM translates both parts of a reference. `Texts.findMistakes` checks that each one still fits.
+
 ## Units
 
 Readers can have quantities converted to metric units, imperial units or both. What the author has written is never replaced, only extended: `2 cups (240 g / 8.5 oz) flour`.

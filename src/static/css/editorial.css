@@ -2344,6 +2344,34 @@ a.language-option {
     margin-bottom: 0.2em;
 }
 
+.inline-amount {
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.unclear-mention {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+    font-size: 14px;
+}
+
+.unclear-mention-option {
+    padding: 8px 12px;
+    background: transparent;
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    cursor: pointer;
+    font: inherit;
+    color: var(--ink);
+}
+
+.unclear-mention-option:hover {
+    border-color: var(--ink);
+}
+
 /* Recipe wikilinks */
 a.wikilink {
     color: var(--accent);

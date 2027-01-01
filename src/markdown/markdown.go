@@ -60,6 +60,8 @@ func newPolicy() *bluemonday.Policy {
 	)
 	p.AllowAttrs("id").Matching(regexp.MustCompile(`^[\p{L}\p{N}_-]+$`)).OnElements("h1", "h2", "h3", "h4", "h5", "h6")
 
+	p.AllowAttrs("class").Matching(regexp.MustCompile(`^` + recipes.InlineAmountClass + `$`)).OnElements("span")
+
 	p.AllowLists()
 	p.AllowAttrs("start").Matching(bluemonday.Integer).OnElements("ol")
 	p.AllowTables()

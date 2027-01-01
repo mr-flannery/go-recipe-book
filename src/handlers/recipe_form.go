@@ -33,6 +33,14 @@ type recipeFormData struct {
 	Proposal *proposalFormData
 }
 
+func (d recipeFormData) InstructionsPreview() recipes.InlinedInstructions {
+	recipe := d.Recipe
+	if d.TranslationLanguage != "" {
+		recipe.Language = d.TranslationLanguage
+	}
+	return recipe.PreviewInstructions()
+}
+
 func (h *Handler) renderRecipeForm(w http.ResponseWriter, r *http.Request, name string, recipe recipes.Recipe) {
 	h.Renderer.RenderPage(w, r, name, recipeFormData{
 		UserInfo: auth.GetUserInfoFromContext(r.Context()),
