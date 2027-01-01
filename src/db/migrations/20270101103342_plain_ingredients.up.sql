@@ -1,4 +1,6 @@
 -- Replaces @ingredient{flour|2 cups} by "2 cups flour".
+-- The old texts are not kept. For production, they are in the backup from 2027-01-01,
+-- db-backups/backup-20270101-111909.sql.gz. See "Database Backups" in the README.
 CREATE FUNCTION pg_temp.plain(text TEXT) RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$
     SELECT regexp_replace(text, '@ingredient\{ *([^|{}\n]*[^|{}\n ]) *\| *([^}\n]*[^}\n ]) *\}', '\2 \1', 'g')
 $$;
