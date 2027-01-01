@@ -40,17 +40,17 @@ type IngredientLine struct {
 const (
 	amountNumber = `(?:\d+\s+\d+[/⁄]\d+|\d+[/⁄]\d+|\d*\s*[¼-¾⅐-⅞]|\d+(?:[.,]\d+)*)`
 	// Recipes from websites often have units like "Zehe/n" and "Prise(n)".
-	unitWord = `\p{L}+(?:/\p{L}{1,2}|\(\p{L}{1,2}\))?\.?`
+	unitWord     = `\p{L}+(?:/\p{L}{1,2}|\(\p{L}{1,2}\))?\.?`
+	unitModifier = `(?:(?:gehäufte[rns]?|geh\.|gestrichene[rns]?|gestr\.|heaped|heaping|level|scant)\s+)?`
+	unitName     = `(fl\.?\s*oz\.?|fluid\s+ounces?|` + unitWord + `)`
 )
 
 var (
 	amountPattern = regexp.MustCompile(`(?i)^(?:(?:ca\.?|circa|etwa|ungefähr|about|around|approx\.?|approximately|~)\s*)?` +
 		`(` + amountNumber + `(?:\s*(?:[-–—/x×]|bis|to|or|oder)\s*` + amountNumber + `)?)(?:\s?x\b|\s*\+)?`)
-	unitPattern = regexp.MustCompile(`(?i)^\s*(?:(?:gehäufte[rns]?|geh\.|gestrichene[rns]?|gestr\.|heaped|heaping|level|scant)\s+)?` +
-		`(fl\.?\s*oz\.?|fluid\s+ounces?|` + unitWord + `)`)
+	unitPattern = regexp.MustCompile(`(?i)^\s*` + unitModifier + unitName)
 	// Without a space, it belongs to the name, like in "2% milk".
-	percentPattern    = regexp.MustCompile(`^\s+(%)`)
-	unitSuffixPattern = regexp.MustCompile(`[/(].*$`)
+	percentPattern = regexp.MustCompile(`^\s+(%)`)
 
 	// Copied lists have bullets that markdown doesn't know, and on phones the space is easily forgotten.
 	looseMarkerPattern = regexp.MustCompile(`^\s*(?:-([\p{L}\p{N}])|[–•·▢☐]\s*)`)
@@ -59,41 +59,6 @@ var (
 	boldLinePattern    = regexp.MustCompile(`^(?:\*\*[^*]+\*\*|__[^_]+__):?$`)
 	wikilinkPattern    = regexp.MustCompile(`\[\[[^\]]*\]\]`)
 )
-
-var units = newUnits(
-	"mg g gr gramm gram grams kg kilo kilos kilogramm kilogram kilograms",
-	"ml milliliter milliliters millilitre millilitres cl dl l liter liters litre litres",
-	"oz ounce ounces lb lbs pound pounds pfund pfd",
-	"c cup cups tasse tassen pt pint pints qt quart quarts gal gallon gallons",
-	"t tsp tsps teaspoon teaspoons tl teelöffel tbs tbsp tbsps tablespoon tablespoons el esslöffel eßlöffel",
-	"prise prisen pinch pinches dash dashes msp messerspitze messerspitzen schuss schuß spritzer tropfen drop drops",
-	"handvoll handful handfuls bund bd bunch bunches zweig zweige sprig sprigs stange stangen stiel stiele stalk stalks stick sticks",
-	"zehe zehen clove cloves knolle knollen kopf köpfe head heads blatt blätter leaf leaves",
-	"scheibe scheiben slice slices stück stücke stk st piece pieces würfel kugel kugeln rolle rollen",
-	"dose dosen can cans tin tins glas gläser jar jars becher flasche flaschen bottle bottles beutel bag bags tube tuben",
-	"teil teile part parts topf töpfe tüte tüten bulb bulbs",
-	"p pr paket pakete packung packungen päckchen päcken pck pkg pkt pack packs package packages packet packets",
-)
-
-func newUnits(lines ...string) map[string]bool {
-	units := map[string]bool{"%": true, "fl oz": true, "fluid ounce": true, "fluid ounces": true}
-	for _, line := range lines {
-		for _, unit := range strings.Fields(line) {
-			units[unit] = true
-		}
-	}
-	return units
-}
-
-func isUnit(text string) bool {
-	text = unitSuffixPattern.ReplaceAllString(strings.ToLower(text), "")
-	// "1 gr. Zwiebel" is a large onion, while "250 gr Mehl" are grams.
-	if text == "gr." {
-		return false
-	}
-	text = strings.ReplaceAll(text, ".", " ")
-	return units[strings.Join(strings.Fields(text), " ")]
-}
 
 // ParseIngredient expects a line without list marker. If it can't find a quantity, the whole text
 // is the name.

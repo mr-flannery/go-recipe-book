@@ -1,0 +1,22 @@
+{{define "recipe-texts"}}
+<div id="recipe-texts">
+    <section class="recipe-section">
+        <h2>{{t "Ingredients"}}</h2>
+        <div class="unit-toggle" role="group" aria-label="{{t "Convert units"}}">
+            <span class="unit-toggle-label">{{t "Convert units"}}</span>
+            <div class="language-options" hx-target="#recipe-texts" hx-swap="outerHTML" hx-disabled-elt="#recipe-texts .language-option">
+                <button type="button" id="units-metric" class="language-option" aria-pressed="{{.Units.Metric}}"
+                    hx-post="/recipes/{{.RecipeID}}/units?lang={{.Language}}" hx-vals='{"metric": {{not .Units.Metric}}, "imperial": {{.Units.Imperial}}}'>{{t "Metric"}}</button>
+                <button type="button" id="units-imperial" class="language-option" aria-pressed="{{.Units.Imperial}}"
+                    hx-post="/recipes/{{.RecipeID}}/units?lang={{.Language}}" hx-vals='{"metric": {{.Units.Metric}}, "imperial": {{not .Units.Imperial}}}'>{{t "Imperial"}}</button>
+            </div>
+        </div>
+        <div class="content markdown-content" lang="{{.ShownLanguage}}">{{renderIngredients .IngredientsMD}}</div>
+    </section>
+
+    <section class="recipe-section">
+        <h2>{{t "Instructions"}}</h2>
+        <div class="content markdown-content" lang="{{.ShownLanguage}}">{{renderMarkdown .InstructionsMD}}</div>
+    </section>
+</div>
+{{end}}

@@ -903,6 +903,29 @@ a.language-option {
     margin-bottom: 25px;
 }
 
+.unit-toggle {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 15px;
+    margin-bottom: 25px;
+}
+
+.unit-toggle .language-options {
+    gap: 8px;
+}
+
+.unit-toggle .language-option {
+    margin-left: 0;
+    border-radius: 4px;
+}
+
+.unit-toggle-label {
+    font-size: 15px;
+    font-style: italic;
+    color: var(--muted);
+}
+
 .recipe-section .content {
     font-size: 18px;
     line-height: 2;

@@ -8,6 +8,7 @@ import (
 
 	"github.com/mr-flannery/go-recipe-book/src/accounts"
 	"github.com/mr-flannery/go-recipe-book/src/domain"
+	"github.com/mr-flannery/go-recipe-book/src/recipes"
 	"github.com/mr-flannery/go-recipe-book/src/testutil"
 )
 
@@ -398,6 +399,7 @@ func TestAccountService_SavePreferences_KeepsOtherSettings(t *testing.T) {
 		{"theme", func() error { return service.SaveTheme(ctx, actor, "bistro") }, func() { want.Theme = "bistro" }},
 		{"page size", func() error { return service.SavePageSize(ctx, actor, 50) }, func() { want.PageSize = 50 }},
 		{"view mode", func() error { return service.SaveViewMode(ctx, actor, "list") }, func() { want.ViewMode = "list" }},
+		{"units", func() error { return service.SaveUnits(ctx, actor, recipes.UnitSystems{Imperial: true}) }, func() { want.Units.Imperial = true }},
 	}
 	for _, step := range steps {
 		if err := step.save(); err != nil {

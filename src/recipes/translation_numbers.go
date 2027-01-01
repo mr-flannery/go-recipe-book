@@ -9,10 +9,10 @@ import (
 
 var (
 	listNumberPattern = regexp.MustCompile(`(?m)^\s*\d+[.)]\s`)
-	numberPattern     = regexp.MustCompile(`(?:(\d+)[ \x{A0}\x{202F}]+)?(\d+)/(\d+)|(\d+)?[ \x{A0}\x{202F}]*([½⅓⅔¼¾⅛⅜⅝⅞])|\d+(?:[.,]\d+)*`)
+	numberPattern     = regexp.MustCompile(`(?:(\d+)[ \x{A0}\x{202F}]+)?(\d+)/(\d+)|(\d+)?[ \x{A0}\x{202F}]*([½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])|\d+(?:[.,]\d+)*`)
 	thousandsPattern  = regexp.MustCompile(`^[1-9]\d{0,2}([.,]\d{3})+$`)
 
-	fractions = map[string]float64{"½": 1. / 2, "⅓": 1. / 3, "⅔": 2. / 3, "¼": 1. / 4, "¾": 3. / 4, "⅛": 1. / 8, "⅜": 3. / 8, "⅝": 5. / 8, "⅞": 7. / 8}
+	fractions = map[string]float64{"½": 1. / 2, "⅓": 1. / 3, "⅔": 2. / 3, "¼": 1. / 4, "¾": 3. / 4, "⅕": 1. / 5, "⅖": 2. / 5, "⅗": 3. / 5, "⅘": 4. / 5, "⅙": 1. / 6, "⅚": 5. / 6, "⅛": 1. / 8, "⅜": 3. / 8, "⅝": 5. / 8, "⅞": 7. / 8}
 
 	// A word can replace a number in a translation, like "Hälfte" for "½".
 	numberWords = map[string]*regexp.Regexp{

@@ -10,6 +10,7 @@ import (
 	"github.com/mr-flannery/go-recipe-book/src/domain"
 	"github.com/mr-flannery/go-recipe-book/src/i18n"
 	"github.com/mr-flannery/go-recipe-book/src/logging"
+	"github.com/mr-flannery/go-recipe-book/src/recipes"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -26,6 +27,7 @@ type UserInfo struct {
 	Theme      string
 	PageSize   int
 	ViewMode   string
+	Units      recipes.UnitSystems
 	// Language is empty for visitors and users who haven't chosen one. Use i18n.FromContext for
 	// the language of a request.
 	Language domain.Language
@@ -109,6 +111,7 @@ func loadUserInfo(w http.ResponseWriter, r *http.Request, service *accounts.Serv
 		Theme:      preferences.Theme,
 		PageSize:   preferences.PageSize,
 		ViewMode:   preferences.ViewMode,
+		Units:      preferences.Units,
 		Language:   user.Language,
 		countProposals: func() int {
 			count, err := service.Recipes.CountProposalsToReview(ctx, domain.Actor{UserID: user.ID, IsAdmin: user.IsAdmin})

@@ -6,6 +6,7 @@ import (
 
 	"github.com/mr-flannery/go-recipe-book/src/accounts"
 	"github.com/mr-flannery/go-recipe-book/src/domain"
+	"github.com/mr-flannery/go-recipe-book/src/recipes"
 )
 
 // AccountRepository implements accounts.Repository. Methods without a function return
@@ -46,6 +47,7 @@ type AccountRepository struct {
 	SetPageSizeFunc                func(ctx context.Context, userID, pageSize int) error
 	SetViewModeFunc                func(ctx context.Context, userID int, viewMode string) error
 	SetThemeFunc                   func(ctx context.Context, userID int, theme string) error
+	SetUnitsFunc                   func(ctx context.Context, userID int, units recipes.UnitSystems) error
 }
 
 // Atomically can't undo anything, so tests of rollbacks need a database.
@@ -294,6 +296,13 @@ func (f *AccountRepository) SetViewMode(ctx context.Context, userID int, viewMod
 func (f *AccountRepository) SetTheme(ctx context.Context, userID int, theme string) error {
 	if f.SetThemeFunc != nil {
 		return f.SetThemeFunc(ctx, userID, theme)
+	}
+	return nil
+}
+
+func (f *AccountRepository) SetUnits(ctx context.Context, userID int, units recipes.UnitSystems) error {
+	if f.SetUnitsFunc != nil {
+		return f.SetUnitsFunc(ctx, userID, units)
 	}
 	return nil
 }

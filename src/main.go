@@ -459,6 +459,9 @@ func main() {
 		userContext(
 			http.HandlerFunc(h.ViewRecipeHandler)))
 
+	mux.Handle("POST /recipes/{id}/units",
+		userContext(
+			http.HandlerFunc(h.SetRecipeUnitsHandler)))
 	mux.Handle("GET /recipes/{id}/translations/{language}",
 		userContext(
 			http.HandlerFunc(h.GetTranslationStatusHandler)))

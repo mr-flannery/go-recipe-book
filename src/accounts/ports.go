@@ -73,6 +73,7 @@ type Repository interface {
 	SetPageSize(ctx context.Context, userID, pageSize int) error
 	SetViewMode(ctx context.Context, userID int, viewMode string) error
 	SetTheme(ctx context.Context, userID int, theme string) error
+	SetUnits(ctx context.Context, userID int, units recipes.UnitSystems) error
 }
 
 // KeyCipher encrypts API keys, so that users can look them up later.

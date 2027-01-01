@@ -143,15 +143,7 @@
         </section>
         {{end}}
 
-        <section class="recipe-section">
-            <h2>{{t "Ingredients"}}</h2>
-            <div class="content markdown-content" lang="{{.Translation.ShownLanguage}}">{{renderIngredients .Recipe.IngredientsMD}}</div>
-        </section>
-
-        <section class="recipe-section">
-            <h2>{{t "Instructions"}}</h2>
-            <div class="content markdown-content" lang="{{.Translation.ShownLanguage}}">{{renderMarkdown .Recipe.InstructionsMD}}</div>
-        </section>
+        {{template "recipe-texts" .Texts}}
 
         {{if .Recipe.Source}}
         <section class="recipe-section recipe-source">

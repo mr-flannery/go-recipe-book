@@ -1,0 +1,3 @@
+ALTER TABLE user_preferences
+    ADD COLUMN show_metric BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN show_imperial BOOLEAN NOT NULL DEFAULT FALSE;

@@ -5,13 +5,14 @@ import (
 	"fmt"
 
 	"github.com/mr-flannery/go-recipe-book/src/accounts"
+	"github.com/mr-flannery/go-recipe-book/src/recipes"
 )
 
 func (r *AccountRepository) GetPreferences(ctx context.Context, userID int) (accounts.Preferences, error) {
-	query := "SELECT user_id, page_size, COALESCE(view_mode, ''), COALESCE(theme, '') FROM user_preferences WHERE user_id = $1"
+	query := "SELECT user_id, page_size, COALESCE(view_mode, ''), COALESCE(theme, ''), show_metric, show_imperial FROM user_preferences WHERE user_id = $1"
 	var preferences accounts.Preferences
 	err := r.QueryRowContext(ctx, query, userID).Scan(
-		&preferences.UserID, &preferences.PageSize, &preferences.ViewMode, &preferences.Theme)
+		&preferences.UserID, &preferences.PageSize, &preferences.ViewMode, &preferences.Theme, &preferences.Units.Metric, &preferences.Units.Imperial)
 	if err != nil {
 		return accounts.Preferences{}, fmt.Errorf("failed to get preferences: %w", notFoundOr(err))
 	}
@@ -43,4 +44,9 @@ func (r *AccountRepository) SetViewMode(ctx context.Context, userID int, viewMod
 func (r *AccountRepository) SetTheme(ctx context.Context, userID int, theme string) error {
 	return r.changeOne(ctx, "update theme",
 		"UPDATE user_preferences SET theme = $1, updated_at = NOW() WHERE user_id = $2", theme, userID)
+}
+
+func (r *AccountRepository) SetUnits(ctx context.Context, userID int, units recipes.UnitSystems) error {
+	return r.changeOne(ctx, "update units",
+		"UPDATE user_preferences SET show_metric = $1, show_imperial = $2, updated_at = NOW() WHERE user_id = $3", units.Metric, units.Imperial, userID)
 }
